@@ -1,0 +1,16 @@
+# Applied by %systemd_post on first installation. To override, use a preset of your own that
+# sorts earlier, or `systemctl disable`.
+#
+# Reconnects the Bluetooth speaker at boot and every 30 s.
+enable pidash-bt-autoconnect.timer
+# Updates from the web interface: only waits for a request, never installs on its own.
+enable pidash-update.path
+# Root helper for what the unprivileged service must not do itself: start and stop the units of
+# plugins, restart PiDash, delete the keys of the lamp hubs. Only waits for a request.
+enable pidash-plugins.path
+# Security updates of the system by themselves. On in the image for the Raspberry Pi
+# (packaging/image/setup.sh); elsewhere the owner decides: systemctl enable --now pidash-update-auto.timer
+disable pidash-update-auto.timer
+# Screen attached to the device (subpackage pidash-screen). Google Chrome only on request.
+enable pidash-screen.service
+disable pidash-screen-chrome.timer

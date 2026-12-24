@@ -1,0 +1,48 @@
+[Unit]
+Description=PiDash: SSH keys and account reset from files on the boot partition
+Documentation=https://github.com/lidolee/pidash
+# Only where /boot is a partition of its own, as on the Raspberry Pi. Enabled by the image, not
+# by the preset: on a computer that someone administers, it has no business.
+ConditionPathIsMountPoint=/boot
+RequiresMountsFor=/boot
+# The account is removed before PiDash reads it, and the key is there before sshd answers.
+Before=pidash.service sshd.service
+# `pidash login-reset` hands the keys of the lamp hubs to the root helper.
+After=pidash-plugins.path
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pidash/pidash-boot-access.sh
+TimeoutStartSec=120
+UMask=0077
+
+# Hardening. The files come from whoever holds the drive; the script only parses them. Root
+# writes /boot and /root/.ssh (CAP_DAC_OVERRIDE: /root is 0550) and becomes the user pidash for
+# the reset.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+# Without ProtectHome=: it would also cover /root, and ReadWritePaths= does not open that again.
+ProtectSystem=strict
+ReadWritePaths=/boot /root -/var/lib/pidash
+InaccessiblePaths=-/home
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

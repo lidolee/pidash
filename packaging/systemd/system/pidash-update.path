@@ -1,0 +1,16 @@
+[Unit]
+Description=PiDash: wait for an update request from the web interface
+
+[Path]
+# Empty files without parameters; the unprivileged service cannot say more than that.
+PathExists=/run/pidash/update-check
+PathExists=/run/pidash/update-install
+PathExists=/run/pidash/update-system
+PathExists=/run/pidash/update-auto
+# The same from pidash-update-auto.timer, which must not depend on the service being up.
+PathExists=/var/lib/pidash-update/auto
+# Only still there if the power failed during an installation.
+PathExists=/var/lib/pidash-update/pending
+
+[Install]
+WantedBy=multi-user.target

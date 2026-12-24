@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Builds the ready-made image for the Raspberry Pi 4/5 with a screen: write it to a card or
+# SSD, switch on, done (docs/install.md). Run as root on an aarch64 machine:
+#
+#   packaging/image/image.sh RPM-DIRECTORY [SSH-KEY.pub]
+#
+# RPM-DIRECTORY: the RPMs of PiDash and Snapcast; pidash-release among them is where the device
+# gets later versions from. Nothing is uploaded.
+# PIDASH_IMAGE_URL, PIDASH_ICON_URL: web directory the image will be placed in, and an icon;
+# creates the list for the Raspberry Pi Imager as well (imager.sh).
+#
+# Based on the AlmaLinux image for the Pi; updates are installed as packages.
+set -euo pipefail
+rpms="$(realpath "${1:?image.sh RPM-DIRECTORY [SSH-KEY.pub]}")"
+key="${2:+$(cat "$2")}"
+here="$(cd "$(dirname "$0")" && pwd)"
+
+base=AlmaLinux-10-RaspberryPi-gpt-10.3-20261117.aarch64.raw.xz
+sum=3b124b75e807c2d74d0c0a90cc29d681922d453763fc1e2141706ccd4a97a27e
+[ -f "$base" ] || curl -fL --retry 5 -o "$base" "https://repo.almalinux.org/almalinux/10/raspberrypi/images/$base"
+echo "$sum  $base" | sha256sum -c -
+
+shopt -s nullglob
+main=("$rpms"/pidash-[0-9]*.aarch64.rpm)
+[ ${#main[@]} -eq 1 ] || { echo "image.sh: expected exactly one pidash RPM for aarch64 in $rpms" >&2; exit 1; }
+v="$(basename "${main[0]}")"; v="${v#pidash-}"; out="pidash-pi-${v%%-*}.img"
+
+xz -dkc -T0 "$base" >"$out"
+truncate -s +4G "$out"
+echo ', +' | sfdisk -q -N 2 "$out"
+loop="$(losetup -Pf --show "$out")"
+m="$(mktemp -d)"
+trap 'umount -R "$m" 2>/dev/null; losetup -d "$loop"; rmdir "$m"' EXIT
+e2fsck -fp "${loop}p2" || [ $? -le 1 ]
+resize2fs "${loop}p2"
+mount "${loop}p2" "$m"
+mount "${loop}p1" "$m/boot"
+for d in dev proc sys; do mount --bind "/$d" "$m/$d"; done
+mount -t tmpfs tmpfs "$m/run"
+mount -t tmpfs tmpfs "$m/tmp"
+mkdir "$m/tmp/rpms"
+mount --bind "$rpms" "$m/tmp/rpms"
+# In the image resolv.conf is a link into /run or missing; NetworkManager rewrites it.
+rm -f "$m/etc/resolv.conf"
+cp -L /etc/resolv.conf "$m/etc/resolv.conf"
+
+cp "$here/setup.sh" "$m/tmp/setup.sh"
+chroot "$m" bash /tmp/setup.sh
+# Every device makes its own machine ID at its first start. The AlmaLinux image comes with an
+# empty file, but a package installed above may have filled it (systemd does when it is
+# updated), and then all devices would share one. Empty and not "uninitialized": that would
+# apply the presets at the first start and undo what setup.sh has enabled (machine-id(5)).
+: >"$m/etc/machine-id"
+rm -f "$m/var/lib/dbus/machine-id" "$m/var/lib/systemd/random-seed"
+
+cp "$here/user-data" "$m/boot/user-data"
+cat "$here/config.txt" >>"$m/boot/config.txt"
+if [ -n "$key" ]; then
+  install -d -m 700 "$m/root/.ssh"
+  (umask 077; printf '%s\n' "$key" >"$m/root/.ssh/authorized_keys")
+fi
+
+: >"$m/etc/resolv.conf"
+# SELinux relabels on first boot, since the build does not know the labels.
+touch "$m/.autorelabel"
+fstrim "$m" || :
+umount -R "$m"
+losetup -d "$loop"
+rmdir "$m"
+trap - EXIT
+"$here/imager.sh" "$out" "${v%%-*}" "${PIDASH_IMAGE_URL:-}" ${PIDASH_ICON_URL:+"$PIDASH_ICON_URL"}
+sha256sum "$out.xz"

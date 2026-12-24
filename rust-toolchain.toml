@@ -1,0 +1,5 @@
+# Pinned toolchain for reproducible builds: CI and development use the same compiler, and
+# `rustup update` does not change it silently.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]

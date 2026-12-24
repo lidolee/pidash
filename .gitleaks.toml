@@ -1,0 +1,12 @@
+title = "PiDash"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Throwaway key of the Google sign-in tests; it belongs to no account"
+paths = ['''^src/google/tests\.rs$''']
+
+[[allowlists]]
+description = "Public fingerprint of Google's package signing key"
+paths = ['''^packaging/screen/pidash-screen-chrome\.sh$''']

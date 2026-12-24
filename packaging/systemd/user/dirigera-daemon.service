@@ -1,0 +1,20 @@
+[Unit]
+# Enabled globally (user-preset/80-pidash-lights.preset), but only runs for the user pidash.
+ConditionUser=pidash
+# Runs while at least one of the two is switched on in PiDash, which writes a marker for each one
+# that is off (docs/architecture/plugins.md).
+ConditionPathExists=|!/var/lib/pidash/plugins-off/ikea
+ConditionPathExists=|!/var/lib/pidash/plugins-off/hue
+Description=Lights daemon (IKEA DIRIGERA, Philips Hue) for pidash
+After=network-online.target
+
+[Service]
+# Runs as the same user as PiDash, but never needs its state (database, calendar credentials).
+InaccessiblePaths=-/var/lib/pidash
+# Waits silently until a hub is paired in the web interface.
+ExecStart=/usr/bin/python3 /usr/libexec/pidash/dirigera-daemon.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

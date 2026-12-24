@@ -1,0 +1,7 @@
+# A device as after installing AlmaLinux 10, with systemd.
+ARG IMAGE
+FROM ${IMAGE}
+RUN dnf -y -q install systemd python3 openssl dnf-plugins-core sudo procps-ng && dnf clean all \
+ && systemctl mask systemd-logind.service getty.target console-getty.service systemd-resolved.service \
+    systemd-ask-password-console.path systemd-ask-password-wall.path systemd-userdbd.socket
+CMD ["/sbin/init"]

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="{{lang}}" translate="no" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="google" content="notranslate">
+<!--plugin prayer--><title data-t="wall.title">{{wall.title}}</title>
+<meta name="description" content="{{wall.description}}">
+<!--/plugin--><!--without prayer--><title>PiDash</title>
+<meta name="description" content="{{wall.plain.description}}">
+<!--/plugin-->
+<!-- PWA -->
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#373E48">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!--plugin prayer--><meta name="apple-mobile-web-app-title" content="{{wall.appName}}">
+<!--/plugin--><!--without prayer--><meta name="apple-mobile-web-app-title" content="PiDash">
+<!--/plugin--><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+
+<script>
+/* Boot guard: CSS and JS are separate files. If one of them is missing while loading (service
+   restarting, network briefly down), the kiosk would stay half loaded forever. So check every
+   15 s whether the server answers, then reload. Must be inline: an external file could be
+   missing just the same. */
+(function(){
+  var timer=null;
+  function recover(){
+    if(timer) return;
+    timer=setInterval(function(){
+      var ctl=new AbortController();
+      setTimeout(function(){ ctl.abort(); },14000);
+      fetch(location.pathname,{cache:"no-store",signal:ctl.signal})
+        .then(function(r){ if(r.ok) location.reload(); }).catch(function(){});
+    },15000);
+  }
+  function failed(e){ var t=e.target&&e.target.tagName; if(t==="SCRIPT"||(t==="LINK"&&e.target.rel==="stylesheet")) recover(); }
+  window.addEventListener("error",failed,true);   // load errors do not bubble, so capture
+  document.addEventListener("DOMContentLoaded",function(){   // fires after all defer and module scripts
+    window.removeEventListener("error",failed,true);
+    if(!window.pidashStarted) recover();
+  });
+  window.pidashRecover=recover;   // main.js: a module loaded later is missing
+  // Offline copy from the service worker (sw.js): only until the server is back.
+  if(document.documentElement.hasAttribute("data-offline-copy")) recover();
+})();
+</script>
+<link rel="stylesheet" href="/pages/dashboard/dashboard.css">
+<!-- Preload what the browser would otherwise discover one by one: fonts and the modules of
+     main.js (list checked in preload.test.ts). -->
+<link rel="preload" href="/fonts/Rleud-Medium.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/Rleud-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/NotoSansArabic.woff2" as="font" type="font/woff2" crossorigin>
+<script src="/settings/js/i18n/{{lang}}.js" defer></script>
+<link rel="modulepreload" href="/pages/dashboard/main.js">
+<link rel="modulepreload" href="/pages/dashboard/clock.js">
+<link rel="modulepreload" href="/pages/net.js">
+<link rel="modulepreload" href="/pages/dashboard/debug.js">
+<link rel="modulepreload" href="/pages/dashboard/video.js">
+<link rel="modulepreload" href="/pages/dashboard/dom.js">
+<link rel="modulepreload" href="/pages/dashboard/snapaudio.js">
+<link rel="modulepreload" href="/pages/dashboard/media.js">
+<!--plugin mecca--><link rel="modulepreload" href="/pages/dashboard/mecca.js">
+<!--/plugin--><link rel="modulepreload" href="/pages/dashboard/push.js">
+<link rel="modulepreload" href="/pages/dashboard/prayers.js">
+<!--plugin ikea--><link rel="modulepreload" href="/pages/dashboard/room.js">
+<!--/plugin--><link rel="modulepreload" href="/pages/dashboard/warn.js">
+<!--plugin weather--><link rel="modulepreload" href="/pages/dashboard/weather.js">
+<!--/plugin--><!--plugin calendar--><link rel="modulepreload" href="/pages/dashboard/appts.js">
+<!--/plugin--><link rel="modulepreload" href="/settings/js/i18n.js">
+</head>
+<body>
+  <video id="bgvid" aria-hidden="true" autoplay muted loop playsinline preload="auto" data-src="/media/bg.mp4"></video>
+  <div id="bgdim"></div>
+  <div id="dbg"></div>
+<!--plugin snapcast-->  <!-- Snapcast audio client (Snapweb), hidden in the background. Off screen but rendered (not
+       display:none), so the browser does not pause the audio. Snapweb starts by itself via
+       /autoplay.js (which clicks its play button). In an installed PWA or with autoplay
+       allowed, sound starts without any interaction. -->
+  <iframe id="snapaudio" allow="autoplay" title="{{wall.audioPlayer}}" data-t-title="wall.audioPlayer"
+          style="position:fixed; left:-10000px; top:0; width:400px; height:300px; border:0"></iframe>
+<!--/plugin-->  <!-- warn-all: every notice (phone, screen reader); warn-one: one after the other. -->
+  <div id="warn" role="alert"><span id="warn-all"></span><span id="warn-one" aria-hidden="true"></span></div>
+
+  <main id="app" tabindex="0">   <!-- scrolls on phones, so it must be reachable by keyboard -->
+<!--plugin prayer-->    <h1 class="sr-only" data-t="wall.heading">{{wall.heading}}</h1>
+<!--/plugin--><!--without prayer-->    <h1 class="sr-only" data-t="wall.plain.heading">{{wall.plain.heading}}</h1>
+<!--/plugin-->    <!-- Left column (landscape): clock and date on top, prayer times below.
+         In portrait and phone mode .col dissolves via display:contents; the CSS property
+         `order` then sets the sequence. -->
+    <div class="col col-left">
+      <header id="head">
+        <div id="date"><span class="wd">&nbsp;</span><span class="dd">&nbsp;</span></div>   <!-- two lines, like the date later -->
+        <div id="clock" class="tnum">--:--</div>
+      </header>
+
+      <section id="media" aria-label="{{wall.audio}}">
+        <div id="np" class="idle"><div class="kl np-title" id="np-title" dir="auto">–</div><div class="kv np-src"><span class="pl-eq" aria-hidden="true"><span></span><span></span><span></span></span><span id="np-src-name" dir="auto">–</span></div></div>
+        <div id="vol"><div class="kl" data-t="wall.volume">{{wall.volume}}</div><div class="kv tnum" id="vol-val">–</div></div>
+      </section>
+
+      <section id="prayers">
+<!--plugin prayer-->        <div class="sl"><span class="t" data-t="wall.prayers">{{wall.prayers}}</span><span class="line"></span></div>
+        <div class="p-table" id="p-table">
+          <div class="p-row" data-k="fajr"><span class="name"><span class="rl" data-t="wall.fajr">{{wall.fajr}}</span><span class="rn">Al Fajr</span></span><span class="name-ar">الفجر</span><span></span><span class="time tnum">--:--</span><span class="p-prog"></span></div>
+          <div class="p-row" data-k="sunrise"><span class="name"><span class="rl" data-t="wall.sunrise">{{wall.sunrise}}</span><span class="rn">Al Shuruq</span></span><span class="name-ar">الشروق</span><span></span><span class="time tnum">--:--</span><span class="p-prog"></span></div>
+          <div class="p-row" data-k="dhuhr"><span class="name"><span class="rl" data-t="wall.dhuhr">{{wall.dhuhr}}</span><span class="rn">Al Dhuhr</span></span><span class="name-ar">الظهر</span><span></span><span class="time tnum">--:--</span><span class="p-prog"></span></div>
+          <div class="p-row" data-k="asr"><span class="name"><span class="rl" data-t="wall.asr">{{wall.asr}}</span><span class="rn">Al Asr</span></span><span class="name-ar">العصر</span><span></span><span class="time tnum">--:--</span><span class="p-prog"></span></div>
+          <div class="p-row" data-k="maghrib"><span class="name"><span class="rl" data-t="wall.maghrib">{{wall.maghrib}}</span><span class="rn">Al Maghrib</span></span><span class="name-ar">المغرب</span><span></span><span class="time tnum">--:--</span><span class="p-prog"></span></div>
+          <div class="p-row" data-k="isha"><span class="name"><span class="rl" data-t="wall.isha">{{wall.isha}}</span><span class="rn">Al Isha</span></span><span class="name-ar">العشاء</span><span></span><span class="time tnum">--:--</span><span class="p-prog"></span></div>
+        </div>
+<!--/plugin-->      </section>
+    </div>
+
+    <!-- Right column (landscape): weather on top, calendar below. -->
+    <div class="col col-right">
+      <section id="weather">
+<!--plugin ikea-->        <div class="wxnow" id="in" hidden>
+          <div class="kl" data-t="wall.air">{{wall.air}}</div>
+          <div class="kv tnum" id="in-now"></div>
+        </div>
+<!--/plugin--><!--plugin weather-->        <div class="wxnow">
+          <div class="kl" id="wx-cond">–</div>
+          <div class="kv tnum" id="wx-temp">–</div>
+        </div>
+<!--/plugin-->      </section>
+
+<!--plugin calendar-->      <section id="appts">
+        <div class="sl"><span class="t" data-t="wall.appointments">{{wall.appointments}}</span><span class="line"></span></div>
+        <div class="a-table" id="appts-body">
+          <!-- The first row holds the space until appts.js fills in appointments or a notice. -->
+          <div class="a-row"><span class="a-name"><span class="rn">&nbsp;</span></span></div>
+          <div class="a-row a-fill"></div>
+          <div class="a-row a-fill"></div>
+          <div class="a-row a-fill"></div>
+          <div class="a-row a-fill"></div>
+          <div class="a-row a-fill"></div>
+        </div>
+      </section>
+<!--/plugin-->    </div>
+  </main>
+
+<!-- Live TV: sync control; it loads hls.js only once Live TV plays. -->
+<script src="/livetv.js" defer></script>
+<script type="module" src="/pages/dashboard/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+# Snapcast (snapserver with snapweb, snapclient) as RPM for AlmaLinux 10,
+# aarch64 (Raspberry Pi) and x86_64. Spec: packaging/rpm/snapcast/snapcast.spec.
+#
+# Builds, verifies the sources by sha256 and tests the installation. release.yml calls it when
+# the version in the spec is not part of an earlier release.
+name: snapcast RPM (EL10/aarch64+x86_64)
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - "packaging/rpm/snapcast/**"
+      - ".github/workflows/snapcast-rpm.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Both architectures from the SAME spec. The almalinux:10 digest below is a manifest
+    # list (multi-arch), so ONE pinned digest serves both runners.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    name: snapcast RPM (almalinux:10, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download sources and verify sha256 (values are in the spec)
+        run: |
+          set -euo pipefail
+          spec=packaging/rpm/snapcast/snapcast.spec
+          v="$(awk '/^Version:/ {print $2; exit}' "$spec")"
+          w="$(awk '/^%global snapweb_version/ {print $3; exit}' "$spec")"
+          mkdir -p sources
+          curl -fsSL -o "sources/snapcast-${v}.tar.gz" "https://github.com/badaix/snapcast/archive/refs/tags/v${v}.tar.gz"
+          curl -fsSL -o "sources/snapweb-${w}.zip" "https://github.com/badaix/snapweb/releases/download/v${w}/snapweb.zip"
+          want0="$(grep -A1 -m1 '^# sha256' "$spec" | head -1 | awk '{print $3}')"
+          want1="$(grep '^# sha256' "$spec" | sed -n 2p | awk '{print $3}')"
+          echo "${want0}  sources/snapcast-${v}.tar.gz" | sha256sum -c -
+          echo "${want1}  sources/snapweb-${w}.zip"    | sha256sum -c -
+
+      - name: Build and check the RPM (almalinux:10 container)
+        run: |
+          set -euo pipefail
+          IMG=almalinux@sha256:5a4b41a427c9717be8f4ac2a32aa22efbae5f9124fbcb79a6765394f312acfe8 # almalinux:10 (multi-arch)
+          docker run --rm -v "$PWD":/work -w /work "$IMG" bash -euo pipefail -c '
+            echo "::group::Build dependencies"
+            # Deliberately WITHOUT EPEL, so that the packages can be installed on a device that
+            # does not have it: nothing from there may be a build or runtime dependency.
+            bash /work/.github/scripts/dnf.sh -y install rpm-build dnf-plugins-core >/dev/null
+            dnf config-manager --set-enabled crb
+            mkdir -p /root/rpmbuild/{SOURCES,SPECS}
+            cp sources/* packaging/rpm/snapcast/* /root/rpmbuild/SOURCES/
+            cp packaging/rpm/snapcast/snapcast.spec /root/rpmbuild/SPECS/
+            bash /work/.github/scripts/dnf.sh -y builddep /root/rpmbuild/SPECS/snapcast.spec >/dev/null
+            echo "::endgroup::"
+
+            echo "::group::rpmbuild"
+            rpmbuild -ba /root/rpmbuild/SPECS/snapcast.spec
+            echo "::endgroup::"
+
+            # Only the two packages that are installed on devices, without
+            # debuginfo/debugsource.
+            PKGS=$(find /root/rpmbuild/RPMS -name "snap*-0*.rpm" ! -name "*-debuginfo-*" ! -name "*-debugsource-*" | sort)
+            [ "$(echo "$PKGS" | wc -l)" -eq 2 ] || { echo "::error::expected exactly snapserver + snapclient: $PKGS"; exit 1; }
+            echo "::group::CHECK: files, Requires"
+            for r in $PKGS; do
+              echo "----- $r"; rpm -qlp "$r" | grep -vE "/snapweb/.+" || true
+              echo "-- requires:"; rpm -qp --requires "$r" | grep -v "^rpmlib" || true
+            done
+            echo "::endgroup::"
+
+            echo "::group::CHECK: test installation without CRB and without EPEL (as on a device)"
+            bash /work/.github/scripts/dnf.sh -y install --disablerepo=crb $PKGS >/dev/null
+            snapserver --version; snapclient --version
+            id snapserver; id snapclient
+            id -nG snapclient | grep -qw audio && echo "snapclient in group audio OK"
+            test -f /usr/share/snapweb/index.html && echo "snapweb: /usr/share/snapweb/index.html OK"
+            systemd-analyze verify --man=no /usr/lib/systemd/system/snapserver.service /usr/lib/systemd/system/snapclient.service
+            # Check the setting itself, not the text (the unit mentions PrivateTmp in a
+            # comment). It belongs in the pidash drop-in 50-pidash.conf, not in the base unit.
+            if grep -q "^PrivateTmp=" /usr/lib/systemd/system/snapserver.service; then
+              echo "::error::snapserver.service sets PrivateTmp"; exit 1
+            fi
+            echo "snapserver without PrivateTmp OK"
+            echo "::endgroup::"
+
+            mkdir -p /work/dist
+            # The source package is the same for both architectures.
+            [ "$(uname -m)" = aarch64 ] || rm -r /root/rpmbuild/SRPMS/*
+            cp $PKGS $(find /root/rpmbuild/SRPMS -name "*.src.rpm") /work/dist/
+            ls -l /work/dist
+          '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapcast-rpm-${{ matrix.arch }}
+          path: dist/*.rpm
+          if-no-files-found: error

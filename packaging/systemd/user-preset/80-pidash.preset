@@ -1,0 +1,8 @@
+# Enables the Snapcast audio chain on FIRST installation (%systemd_user_post runs
+# `systemctl --global preset` only then; an upgrade never changes what the admin has set).
+#
+# The three units have ConditionUser=pidash, so they only start in the user manager of that
+# user although they are enabled globally.
+enable geb-route.service
+enable geb-snapfeed.service
+enable geb-snapclient.service

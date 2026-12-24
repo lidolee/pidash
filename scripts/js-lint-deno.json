@@ -1,0 +1,16 @@
+{
+  "//": "Focused deno lint config that only finds real bugs in the JavaScript (inline <script> and .js files). `tags: []` turns off the style and recommended rules, which report masses of false positives on inline browser code (unused vars, globals, ...). `include` enables just the rules that find real errors, above all `no-redeclare`: a duplicate `const` keeps the whole script from loading.",
+  "lint": {
+    "rules": {
+      "tags": [],
+      "include": [
+        "no-redeclare",
+        "no-dupe-keys",
+        "no-dupe-args",
+        "no-dupe-else-if",
+        "no-dupe-class-members",
+        "no-const-assign"
+      ]
+    }
+  }
+}

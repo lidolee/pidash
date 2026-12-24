@@ -1,0 +1,18 @@
+
+# PiDash: screen through the kernel's graphics driver; without it there is no /dev/dri
+[all]
+dtoverlay=vc4-kms-v3d
+disable_overscan=1
+
+[pi4]
+# Not tested on a Pi 4 (docs/install.md).
+# 4K at 60 Hz; the Pi 5 does it by default
+hdmi_enable_4kp60=1
+# Headphone jack; the Pi 5 has none
+dtparam=audio=on
+
+[pi5]
+# Charges the battery of the clock (3 V). Only for the rechargeable one of Raspberry Pi.
+dtparam=rtc_bbat_vchg=3000000
+
+[all]

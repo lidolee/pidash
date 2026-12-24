@@ -1,0 +1,3 @@
+# Additional options for snapserver (snapserver --help).
+# Example: SNAPSERVER_OPTS="-c /etc/snapserver.conf"
+SNAPSERVER_OPTS=""

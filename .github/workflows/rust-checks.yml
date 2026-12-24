@@ -1,0 +1,300 @@
+name: Checks (reusable)
+
+# Shared quality gates, called by ci.yml (pull request/push) AND release.yml
+# (tag/dispatch, job `test`), so a release has passed exactly the same checks as CI.
+#
+# Jobs (all in parallel; the Rust jobs run in the almalinux:10 container pinned by digest,
+# the same build environment as the RPM and independent of the Ubuntu mirrors):
+#   frontend        JS lint + frontend smoke test (scripts/check-js.sh)
+#   fmt             cargo fmt --check
+#   no-audio        clippy + test without the audio feature   (pinned toolchain)
+#   audio           clippy + test + build with the audio feature (pinned toolchain)
+#   distro-test     tests with the distro Rust used by the RPM spec
+#   distro-release  release build with the distro Rust, command from %build
+#   msrv            cargo check with exactly the rust-version declared in Cargo.toml
+#
+# Container, toolchain and cache key: .github/scripts/el10.sh (one place for all jobs).
+#
+# Cache (one key per job, dependencies only):
+#   Key = job + hash(rustc -vV in the container) + dependency hash (cargo-deps-hash.sh:
+#   Cargo.lock/Cargo.toml WITHOUT our own version line, so a release bump still hits).
+#   * Restore: in every run.
+#   * Save: ONLY on a push to master and only without an exact hit. Pull requests, tags
+#     and dispatch runs upload nothing.
+#   * Before saving, cargo-cache-prune.sh removes the crate's own artifacts, so the cache
+#     does not grow with every release.
+#   * Falling back to an older dependency state (restore-keys) only happens in pull
+#     requests, which never save. On master, changed dependencies are built from scratch,
+#     so nothing outdated ends up in the new cache.
+
+on:
+  workflow_call:
+    inputs:
+      skip-distro-release:
+        description: >-
+          Skip the job `distro-release`. Only meant for release.yml, where the real
+          rpmbuild runs the same command (%build).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: JS lint + frontend smoke test
+    runs-on: ubuntu-24.04-arm
+    # Usually takes about 10 s.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Checks the dashboard JavaScript, i.e. the inline <script> blocks in web/*.html and
+      # web/settings/*.html AND the standalone .js files (extensions/youtube/, web/), for real
+      # classes of bugs, above all duplicate declarations (no-redeclare), and loads every
+      # page in a fake DOM. Neither clippy nor `cargo test` sees errors there.
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          # An exact version: this job runs before a release is signed, with whatever it downloads.
+          deno-version: v2.9.10
+      - name: JS lint + smoke test
+        run: ./scripts/check-js.sh
+
+  fmt:
+    name: fmt
+    runs-on: ubuntu-24.04-arm
+    # No cache: fmt compiles nothing.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Container + pinned toolchain
+        run: bash .github/scripts/el10.sh start pinned
+
+      - name: Check formatting
+        run: bash .github/scripts/el10.sh exec 'cargo fmt --check'
+
+  no-audio:
+    name: clippy · test (without audio)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Container + pinned toolchain
+        id: el10
+        run: bash .github/scripts/el10.sh start pinned
+
+      - name: Restore Cargo cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-no-audio-${{ steps.el10.outputs.key }}
+          restore-keys: ${{ github.event_name == 'pull_request' && 'el10-no-audio-' || '' }}
+
+      # Lints are errors. --locked already here, so that no earlier command can silently
+      # adjust Cargo.lock before the tests check it.
+      - name: Clippy (without audio)
+        run: bash .github/scripts/el10.sh exec 'cargo clippy --no-default-features --all-targets --locked -- -D warnings'
+
+      - name: Tests (without audio)
+        run: bash .github/scripts/el10.sh exec 'cargo test --no-default-features --locked'
+
+      - name: Prepare cache (remove own artifacts)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        run: bash .github/scripts/el10.sh exec 'bash .github/scripts/cargo-cache-prune.sh target'
+
+      - name: Save Cargo cache (master only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-no-audio-${{ steps.el10.outputs.key }}
+
+  audio:
+    name: clippy · test · build (with audio)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Container + pinned toolchain
+        id: el10
+        run: bash .github/scripts/el10.sh start pinned
+
+      - name: Restore Cargo cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-audio-${{ steps.el10.outputs.key }}
+          restore-keys: ${{ github.event_name == 'pull_request' && 'el10-audio-' || '' }}
+
+      # Lint the audio path (rodio) as well, since production builds use `--features audio`.
+      - name: Clippy (with audio)
+        run: bash .github/scripts/el10.sh exec 'cargo clippy --features audio --all-targets --locked -- -D warnings'
+
+      # Tests the cfg(feature = "audio") engine. el10-toolchain.sh installs the ALSA headers;
+      # the unit tests open no audio device, they only need to link against libasound.
+      - name: Tests (with audio feature)
+        run: bash .github/scripts/el10.sh exec 'cargo test --features audio --locked'
+
+      # Production builds include audio, so that build must compile too.
+      - name: Build (with audio feature)
+        run: bash .github/scripts/el10.sh exec 'cargo build --features audio --locked'
+
+      - name: Prepare cache (remove own artifacts)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        run: bash .github/scripts/el10.sh exec 'bash .github/scripts/cargo-cache-prune.sh target'
+
+      - name: Save Cargo cache (master only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-audio-${{ steps.el10.outputs.key }}
+
+  # The RPM is built with the distro's Rust version (EL10 AppStream, rust-toolchain.toml is
+  # ignored there), whereas the jobs above use the pinned toolchain. The two distro jobs run
+  # tests and release build with EXACTLY the toolchain of the RPM, so differences (new
+  # language features, lints) show up before the tag and not in the release build.
+  # Two jobs because tests (dev profile) and release build share no artifacts at all.
+  distro-test:
+    name: Distro Rust – tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Container + distro Rust (dnf, as in pidash.spec)
+        id: el10
+        run: bash .github/scripts/el10.sh start distro
+
+      - name: Restore Cargo cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-distro-test-${{ steps.el10.outputs.key }}
+          restore-keys: ${{ github.event_name == 'pull_request' && 'el10-distro-test-' || '' }}
+
+      - name: Tests (without audio, distro Rust)
+        run: bash .github/scripts/el10.sh exec 'cargo test --no-default-features --locked'
+
+      - name: Prepare cache (remove own artifacts)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        run: bash .github/scripts/el10.sh exec 'bash .github/scripts/cargo-cache-prune.sh target'
+
+      - name: Save Cargo cache (master only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-distro-test-${{ steps.el10.outputs.key }}
+
+  distro-release:
+    name: Distro Rust – release build
+    if: ${{ !inputs.skip-distro-release }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Container + distro Rust (dnf, as in pidash.spec)
+        id: el10
+        run: bash .github/scripts/el10.sh start distro
+
+      - name: Restore Cargo cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-distro-release-${{ steps.el10.outputs.key }}
+          restore-keys: ${{ github.event_name == 'pull_request' && 'el10-distro-release-' || '' }}
+
+      # The command from %build in the spec (which adds the RPM CFLAGS; rpm-build.yml builds
+      # in exactly that environment).
+      - name: Build (release, feature audio, distro Rust)
+        run: bash .github/scripts/el10.sh exec 'cargo build --release --features audio --locked'
+
+      - name: Prepare cache (remove own artifacts)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        run: bash .github/scripts/el10.sh exec 'bash .github/scripts/cargo-cache-prune.sh target'
+
+      - name: Save Cargo cache (master only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-distro-release-${{ steps.el10.outputs.key }}
+
+  # Cargo.toml declares `rust-version` (MSRV); the pinned toolchain and the distro Rust are
+  # both newer. This job verifies the declaration: `cargo check` for both feature sets with
+  # exactly that version. If it fails, the code or a dependency needs a newer compiler than
+  # declared.
+  msrv:
+    name: MSRV (rust-version from Cargo.toml)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Container + MSRV toolchain
+        id: el10
+        run: bash .github/scripts/el10.sh start msrv
+
+      - name: Restore Cargo cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-msrv-${{ steps.el10.outputs.key }}
+          restore-keys: ${{ github.event_name == 'pull_request' && 'el10-msrv-' || '' }}
+
+      - name: cargo check (without audio, MSRV)
+        run: bash .github/scripts/el10.sh exec 'cargo check --locked --no-default-features'
+
+      - name: cargo check (with audio, MSRV)
+        run: bash .github/scripts/el10.sh exec 'cargo check --locked --features audio'
+
+      - name: Prepare cache (remove own artifacts)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        run: bash .github/scripts/el10.sh exec 'bash .github/scripts/cargo-cache-prune.sh target'
+
+      - name: Save Cargo cache (master only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cargo/registry
+            .ci-cargo/git
+            target
+          key: el10-msrv-${{ steps.el10.outputs.key }}

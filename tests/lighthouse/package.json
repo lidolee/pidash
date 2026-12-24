@@ -1,0 +1,9 @@
+{
+  "name": "pidash-lighthouse",
+  "private": true,
+  "description": "Page audit in CI (guard.mjs); not part of the program.",
+  "type": "module",
+  "dependencies": {
+    "lighthouse": "13.9.1"
+  }
+}

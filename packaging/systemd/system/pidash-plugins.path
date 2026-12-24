@@ -1,0 +1,12 @@
+[Unit]
+Description=PiDash: wait for a request of the service to its root helper
+
+[Path]
+# Empty files without parameters; the unprivileged service cannot say more than that.
+PathExists=/run/pidash/plugins-changed
+PathExists=/run/pidash/restart
+# From `pidash login-reset`, which also works while the service is stopped.
+PathExists=/var/lib/pidash/forget-hubs
+
+[Install]
+WantedBy=multi-user.target

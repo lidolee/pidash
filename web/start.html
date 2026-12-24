@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{start.title}}</title>
+<meta name="description" content="{{start.title}}">
+<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+<!-- Set the theme before the first paint (no flash) -->
+<script>
+  (function(){try{var e=localStorage.getItem("gh-theme");
+    e||(e=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+    document.documentElement.setAttribute("data-theme",e);}catch(x){
+    document.documentElement.setAttribute("data-theme","light");}})();
+</script>
+<link rel="preload" href="/fonts/pui-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/pui-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/base.css">
+<link data-font rel="stylesheet" href="/fonts/system.css">
+<link rel="stylesheet" href="/settings/settings.css">
+<script src="/settings/js/i18n/{{lang}}.js" defer></script>
+<style>@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}</style>
+</head>
+<body class="start">
+<header class="start__head"><div class="start__inner gh-brand">
+    <svg class="brand-logo" viewBox="0 0 29.635669 4.9078858" role="img" aria-label="PiDash">
+      <g transform="translate(-165.95667,-160.01862)">
+        <g transform="translate(-190.6451,258.63467)">
+          <path style="fill:currentColor" transform="matrix(0.42604729,0,0,0.42604729,249.6967,-283.01356)" d="m 275.11638,440.73758 c 2.64255,0 3.94008,-1.15512 3.94008,-3.86095 0,-2.64255 -1.25006,-3.81349 -3.92425,-3.81349 h -4.47808 v 11.07652 h 2.46848 v -3.40208 z m -2.00959,-2.00959 v -3.65525 h 1.93048 c 1.15512,0 1.58236,0.538 1.58236,1.80389 0,1.28171 -0.42724,1.85136 -1.59819,1.85136 z m 9.93721,-2.50013 h -2.37354 v 7.9118 h 2.37354 z m -1.18677,-3.4179 c -1.01271,0 -1.4716,0.45888 -1.4716,1.21842 0,0.77535 0.45889,1.25006 1.4716,1.25006 1.01271,0 1.47159,-0.47471 1.47159,-1.25006 0,-0.75954 -0.45888,-1.21842 -1.47159,-1.21842 z m 5.69648,9.20934 v -6.8358 h 1.56654 c 2.02542,0 2.56342,1.04436 2.56342,3.0856 v 0.56965 c 0,2.0096 -0.56965,3.18055 -2.4843,3.18055 z m -2.45265,-8.95616 v 11.07652 h 4.1616 c 3.48119,0 4.90532,-1.89883 4.90532,-5.30091 v -0.56965 c 0,-3.32295 -1.39248,-5.20596 -4.85785,-5.20596 z m 14.41529,4.77873 c 0.99689,0 1.43995,0.55382 1.43995,1.77224 v 0.41141 c 0,1.48742 -0.39559,2.46848 -1.59818,2.46848 -0.98107,0 -1.43995,-0.63294 -1.43995,-2.15201 v -0.33229 c 0,-1.4083 0.39559,-2.16783 1.59818,-2.16783 z m -0.0475,-1.78807 c -2.78495,0 -3.87678,1.56653 -3.87678,3.9559 v 0.34812 c 0,2.31024 0.79118,3.94007 3.10142,3.94007 1.28172,0 1.97795,-0.71206 2.2786,-1.51906 h 0.0316 l 0.15824,1.36083 h 2.16783 v -4.60467 c 0,-2.35772 -1.26589,-3.48119 -3.86096,-3.48119 z m 8.16499,6.63009 c -0.90194,0 -1.74059,-0.20571 -2.43683,-0.52218 l -0.37977,1.55071 c 0.80701,0.39559 1.93048,0.61712 3.05396,0.61712 1.86718,0 3.24384,-0.66459 3.24384,-2.37354 0,-1.62983 -0.9336,-2.07289 -2.53178,-2.65836 -0.82283,-0.30065 -1.53489,-0.49054 -1.53489,-1.04436 0,-0.42724 0.42724,-0.55383 1.20259,-0.55383 0.75954,0 1.51907,0.14242 2.23113,0.42724 l 0.39559,-1.51907 c -0.72788,-0.30064 -1.75642,-0.55382 -2.91154,-0.55382 -2.0096,0 -3.0856,0.69624 -3.0856,2.24695 0,1.6773 1.20259,2.13619 2.64254,2.65836 0.96524,0.36395 1.43995,0.52218 1.43995,1.06019 0,0.50635 -0.55383,0.66459 -1.32919,0.66459 z m 10.45939,1.45577 h 2.38937 v -4.87367 c 0,-2.16783 -0.80701,-3.21219 -2.75331,-3.21219 -1.55071,0 -2.37354,0.79118 -2.72166,1.55071 h -0.0317 c 0.0317,-0.45888 0.0633,-1.12347 0.0633,-1.53489 v -3.00648 h -2.35772 v 11.07652 h 2.35772 v -3.87678 c 0,-1.42413 0.64876,-2.23113 1.83553,-2.23113 0.9336,0 1.21842,0.45888 1.21842,1.59818 z" />
+        </g>
+        <path style="fill:#12917b" d="m 165.96131,164.02679 c 0,0.27442 0,0.54884 0,0.82326 0.29368,0 0.58735,0 0.88103,0 -0.007,-0.15448 -0.0291,-0.31111 -0.10689,-0.44751 -0.11474,-0.21049 -0.32475,-0.36455 -0.55993,-0.41144 -0.0702,-0.014 -0.14301,-0.0135 -0.21421,-0.0221 0,0.0193 0,0.0385 0,0.0578 z" />
+        <path style="fill:#12917b" d="m 165.96131,162.99938 c 0,0.18776 0,0.37552 0,0.56328 0.21833,0.004 0.43923,0.043 0.63188,0.15026 0.33616,0.17627 0.57885,0.51771 0.63531,0.89317 0.0143,0.0803 0.0128,0.16274 0.0202,0.24396 0.20636,0 0.41273,0 0.61909,0 -0.006,-0.21009 -0.0264,-0.42126 -0.0945,-0.62132 -0.0862,-0.26994 -0.23733,-0.51807 -0.43404,-0.72193 -0.19383,-0.1975 -0.43115,-0.35125 -0.69095,-0.44697 -0.20832,-0.0765 -0.42965,-0.11031 -0.65112,-0.11445 -0.0535,-0.0149 -0.0315,0.0188 -0.0359,0.054 z" />
+        <path style="fill:#12917b" d="m 165.96131,161.97217 c 0,0.18802 0,0.37604 0,0.56406 0.27563,0.006 0.55352,0.0386 0.81261,0.13707 0.374,0.13008 0.70834,0.36645 0.96461,0.66753 0.25771,0.30581 0.4335,0.68082 0.4994,1.0755 0.0283,0.143 0.0296,0.28866 0.0372,0.43372 0.20591,0 0.41182,0 0.61773,0 0.0122,-0.69009 -0.22989,-1.38161 -0.67822,-1.90736 -0.52651,-0.63145 -1.33437,-1.01614 -2.15682,-1.02284 -0.0491,0.007 -0.12001,-0.0299 -0.0965,0.0523 z" />
+        <path style="fill:currentColor" d="m 166.47248,160.12424 c -0.28226,0.021 -0.51778,0.28092 -0.51117,0.56387 0,0.27448 0,0.54897 0,0.82345 0.20644,0 0.41287,0 0.6193,0 0,-0.25685 0,-0.51371 0,-0.77056 1.50565,0 3.01131,0 4.51696,0 0,1.16319 0,2.32637 0,3.48956 -0.59926,0 -1.19851,0 -1.79777,0 0,0.20649 0,0.41299 0,0.61949 0.62524,-0.001 1.25076,0.003 1.87582,-0.002 0.24802,-0.007 0.47407,-0.19623 0.52604,-0.43851 0.0309,-0.19298 0.008,-0.39066 0.0152,-0.58559 -0.001,-1.05937 0.003,-2.11885 -0.002,-3.17813 -0.0143,-0.29046 -0.28416,-0.53539 -0.57447,-0.52394 -1.5484,8.9e-4 -3.0969,-0.002 -4.64524,0.001 -0.008,4e-4 -0.0152,8.8e-4 -0.0228,8.8e-4 z" />
+      </g>
+    </svg>
+    <select class="gh-input lang" id="lang" aria-label="{{lang.title}}"><option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select>
+</div></header>
+<!-- Exactly one step is visible; the server says which (start.js). -->
+<main class="start__inner">
+  <div class="wz-nav" id="nav" hidden>
+    <button type="button" class="wz-nav__btn" id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"/></svg>{{add.back}}</button>
+    <span class="wz-nav__now" id="step-now"></span>
+    <button type="button" class="wz-nav__btn" id="close">{{con.close}}</button>
+    <div class="start__steps" id="steps" aria-hidden="true"></div>
+  </div>
+
+  <section class="start__step" id="step-keys" hidden>
+    <h1 class="start__title" tabindex="-1">{{acc.old}}</h1>
+    <div id="sys-login"></div>
+    <div class="start__end">
+      <button type="button" class="btn btn--primary" data-next hidden>{{start.next}}</button>
+      <button type="button" class="login__link" data-next>{{start.skip}}</button>
+    </div>
+  </section>
+
+  <section class="start__step" id="step-place" hidden>
+    <h1 class="start__title" tabindex="-1">{{start.town.title}}</h1>
+<!--plugin prayer-->    <p class="start__lead">{{start.town.lead}}</p>
+<!--/plugin--><!--without prayer-->    <p class="start__lead">{{start.town.leadPlain}}</p>
+<!--/plugin-->    <div>
+      <label class="sr-only" for="town">{{start.town.label}}</label>
+      <input class="gh-input start__town" id="town" type="text" placeholder="{{start.town.type}}" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-describedby="town-hint">
+      <div class="search-res" id="town-hits" aria-live="polite" hidden></div>
+      <p class="st-hint" id="town-hint">{{start.town.hint}}</p>
+    </div>
+    <button type="button" class="btn start__locate" id="locate" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,8A4,4 0 0,1 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12A4,4 0 0,1 12,8M3.05,13H1V11H3.05C3.5,6.83 6.83,3.5 11,3.05V1H13V3.05C17.17,3.5 20.5,6.83 20.95,11H23V13H20.95C20.5,17.17 17.17,20.5 13,20.95V23H11V20.95C6.83,20.5 3.5,17.17 3.05,13M12,5A7,7 0 0,0 5,12A7,7 0 0,0 12,19A7,7 0 0,0 19,12A7,7 0 0,0 12,5Z"/></svg>{{start.town.locate}}</button>
+<!--plugin prayer-->    <div class="start__part" id="today" hidden>
+      <h2 class="start__sub" id="today-title"></h2>
+      <p class="start__note" id="no-sun" hidden></p>
+      <div class="list" id="today-list" aria-live="polite"></div>
+      <div class="list" id="calc">
+        <div class="start__row"><span class="start__what"><span>{{start.calc.title}}</span><small id="calc-name"></small></span>
+          <button type="button" class="start__change" id="calc-change" aria-expanded="false" aria-controls="calc-form" aria-label="{{start.changeCalc}}">{{start.change}}</button></div>
+        <div class="start__form" id="calc-form" hidden>
+          <div class="st-field"><label class="gh-field-label" for="method">{{start.calc.angles}}</label><select class="gh-input" id="method"></select></div>
+          <div class="st-field"><label class="gh-field-label" for="asr">{{start.calc.asr}}</label><select class="gh-input" id="asr"><option value="shafi">{{start.calc.shafi}}</option><option value="hanafi">{{start.calc.hanafi}}</option></select></div>
+        </div>
+        <label class="start__row" id="high-row" hidden><input type="checkbox" id="high" checked><span class="start__what"><span id="high-text"></span><small>{{start.calc.rule}}</small></span></label>
+      </div>
+      <p class="st-hint" id="compare"></p>
+    </div>
+<!--/plugin-->    <div class="start__end">
+      <button type="button" class="btn btn--primary" id="place-ok" hidden></button>
+<!--plugin prayer-->      <p class="st-hint start__without" id="without">{{start.town.without}}</p>
+<!--/plugin-->      <button type="button" class="login__link" id="place-skip">{{start.skip}}</button>
+    </div>
+  </section>
+
+<!--plugin prayer-->  <section class="start__step" id="step-sound" hidden>
+    <h1 class="start__title" tabindex="-1">{{start.sound.title}}</h1>
+    <p class="start__lead" id="play-text" role="status">{{start.sound.tap}}</p>
+    <button type="button" class="start__play" id="play" aria-label="{{start.sound.play}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="start__on" d="M8,5.14V19.14L19,12.14L8,5.14Z"/><path class="start__off" d="M18,18H6V6H18V18Z"/></svg></button>
+    <div class="list">
+      <div class="start__row"><span class="start__what"><span>{{start.sound.speaker}}</span><small id="speaker">{{start.sound.checking}}</small></span></div>
+      <div class="start__row" id="vol-row" hidden><label for="vol">{{start.sound.volume}}</label><input class="st-range" type="range" id="vol" min="0" max="100" step="1"><span class="start__val" id="vol-val"></span></div>
+    </div>
+    <div class="start__help" id="help" role="status"></div>
+    <div class="start__end">
+      <button type="button" class="btn btn--primary" id="heard">{{start.sound.yes}}</button>
+      <button type="button" class="btn" id="silent">{{start.sound.no}}</button>
+      <button type="button" class="login__link" id="sound-skip" data-next>{{start.skip}}</button>
+    </div>
+  </section>
+<!--/plugin-->
+<!--plugin calendar-->  <section class="start__step" id="step-calendar" hidden>
+    <h1 class="start__title" tabindex="-1">{{start.calendar.title}}</h1>
+    <p class="start__lead">{{start.calendar.lead}}</p>
+    <!-- Shows schematically what happens next; the steps below the button say the same. Timing: settings.css. -->
+    <div class="wz-demo" id="google-demo" hidden>
+      <svg viewBox="0 0 328 128" aria-hidden="true">
+        <g class="demo-1"><rect class="demo-card" x="74" y="44" width="180" height="40" rx="4"/><image href="/icons/google-g.png" x="92" y="54" width="20" height="20"/><rect class="demo-text" x="124" y="60" width="104" height="8" rx="4"/><circle class="demo-tap" cx="176" cy="64" r="18"/></g>
+        <g class="demo-2"><rect class="demo-card" x="84" y="8" width="160" height="112" rx="8"/><rect class="demo-text" x="124" y="20" width="80" height="8" rx="4"/><rect class="demo-pick" x="92" y="40" width="144" height="32" rx="4"/><circle class="demo-face" cx="110" cy="56" r="10"/><rect class="demo-text" x="128" y="52" width="84" height="8" rx="4"/><circle class="demo-face demo-face--two" cx="110" cy="94" r="10"/><rect class="demo-text" x="128" y="90" width="64" height="8" rx="4"/><circle class="demo-tap" cx="176" cy="56" r="18"/></g>
+        <g class="demo-3"><rect class="demo-card" x="84" y="8" width="160" height="112" rx="8"/><rect class="demo-box" x="100" y="24" width="16" height="16" rx="2"/><path class="demo-tick" d="M103,32l4,4l7,-8"/><rect class="demo-text" x="128" y="28" width="92" height="8" rx="4"/><rect class="demo-box" x="100" y="50" width="16" height="16" rx="2"/><path class="demo-tick" d="M103,58l4,4l7,-8"/><rect class="demo-text" x="128" y="54" width="72" height="8" rx="4"/><rect class="demo-go" x="172" y="84" width="60" height="24" rx="12"/><circle class="demo-tap" cx="202" cy="96" r="16"/></g>
+        <g class="demo-4"><rect class="demo-card" x="64" y="8" width="200" height="112" rx="8"/><path class="demo-line" d="M64,34H264"/><circle class="demo-dot" cx="82" cy="21" r="5"/><rect class="demo-text" x="94" y="17" width="48" height="8" rx="4"/><g class="demo-row"><circle cx="84" cy="50" r="6"/><rect class="demo-text" x="100" y="46" width="112" height="8" rx="4"/></g><g class="demo-row"><circle cx="84" cy="76" r="6"/><rect class="demo-text" x="100" y="72" width="80" height="8" rx="4"/></g><g class="demo-row"><circle cx="84" cy="102" r="6"/><rect class="demo-text" x="100" y="98" width="96" height="8" rx="4"/></g></g>
+      </svg>
+      <button type="button" class="wz-demo__pause" id="demo-pause" aria-label="{{start.calendar.pause}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="demo-is-on" d="M14,19H18V5H14M6,19H10V5H6V19Z"/><path class="demo-is-off" d="M8,5.14V19.14L19,12.14L8,5.14Z"/></svg></button>
+    </div>
+    <!-- calendar.js moves this below the button. -->
+    <div id="google-steps" hidden>
+      <ol class="steps wz-steps"><li>{{start.calendar.steps.tap}}</li><li>{{start.calendar.steps.choose}}</li><li>{{start.calendar.steps.agree}}</li><li>{{start.calendar.steps.back}}</li></ol>
+      <details class="wz-more"><summary>{{start.calendar.warn}}</summary><p>{{start.calendar.warnText}}</p></details>
+    </div>
+    <div class="wz-cal" id="profile-connections"></div>
+    <div class="start__end">
+      <button type="button" class="btn btn--primary" data-next hidden>{{start.next}}</button>
+      <button type="button" class="login__link" data-next>{{start.skip}}</button>
+    </div>
+  </section>
+<!--/plugin-->
+  <section class="start__step" id="step-screens" hidden>
+    <h1 class="start__title" tabindex="-1">{{start.screens.title}}</h1>
+<!--plugin prayer-->    <p class="start__lead">{{start.screens.lead}}</p>
+<!--/plugin--><!--without prayer-->    <p class="start__lead">{{start.screens.leadPlain}}</p>
+<!--/plugin-->    <div class="list" id="screens-paired" hidden></div>
+    <ol class="steps wz-steps">
+      <li>{{start.screens.browser}}</li>
+      <li>{{start.screens.address}} <strong class="wz-url" id="screen-url"></strong></li>
+      <li>{{start.screens.code}}</li>
+    </ol>
+    <p class="wz-wait" id="screen-wait" role="status"><span class="wz-wait__dot" aria-hidden="true"></span><span id="screen-wait-text">{{start.screens.waiting}}</span></p>
+    <form class="wz-form" id="screen-form" novalidate>
+      <div class="st-field"><label class="gh-field-label" for="screen-code">{{prof.screenCode}}</label><input class="gh-input" id="screen-code" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="12" aria-describedby="screen-err"></div>
+      <div class="st-field"><label class="gh-field-label" for="screen-name">{{prof.screenName}}</label><input class="gh-input" id="screen-name" autocomplete="off" maxlength="40" placeholder="{{prof.screenExample}}" aria-describedby="screen-err"></div>
+      <div class="pl-modal__err" id="screen-err" role="alert"></div>
+      <button type="submit" class="btn btn--primary" id="screen-pair">{{prof.pairScreen}}</button>
+    </form>
+    <div class="start__end">
+      <button type="button" class="btn btn--primary" data-next hidden>{{start.next}}</button>
+      <button type="button" class="login__link" data-next>{{start.skip}}</button>
+    </div>
+  </section>
+
+  <section class="start__step" id="step-devices" hidden>
+    <h1 class="start__title" tabindex="-1">{{start.devices.title}}</h1>
+    <p class="start__lead">{{start.devices.lead}}</p>
+    <div class="list" id="device-list"></div>
+    <details class="wz-more"><summary>{{start.devices.computer}}</summary>
+      <!--plugin desk--><p><strong>{{add.names.desk}}</strong><br>{{add.deskNote}}</p><!--/plugin-->
+      <p><strong>{{start.devices.deck}}</strong><br>{{start.devices.deckText}}</p>
+    </details>
+    <div class="start__end">
+      <button type="button" class="btn btn--primary" data-next hidden>{{start.next}}</button>
+      <button type="button" class="login__link" data-next>{{start.skip}}</button>
+    </div>
+  </section>
+
+  <section class="start__step" id="step-ready" hidden>
+    <h1 class="start__title" tabindex="-1">{{start.ready.title}}</h1>
+    <p class="start__lead">{{start.ready.lead}}</p>
+<!--plugin prayer-->    <div class="list start__next" id="next"></div>
+<!--/plugin-->    <div class="list" id="ready-list" role="group" aria-label="{{start.ready.list}}"></div>
+    <div class="start__end"><button type="button" class="btn btn--primary" id="finish">{{start.ready.open}}</button></div>
+  </section>
+
+  <p class="login__err" id="err" role="alert"></p>
+</main>
+<script type="module" src="/pages/start/start.js"></script>
+</body>
+</html>

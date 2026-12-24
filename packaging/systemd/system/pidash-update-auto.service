@@ -1,0 +1,16 @@
+[Unit]
+Description=PiDash: ask for the security updates of the system
+# PiDash asks for them itself in its night, when nothing plays (it knows the time zone of the
+# owner, the system clock runs in UTC). This is for a device on which PiDash does not ask, because
+# it does not run or something plays every night: the updater serves this request only after
+# three days without one from PiDash. It installs only updates that close security holes, never
+# PiDash itself, and waits until PiDash says that nothing is in the way.
+# To turn both off: systemctl disable --now pidash-update-auto.timer
+
+[Service]
+Type=oneshot
+# A file of root in a directory of root: it works while PiDash is down, and nobody else can
+# place a link there. pidash-update.path waits for it.
+StateDirectory=pidash-update
+StateDirectoryMode=0755
+ExecStart=/usr/bin/touch /var/lib/pidash-update/auto

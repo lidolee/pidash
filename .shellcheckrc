@@ -1,0 +1,3 @@
+# Resolve `# shellcheck source=...` relative to the script itself and follow it.
+external-sources=true
+source-path=SCRIPTDIR

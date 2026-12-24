@@ -1,0 +1,13 @@
+# Copies the daily backup to a USB stick or network drive as well.
+# Copy this file to /etc/systemd/system/pidash.service.d/40-backup-copy.conf, adjust the path
+# (the same mount point three times), then:
+#   sudo systemctl daemon-reload && sudo systemctl restart pidash
+# The directory must be on the mounted drive and belong to the user `pidash`. If the drive is
+# missing, PiDash keeps running normally and tries again every hour.
+[Unit]
+After=mnt-backup.mount
+
+[Service]
+Environment=PIDASH_BACKUP_COPY_DIR=/mnt/backup/pidash
+# The leading minus: a missing drive does not prevent the start.
+ReadWritePaths=-/mnt/backup

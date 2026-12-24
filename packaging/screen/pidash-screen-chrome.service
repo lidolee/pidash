@@ -1,0 +1,22 @@
+[Unit]
+Description=PiDash: download or update Google Chrome for the screen
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pidash-screen
+StateDirectory=pidash-screen
+StateDirectoryMode=0700
+ExecStart=/usr/libexec/pidash/pidash-screen-chrome.sh
+# The script creates chrome.new when there is a new version ("+" = as root).
+ExecStartPost=+/bin/sh -c 'rm /var/lib/pidash-screen/chrome.new 2>/dev/null && systemctl try-restart pidash-screen.service || :'
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+Nice=10

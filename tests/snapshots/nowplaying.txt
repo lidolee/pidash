@@ -1,0 +1,539 @@
+# nothing
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": null,
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a video, starting
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": false,
+    "error": null,
+    "height": null,
+    "hls_url": null,
+    "id": "dQw4w9WgXcQ",
+    "is_live": false,
+    "poster_url": "/livetv/poster/dQw4w9WgXcQ.jpg",
+    "retry_in_ms": null,
+    "state": "starting",
+    "station": false,
+    "step": "resolving",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "A video"
+  },
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:dQw4w9WgXcQ",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "A video",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a video, playing
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": true,
+    "error": null,
+    "height": 1080,
+    "hls_url": "/livetv/hls/live.m3u8?g=3",
+    "id": "dQw4w9WgXcQ",
+    "is_live": false,
+    "poster_url": "/livetv/poster/dQw4w9WgXcQ.jpg",
+    "retry_in_ms": null,
+    "state": "playing",
+    "station": false,
+    "step": "ready",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "A video"
+  },
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:dQw4w9WgXcQ",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "A video",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a video, failed and waiting
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": false,
+    "error": "bot_check",
+    "height": 1080,
+    "hls_url": null,
+    "id": "dQw4w9WgXcQ",
+    "is_live": true,
+    "poster_url": "/livetv/poster/dQw4w9WgXcQ.jpg",
+    "retry_in_ms": true,
+    "state": "error",
+    "station": false,
+    "step": "resolving",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "A video"
+  },
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:dQw4w9WgXcQ",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "A video",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a video, given up
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": true,
+    "error": "failed",
+    "height": 1080,
+    "hls_url": null,
+    "id": "dQw4w9WgXcQ",
+    "is_live": true,
+    "poster_url": "/livetv/poster/dQw4w9WgXcQ.jpg",
+    "retry_in_ms": null,
+    "state": "error",
+    "station": false,
+    "step": "spawning",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "A video"
+  },
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:dQw4w9WgXcQ",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "A video",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a video, the engine not there yet
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": true,
+    "error": "failed",
+    "height": 1080,
+    "hls_url": null,
+    "id": "dQw4w9WgXcQ",
+    "is_live": true,
+    "poster_url": "/livetv/poster/dQw4w9WgXcQ.jpg",
+    "retry_in_ms": null,
+    "state": "error",
+    "station": false,
+    "step": "spawning",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "A video"
+  },
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "radio:srf1",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "SRF 1",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a video, the engine plays it
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": true,
+    "error": null,
+    "height": 1080,
+    "hls_url": "/livetv/hls/live.m3u8?g=3",
+    "id": "dQw4w9WgXcQ",
+    "is_live": true,
+    "poster_url": "/livetv/poster/dQw4w9WgXcQ.jpg",
+    "retry_in_ms": null,
+    "state": "playing",
+    "station": false,
+    "step": "ready",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "A video"
+  },
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:dQw4w9WgXcQ",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "A video",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a station, starting
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": true,
+    "error": null,
+    "height": null,
+    "hls_url": null,
+    "id": "tv-dreisat0",
+    "is_live": true,
+    "poster_url": "/livetv/poster/tv-dreisat0.jpg",
+    "retry_in_ms": null,
+    "state": "starting",
+    "station": true,
+    "step": "resolving",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "3sat"
+  },
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:tv-dreisat0",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "3sat",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a station, playing
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": true,
+    "error": null,
+    "height": 1080,
+    "hls_url": "/livetv/hls/live.m3u8?g=3",
+    "id": "tv-dreisat0",
+    "is_live": true,
+    "poster_url": "/livetv/poster/tv-dreisat0.jpg",
+    "retry_in_ms": null,
+    "state": "playing",
+    "station": true,
+    "step": "ready",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "3sat"
+  },
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:tv-dreisat0",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "3sat",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a station, Mecca not ready
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": true,
+    "error": null,
+    "height": 1080,
+    "hls_url": "/livetv/hls/live.m3u8?g=3",
+    "id": "tv-dreisat0",
+    "is_live": true,
+    "poster_url": "/livetv/poster/tv-dreisat0.jpg",
+    "retry_in_ms": null,
+    "state": "playing",
+    "station": true,
+    "step": "ready",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "3sat"
+  },
+  "mecca": null,
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:tv-dreisat0",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "3sat",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a station, Mecca loaded
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": true,
+    "error": null,
+    "height": 1080,
+    "hls_url": "/livetv/hls/live.m3u8?g=3",
+    "id": "tv-dreisat0",
+    "is_live": true,
+    "poster_url": "/livetv/poster/tv-dreisat0.jpg",
+    "retry_in_ms": null,
+    "state": "playing",
+    "station": true,
+    "step": "ready",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "3sat"
+  },
+  "mecca": {
+    "hls_url": "/livetv/mecca/live.m3u8?g=3",
+    "show": false
+  },
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:tv-dreisat0",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "3sat",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# a station, Mecca shown
+{
+  "duration": null,
+  "event": "Dhuhr",
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": {
+    "cached": true,
+    "error": null,
+    "height": 1080,
+    "hls_url": "/livetv/hls/live.m3u8?g=3",
+    "id": "tv-dreisat0",
+    "is_live": true,
+    "poster_url": "/livetv/poster/tv-dreisat0.jpg",
+    "retry_in_ms": null,
+    "state": "playing",
+    "station": true,
+    "step": "ready",
+    "sync": {
+      "delay_ms": null,
+      "server_ms": 0,
+      "snap_buffer_ms": 1000,
+      "trim_ms": 0
+    },
+    "title": "3sat"
+  },
+  "mecca": {
+    "hls_url": "/livetv/mecca/live.m3u8?g=3",
+    "show": true
+  },
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "livetv:tv-dreisat0",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "3sat",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# radio, Mecca shown
+{
+  "duration": null,
+  "event": "Dhuhr",
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": null,
+  "mecca": {
+    "hls_url": "/livetv/mecca/live.m3u8?g=3",
+    "show": true
+  },
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "radio:srf1",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "SRF 1",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# radio, Mecca loaded during the Friday programme
+{
+  "duration": null,
+  "event": "Freitag früh",
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": null,
+  "mecca": {
+    "hls_url": "/livetv/mecca/live.m3u8?g=3",
+    "show": false
+  },
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "radio:srf1",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "SRF 1",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}
+# radio, Mecca loaded
+{
+  "duration": null,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "lang": "en",
+  "livetv": null,
+  "mecca": {
+    "hls_url": "/livetv/mecca/live.m3u8?g=3",
+    "show": false
+  },
+  "paused": false,
+  "position": 0.0,
+  "queue_rev": 0,
+  "source": "radio:srf1",
+  "stalled": false,
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "SRF 1",
+  "ui_rev": "…",
+  "user_paused": false,
+  "yt_id": ""
+}

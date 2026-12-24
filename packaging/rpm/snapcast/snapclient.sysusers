@@ -1,0 +1,2 @@
+u snapclient - "Snapcast client" /var/lib/snapclient /sbin/nologin
+m snapclient audio

@@ -1,0 +1,51 @@
+[Unit]
+Description=PiDash: start and stop the units of plugins, restart PiDash, forget the lamp hubs
+Documentation=https://github.com/lidolee/pidash
+# No After=pidash.service: the script restarts that service itself.
+# Never give up: the script pauses after each run, so a request that cannot be deleted or
+# comes back at once starts it every 2 s at most, and the next real one is still served.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pidash/pidash-plugins.sh
+# Every command in the script has 30 s; this is the limit for all of them together.
+TimeoutStartSec=150
+# When PiDash was last restarted. Kept between the runs.
+RuntimeDirectory=pidash-plugins
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+
+# Hardening. The requests come from a service that is exposed to the network, so this unit
+# gets only what the script needs: the socket of systemd, and becoming the user pidash for
+# everything in that user's directories. Root itself cannot even read them here
+# (no CAP_DAC_OVERRIDE). CAP_KILL: ends a command of that user that hangs.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL
+NoNewPrivileges=yes
+# systemctl talks to the system manager and to the user manager through Unix sockets in /run.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+# Read-only except for the requests, which are deleted, and the keys of the lamp hubs.
+# ProtectSystem= leaves the home directories out, hence ProtectHome=.
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=-/run/pidash -/var/lib/pidash
+ReadWritePaths=-/home/pidash/.config/dirigera -/home/pidash/.config/hue
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native

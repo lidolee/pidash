@@ -1,0 +1,37 @@
+[Unit]
+Description=PiDash: connect the Bluetooth speaker if it is disconnected
+Documentation=man:bluetoothctl(1)
+After=bluetooth.service
+Requires=bluetooth.service
+
+[Service]
+Type=oneshot
+# The timer fires every 30 s; without this line each run would leave three start/stop lines
+# in the journal, even without a Bluetooth speaker.
+LogLevelMax=notice
+ExecStart=/usr/libexec/pidash/bt-autoconnect.sh
+
+# Hardening. The service runs as root, reads /etc/pidash/audio.conf (strictly parsed) and
+# talks to bluez over the system D-Bus with bluetoothctl. Deliberately NOT set:
+# CapabilityBoundingSet, PrivateDevices, MemoryDenyWriteExecute (not tested with
+# bluetoothctl/readline/glib).
+NoNewPrivileges=yes
+# bluetoothctl stores nothing in a one-shot run. If it tried to write a history or cache
+# file, only that would fail.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Only the D-Bus socket (AF_UNIX) is needed.
+RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native

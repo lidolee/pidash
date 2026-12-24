@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px system-ui, sans-serif; padding: 22px; max-width: 380px; }
+  h2 { font-size: 16px; }
+  label { display: block; font-size: 13px; opacity: .8; margin: 14px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px; font-size: 14px; border-radius: 8px; border: 1px solid #8884; background: transparent; color: inherit; }
+  button { margin-top: 12px; padding: 9px 16px; font-size: 14px; border-radius: 8px; border: none; background: #c00; color: #fff; cursor: pointer; }
+  #s { margin-top: 10px; color: #00725c; font-size: 13px; }
+  #s.err { color: #d1242f; }
+  @media (prefers-color-scheme: dark) { #s { color: #35c39b; } #s.err { color: #f85149; } }
+  .hint { font-size: 12px; opacity: .7; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <h2 data-t="name"></h2>
+  <label for="host" data-t="host"></label>
+  <input id="host" type="text" placeholder="pidash.local" autocomplete="off" spellcheck="false">
+  <div class="hint" data-t="hostHint"></div>
+  <label for="key" data-t="key"></label>
+  <input id="key" type="password" autocomplete="off" spellcheck="false">
+  <div class="hint" data-t="keyHint"></div>
+  <button id="save" type="button" data-t="save"></button>
+  <div id="s" role="status" aria-live="polite"></div>
+  <script src="i18n.js"></script>
+  <script src="host.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

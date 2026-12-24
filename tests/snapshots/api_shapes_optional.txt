@@ -1,0 +1,102 @@
+GET /api/v1/playlists [error, synced] -> 200
+  array of object
+    id: string
+    name: string
+    url: string
+    status: string
+    message: string
+    track_count: number
+    ready_count: number
+    bytes: number
+    last_sync: number
+    shuffle: bool
+    loop: bool
+
+GET /api/v1/downloads [running] -> 200
+  array of object
+    bytes: number
+    error: null
+    eta_secs: number
+    percent: number
+    phase: string
+    total_bytes: number
+    yt_id: string
+
+GET /api/v1/automations/desk/status [Routine aktiv] -> 200
+  object
+    alive: bool
+    last_poll_age_s: number
+    next_in_s: number
+    pause_s: number
+    reason: string
+    skip_pending: bool
+    state: string
+
+GET /healthz [Engine aktiv] -> 200
+  object
+    db: bool
+    engine: string
+    engine_age_s: number
+    status: string
+
+GET /api/v1/audio/nowplaying [Radio, Gebetsruf] -> 200
+  object
+    duration: null
+    event: string
+    event_test: bool
+    friday_playlist: bool
+    lang: string
+    livetv: null
+    mecca: null
+    paused: bool
+    position: number
+    queue_rev: number
+    source: string
+    stalled: bool
+    stop_after_current: bool
+    stream_title: string
+    title: string
+    ui_rev: string
+    user_paused: bool
+    yt_id: string
+
+GET /api/v1/audio/nowplaying [Live TV, Mekka] -> 200
+  object
+    duration: null
+    event: null
+    event_test: bool
+    friday_playlist: bool
+    lang: string
+    livetv: object
+      height: number
+      hls_url: string
+      id: string
+      is_live: bool
+      sync: object
+        delay_ms: null
+        server_ms: number
+        snap_buffer_ms: number
+        trim_ms: number
+      state: string
+      error: null
+      retry_in_ms: null
+      step: string
+      cached: bool
+      poster_url: string
+      station: bool
+      title: string
+    mecca: object
+      hls_url: string
+      show: bool
+    paused: bool
+    position: number
+    queue_rev: number
+    source: string
+    stalled: bool
+    stop_after_current: bool
+    stream_title: null
+    title: string
+    ui_rev: string
+    user_paused: bool
+    yt_id: string
+

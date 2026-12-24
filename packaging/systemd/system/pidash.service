@@ -1,0 +1,143 @@
+[Unit]
+Description=PiDash (dashboard, ambient audio, prayer times)
+Documentation=https://github.com/lidolee/pidash
+# Start only once the network is up and the clock is set (as far as possible).
+After=network-online.target time-sync.target sound.target
+Wants=network-online.target
+# The ordering against the user manager (After=/Wants=user@<uid>.service) is written by the
+# %post scriptlet into the drop-in 10-runtime-dir.conf: the uid of the user pidash is only
+# known at installation time.
+
+[Service]
+# pidash sends READY=1 as soon as the listener is up, and WATCHDOG=1 from then on. Without
+# these messages systemd would abort the start after TimeoutStartSec (90 s), so unit and
+# binary must be shipped together.
+Type=notify
+# Only the main process may notify (no child process such as curl or yt-dlp).
+NotifyAccess=main
+# 60 s without WATCHDOG=1: SIGABRT and restart (Restart=on-failure covers this too).
+# Generous on purpose, so that a short load peak or I/O stall (SD card, yt-dlp download)
+# does not cause a restart.
+WatchdogSec=60
+User=pidash
+Group=pidash
+# Access to the sound card.
+SupplementaryGroups=audio
+WorkingDirectory=/var/lib/pidash
+ExecStart=/usr/bin/pidash
+
+# Access to the PipeWire session of the user pidash (audio engine -> ALSA default ->
+# PipeWire -> Bluetooth): the ALSA PipeWire plugin needs the socket
+# /run/user/<uid>/pipewire-0. This is only a fallback. The %post scriptlet writes the REAL
+# uid into the drop-in 10-runtime-dir.conf, because on the AlmaLinux image for the Pi
+# uid 1000 already belongs to `almalinux`.
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+# The settings file lives in the state directory of the service, not in /etc/pidash: that
+# directory belongs to root (root scripts read audio.conf there), and this process, which is
+# exposed to the network, must not write to it. %post migrates an existing
+# /etc/pidash/pidash.toml once.
+Environment=PIDASH_CONFIG=/var/lib/pidash/pidash.toml
+Environment=PIDASH_DB=/var/lib/pidash/broker.db
+Environment=PIDASH_FONTS=/usr/share/pidash/fonts
+Environment=PIDASH_MEDIA=/var/lib/pidash/media
+# Custom call to prayer MP3s (they take precedence over pidash-sounds) and the list of iCal
+# sources (secret, src/plugins/calendar.rs).
+Environment=PIDASH_ASSETS=/var/lib/pidash/assets
+Environment=PIDASH_CALENDARS=/var/lib/pidash/calendars.txt
+# ffmpeg from the package pidash-ffmpeg, which plays the radio. The directory also holds the
+# ffprobe of pidash-ytdlp.
+Environment=PIDASH_FFMPEG=/usr/libexec/pidash/bin
+# The UI (HTML/CSS/JS/icons) is compiled into the binary, so PIDASH_DEV_STATIC is not set.
+
+# Allow listening on port 80 without being root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+# The service limits its connections itself (src/listener.rs, 1000); the rest is for the
+# database, audio and child processes. The usual default of 1024 is not enough.
+LimitNOFILE=8192
+# Restart automatically after a crash.
+Restart=on-failure
+RestartSec=3
+# Exponential restart backoff without ever giving up: if a critical background task ends,
+# the service exits with 1 and systemd restarts it. If starting keeps failing, the delay
+# grows step by step from 3 s to at most 60 s. StartLimit, by contrast, would give up after a
+# few attempts and silence the call to prayer until someone steps in.
+# (man systemd.service, since v254)
+RestartSteps=5
+RestartMaxDelaySec=60
+
+# Hardening. The service runs as an unprivileged user; the sandbox mainly limits what a
+# compromised process can still reach. All directives apply ONLY to this service, not to the
+# user services of the user pidash (PipeWire/Snapcast chain).
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# State of the service (database, assets, media, settings), managed by systemd. Mode 0750
+# matches the %dir permissions in the RPM (otherwise rpm -V reports a mismatch).
+StateDirectory=pidash
+StateDirectoryMode=0750
+# Never create new files (credentials, database, backups) readable by others.
+UMask=0077
+
+# The whole file system is read-only except for ReadWritePaths, so a compromised process can
+# change neither binaries nor /etc nor units. The service writes to:
+#   * /var/lib/pidash    database (PIDASH_DB, WAL files next to it), settings file
+#                        (config.rs: temporary file + rename in the same directory),
+#                        media/assets, calendars.txt, yt-dlp output
+#   * /var/cache/pidash  XDG_CACHE_HOME (see below)
+#   * /tmp               private (PrivateTmp, see below)
+# Unix sockets (PipeWire, dirigera.sock below XDG_RUNTIME_DIR) stay reachable through
+# connect() on a read-only file system (the kernel does not check EROFS for sockets).
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pidash
+# By default yt-dlp writes its cache to ~/.cache/yt-dlp, which ProtectHome makes read-only.
+# So the cache lives in /var/cache/pidash (created by CacheDirectory, writable).
+CacheDirectory=pidash
+CacheDirectoryMode=0750
+# Live TV: HLS segments of the running pipeline (tmpfs, window of about 30 s, removed when the
+# service stops). systemd sets RUNTIME_DIRECTORY=/run/pidash and keeps the path writable
+# despite ProtectSystem=strict.
+RuntimeDirectory=pidash
+RuntimeDirectoryMode=0750
+Environment=XDG_CACHE_HOME=/var/cache/pidash
+# read-only instead of yes: the code itself does not use the home directory, but the PipeWire
+# and ALSA client libraries may read configuration from it (~/.config/pipewire).
+ProtectHome=read-only
+# Keys of the neighboring services of the same user (IKEA and Hue hubs): the web service
+# never needs them, but a compromised process would find them in the home directory.
+# tmpfiles (pidash-home.conf) creates the directories beforehand, otherwise the protection
+# would only take effect after a restart.
+# KNOWN GAP: through /run/user/<uid>/bus the process can still start others without this
+# sandbox. SELinux does not allow hiding that socket here (init_t mounton
+# session_dbusd_tmp_t: the service fails with 226/NAMESPACE). The remedy would be a separate
+# user per service.
+InaccessiblePaths=-/home/pidash/.config/dirigera -/home/pidash/.config/hue -/home/pidash/.cloudflared
+# The Snapcast FIFO is in /run/pidash-snap, so /tmp can be private. With PIDASH_OUTPUT=direct
+# the service writes to the FIFO itself; a pipe accepts data even with ProtectSystem=strict,
+# since writing to it does not change the file system. The private /tmp is writable, which
+# yt-dlp needs (a PyInstaller binary that unpacks itself there on every start).
+PrivateTmp=yes
+# Only the address families the service needs: AF_UNIX (PipeWire, journald, dirigera
+# socket), AF_INET/AF_INET6 (HTTP server, curl, Snapcast control on 127.0.0.1:1705),
+# AF_NETLINK (`ip`, to show the IP address).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# @system-service includes memfd_create for PipeWire, clone3, threads and networking, and
+# excludes @privileged/@mount/@reboot. EPERM instead of SIGSYS: an unexpected syscall causes
+# an error in the caller and does not kill the process in the middle of the call to prayer.
+# If ALSA, PipeWire or yt-dlp ever needs another syscall, it shows up as EPERM in the
+# journal: allow that one, do not remove the filter.
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+
+# Logs: journalctl -u pidash
+
+[Install]
+WantedBy=multi-user.target

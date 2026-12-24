@@ -1,0 +1,9 @@
+# Example for the drop-in /etc/systemd/system/pidash.service.d/20-hosts.conf
+#   $EDITOR /etc/systemd/system/pidash.service.d/20-hosts.conf
+#   systemctl daemon-reload && systemctl restart pidash
+#
+# Without an entry PiDash answers to its IP address, to `localhost` and to the host name of
+# the device (on its own, with .local and with the domains assigned by the router). Any other
+# name gets a 421 (protection against DNS rebinding) and belongs here, separated by commas.
+[Service]
+#Environment=PIDASH_ALLOWED_HOSTS=pidash.home.example

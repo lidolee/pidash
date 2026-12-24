@@ -1,0 +1,36 @@
+# Keeps the SHA-pinned actions and the Cargo dependencies up to date. For pinned actions
+# Dependabot updates the commit SHA together with its "# vX.Y.Z" comment. Weekly and grouped
+# to keep the number of pull requests manageable.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Breaking updates that need work of their own:
+      # rodio >= 0.21: new API (OutputStream/Sink removed), the audio engine must be ported.
+      - dependency-name: rodio
+        versions: [">= 0.21"]
+      # parking_lot 0.13 needs rustc 1.95; the declared rust-version is 1.92 (Cargo.toml).
+      - dependency-name: parking_lot
+        versions: [">= 0.13"]
+      # jsonwebtoken >= 10 requires an explicitly selected crypto backend feature and
+      # panics at runtime without one (crypto/mod.rs).
+      - dependency-name: jsonwebtoken
+        versions: [">= 10"]
+  # Lighthouse for the page audit in CI (tests/lighthouse)
+  - package-ecosystem: npm
+    directory: /tests/lighthouse
+    schedule:
+      interval: monthly
