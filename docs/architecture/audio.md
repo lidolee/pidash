@@ -24,7 +24,7 @@ with `priority.session=1`, so that it never becomes the default output while the
 
 All of this runs in the user session of `pidash`, which lingers and never has a seat. WirePlumber starts its
 Bluetooth monitor only on an active seat, so `packaging/wireplumber/50-pidash-headless.conf` turns that off. The
-package links the file into `~pidash/.config/wireplumber/wireplumber.conf.d/` (`packaging/tmpfiles/pidash-home.conf`):
+user `pidash` links the file into `~pidash/.config/wireplumber/wireplumber.conf.d/` itself (`pidash-headless.service`):
 for this user alone, not for a desktop on the same machine.
 
 ## Local speaker

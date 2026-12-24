@@ -6,6 +6,8 @@
 #   reset-login       any content; removes the account like `pidash login-reset`
 # Both names also count with `.txt` at the end, which some editors add. A file is used once and
 # then deleted. What was done stands in the journal and in pidash-access.txt next to the files.
+# During the reset the marker is called reset-login.running; if it is still there at the next
+# boot, the reset did not finish.
 #
 # Whoever can write these files holds the drive and owns the device anyway (SECURITY.md). Still,
 # nothing from them is ever executed, and of a key line only its type and its key reach the
@@ -18,6 +20,7 @@ SSH_DIR=/root/.ssh
 WHO=pidash
 PIDASH=/usr/bin/pidash
 NOTE=$BOOT/pidash-access.txt
+RUNNING=$BOOT/reset-login.running
 # Far more than a file of keys needs; a larger one is not read.
 MAX_BYTES=65536
 MAX_KEYS=20
@@ -88,22 +91,33 @@ add_keys() {
 
 # <file>
 reset_login() {
-    local file=$1 rc=0 said
-    # Deleted first: a marker that stays would remove the account again at every boot.
-    rm -f -- "$file"
-    if [ -e "$file" ]; then
-        log "$(basename "$file"): cannot be deleted, so the account stays"; return
+    local file=$1 name rc=0 said
+    name=$(basename "$file")
+    # Under another name first: a marker that stays would remove the account again at every
+    # boot, also the new one of the owner. $RUNNING is never run, only reported.
+    mv -f -- "$file" "$RUNNING" 2>/dev/null
+    if [ -e "$file" ] || [ ! -e "$RUNNING" ]; then
+        log "$name: cannot be renamed, so the account stays"; return
     fi
-    # As the user of the service, to whom the database belongs. Nothing from the marker is passed on.
-    said=$(timeout -k 5 60 setpriv --reuid="$WHO" --regid="$WHO" --init-groups "$PIDASH" login-reset 2>&1) || rc=$?
+    # As the user of the service, to whom the database belongs. Nothing from the marker is passed
+    # on. What comes back goes to a file on the partition: the start of it, without control
+    # characters; the rest is read and dropped, so that PiDash is not cut off while it works.
+    said=$(timeout -k 5 60 setpriv --reuid="$WHO" --regid="$WHO" --init-groups "$PIDASH" login-reset 2>&1 \
+        | { head -c 2000 | tr -cd '[:print:]\n'; cat >/dev/null; }; exit "${PIPESTATUS[0]}") || rc=$?
     if [ "$rc" = 0 ]; then
-        log "$(basename "$file"): the account was removed. Open PiDash in a browser and create a new one"
+        rm -f -- "$RUNNING" || log "$(basename "$RUNNING"): could not be deleted"
+        log "$name: the account was removed. Open PiDash in a browser and create a new one"
     else
         # What PiDash itself says about it; it may have removed the account all the same.
-        log "$(basename "$file"): removing the account ended with an error (exit $rc): $said"
+        log "$name: removing the account ended with an error (exit $rc): $said"
     fi
 }
 
+# Left by a start that was cut off during the reset, or by a reset that failed.
+if plain "$RUNNING"; then
+    log "$(basename "$RUNNING"): the reset did not finish at the last start and is not run again. If the account is still there, put a new file reset-login on the partition"
+    rm -f -- "$RUNNING"
+fi
 for name in authorized_keys authorized_keys.txt; do
     plain "$BOOT/$name" && add_keys "$BOOT/$name"
 done

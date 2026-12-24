@@ -117,6 +117,8 @@ jobs:
 
       - name: Test cache key (cargo-deps-hash.sh)
         run: bash .github/scripts/tests/test-cargo-deps-hash.sh
+      - name: Test the check of artifacts between the jobs of a release (check-artifact.sh)
+        run: bash .github/scripts/tests/test-check-artifact.sh
 
   # Passwords, keys and tokens in any commit of the history (rules and exceptions: .gitleaks.toml).
   # The image is pinned by digest (gitleaks 8.30.1).

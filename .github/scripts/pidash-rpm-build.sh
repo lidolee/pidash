@@ -84,6 +84,12 @@ echo "lights:"; ls -l /usr/libexec/pidash/dirigera-daemon.py
 # (otherwise InaccessiblePaths in pidash.service has no effect).
 systemctl --global is-enabled dirigera-daemon.service
 test -d /home/pidash/.config/dirigera; test -d /home/pidash/.config/hue
+# The WirePlumber setting is linked by %post as the user pidash, also where no systemd runs
+# (as while the image is built).
+echo "WirePlumber setting:"; ls -l /home/pidash/.config/wireplumber/wireplumber.conf.d/50-pidash-headless.conf
+test "$(stat -c %U /home/pidash/.config/wireplumber/wireplumber.conf.d/50-pidash-headless.conf)" = pidash
+test "$(readlink /home/pidash/.config/wireplumber/wireplumber.conf.d/50-pidash-headless.conf)" = /usr/share/pidash/wireplumber/50-pidash-headless.conf
+test -L /usr/lib/systemd/user/wireplumber.service.wants/pidash-headless.service
 echo "ytdlp:"; ls -l /usr/libexec/pidash/bin/yt-dlp
 echo "  drop-in:"; cat /usr/lib/systemd/system/pidash.service.d/30-ytdlp.conf
 echo "  yt-dlp runs:"; /usr/libexec/pidash/bin/yt-dlp --version

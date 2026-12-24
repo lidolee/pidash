@@ -5,7 +5,8 @@
 #   packaging/image/image.sh RPM-DIRECTORY [SSH-KEY.pub]
 #
 # RPM-DIRECTORY: the RPMs of PiDash and Snapcast; pidash-release among them is where the device
-# gets later versions from. Nothing is uploaded.
+# gets later versions from. With pidash-repository.tar.gz of the release next to them, the device
+# knows the list of versions it starts from. Nothing is uploaded.
 # PIDASH_IMAGE_URL, PIDASH_ICON_URL: web directory the image will be placed in, and an icon;
 # creates the list for the Raspberry Pi Imager as well (imager.sh).
 #
@@ -52,6 +53,20 @@ chroot "$m" bash /tmp/setup.sh
 # apply the presets at the first start and undo what setup.sh has enabled (machine-id(5)).
 : >"$m/etc/machine-id"
 rm -f "$m/var/lib/dbus/machine-id" "$m/var/lib/systemd/random-seed"
+
+# >>> first-revision (tests/packaging/test-image-setup.sh runs these lines)
+# A device refuses a list of versions older than one it has seen (pidash-update.sh). A new one
+# has seen none, and would take any old list with a valid signature. So it starts from the
+# list of its own release, which lies next to the packages once they are signed. Not from the
+# time of this build: that is later than the list of the release, which would then be refused.
+if [ -f "$rpms/pidash-repository.tar.gz" ]; then
+  rev="$(tar xzOf "$rpms/pidash-repository.tar.gz" el10/aarch64/repodata/repomd.xml \
+    | sed -n 's:.*<revision>\([0-9]\{1,12\}\)</revision>.*:\1:p' | head -n1)"
+  [ -n "$rev" ] || { echo "image.sh: the list of versions in pidash-repository.tar.gz has no revision" >&2; exit 1; }
+  install -d -m 0755 "$m/var/lib/pidash-update"
+  (umask 022; echo "$rev" >"$m/var/lib/pidash-update/revision")
+fi
+# <<< first-revision
 
 cp "$here/user-data" "$m/boot/user-data"
 cat "$here/config.txt" >>"$m/boot/config.txt"

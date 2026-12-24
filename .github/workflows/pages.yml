@@ -27,7 +27,9 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Most of it is the image of the latest release, which is downloaded and unpacked to check the
+    # list for the Raspberry Pi Imager against it.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Documentation

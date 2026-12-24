@@ -99,6 +99,7 @@ The image is available as an artifact of the run: write it to a card and try it 
 | Situation | What to do |
 |---|---|
 | A job failed before **GitHub release** | Nothing is public. Repeat the failed jobs, or delete the tag, fix the cause and tag again |
+| A job says that an artifact "is not what its job uploaded" | Between two jobs something replaced the files that were about to be signed or published. Do not repeat the job. Find out which job of the run did it, delete the tag and start again when that is clear |
 | **GitHub release** failed | Repeat it. A draft that was left over is replaced |
 | The release is published, but broken | It cannot be changed. Publish a fixed version with a higher number. Devices that notice the fault return to the old version by themselves |
 | **Update the project page** failed | Start **Project page** by hand |

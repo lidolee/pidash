@@ -8,6 +8,15 @@ name: snapcast RPM (EL10/aarch64+x86_64)
 on:
   workflow_dispatch:
   workflow_call:
+    # What each architecture uploaded, as "<artifact id> <SHA-256 digest>": release.yml takes the
+    # artifacts by these and not by name. Each leg of the matrix sets only its own.
+    outputs:
+      aarch64:
+        description: Artifact snapcast-rpm-aarch64
+        value: ${{ jobs.build.outputs.aarch64 }}
+      x86_64:
+        description: Artifact snapcast-rpm-x86_64
+        value: ${{ jobs.build.outputs.x86_64 }}
   pull_request:
     paths:
       - "packaging/rpm/snapcast/**"
@@ -31,6 +40,9 @@ jobs:
     name: snapcast RPM (almalinux:10, ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    outputs:
+      aarch64: ${{ steps.artifact.outputs.aarch64 }}
+      x86_64: ${{ steps.artifact.outputs.x86_64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -102,7 +114,15 @@ jobs:
           '
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: snapcast-rpm-${{ matrix.arch }}
           path: dist/*.rpm
           if-no-files-found: error
+
+      - name: Report id and digest of the artifact
+        id: artifact
+        env:
+          ARCH: ${{ matrix.arch }}
+          MADE: ${{ steps.upload.outputs.artifact-id }} ${{ steps.upload.outputs.artifact-digest }}
+        run: echo "$ARCH=$MADE" >> "$GITHUB_OUTPUT"

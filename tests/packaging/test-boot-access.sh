@@ -25,8 +25,20 @@ mkdir "$T/bin" "$T/keys"
 # setpriv: logs how it was called and runs the command, as the device would as the user pidash.
 # shellcheck disable=SC2016  # the arguments belong to the generated scripts
 printf '#!/bin/sh\necho "setpriv $*" >> "%s/log"\nwhile [ "${1#--}" != "$1" ]; do shift; done\nexec "$@"\n' "$T" > "$T/bin/setpriv"
-# shellcheck disable=SC2016
-printf '#!/bin/sh\necho "pidash $*" >> "%s/log"\n[ ! -e "%s/reset-fails" ] || { echo "cannot open the database" >&2; exit 1; }\necho "The account was removed"\n' "$T" "$T" > "$T/bin/pidash"
+# pidash: logs its call and what lies on the partition meanwhile. reset-fails, reset-hangs and
+# reset-shouts make it fail, never end, or say far too much.
+cat > "$T/bin/pidash" <<FAKE
+#!/bin/bash
+echo "pidash \$*" >> "$T/log"
+ls "$T/boot" > "$T/during"
+[ ! -e "$T/reset-hangs" ] || exec sleep 25
+if [ -e "$T/reset-shouts" ]; then
+    head -c 5000 /dev/zero | tr '\\0' 'x'; printf '\\033[2J\\r\\001 and the end\\n'
+    head -c 200000 /dev/zero | tr '\\0' 'y'; echo "$T/still-alive" > "$T/still-alive"; exit 1
+fi
+[ ! -e "$T/reset-fails" ] || { echo "cannot open the database" >&2; exit 1; }
+echo "The account was removed"
+FAKE
 chmod +x "$T/bin/"*
 
 for kind in ed25519 ecdsa; do ssh-keygen -q -t $kind -N '' -C "me@laptop" -f "$T/keys/$kind"; done
@@ -36,7 +48,7 @@ A=$T/root/.ssh/authorized_keys
 # An empty partition and a home of root without keys.
 world() {
     chmod -R u+w "${T:?}/boot" "${T:?}/root" 2>/dev/null
-    rm -rf "${T:?}/boot" "${T:?}/root" "${T:?}/log" "${T:?}/reset-fails" "${T:?}/pwned"
+    rm -rf "${T:?}/boot" "${T:?}/root" "${T:?}/log" "${T:?}"/reset-* "${T:?}/pwned" "${T:?}/during" "${T:?}/still-alive"
     mkdir -p "$T/boot" "$T/root"
 }
 run() { ( cd "$T" && PATH="$T/bin:$PATH" timeout 30 bash "${1:-$T/run.sh}" ) >"$T/out" 2>&1; echo $? > "$T/rc"; }
@@ -114,6 +126,7 @@ run
 check "reset: the reset of PiDash as its user, with nothing from the file" \
     "setpriv --reuid=pidash --regid=pidash --init-groups pidash login-reset|pidash login-reset|" "$(tr '\n' '|' < "$T/log")"
 check "reset: the marker is gone" "pidash-access.txt" "$(ls "$T/boot")"
+check "reset: meanwhile the marker says that it runs" "reset-login.running" "$(cat "$T/during")"
 says "reset: the note says so" "the account was removed"
 
 world; : > "$T/boot/reset-login"; : > "$T/boot/reset-login.txt"
@@ -124,6 +137,34 @@ world; : > "$T/boot/reset-login"; : > "$T/reset-fails"
 run
 says "reset fails: the note says so, in the words of PiDash" "removing the account ended with an error (exit 1): cannot open the database"
 [ ! -e "$T/boot/reset-login" ] || bad "reset fails: the marker stays"
+
+# A reset that never ends is ended. What it left half done is said at the next start, and it does
+# not run again by itself: that would remove the new account of the owner.
+world; : > "$T/boot/reset-login"; : > "$T/reset-hangs"
+sed 's/timeout -k 5 60 /timeout -k 1 2 /' "$T/run.sh" > "$T/short.sh"
+grep -q 'timeout -k 1 2 ' "$T/short.sh" || bad "the time limit was not found in the script"
+run "$T/short.sh"
+check "reset hangs: ended after its time, the script ends well" "0 2" "$(cat "$T/rc") $(wc -l < "$T/log")"
+says "reset hangs: the note says so" "removing the account ended with an error (exit 124)"
+check "reset hangs: the marker stays as running" "pidash-access.txt reset-login.running" "$(find "$T/boot" -type f -printf "%f\n" | sort | tr "\n" " " | sed "s/ $//")"
+rm "$T/reset-hangs" "$T/boot/pidash-access.txt"
+run
+check "a reset that did not finish: not run again at the next start" 2 "$(wc -l < "$T/log")"
+says "a reset that did not finish: the note says so" "reset-login.running: the reset did not finish"
+check "a reset that did not finish: said once" "pidash-access.txt" "$(ls "$T/boot")"
+world; : > "$T/boot/reset-login.running"; : > "$T/boot/reset-login"
+run
+check "a new marker next to a leftover: one reset" "2 pidash-access.txt" "$(wc -l < "$T/log") $(ls "$T/boot")"
+says "a new marker next to a leftover: both are said" "the reset did not finish"
+says "a new marker next to a leftover: the account is removed" "the account was removed"
+
+# What PiDash says reaches a file on the partition: a part of it, and letters only.
+world; : > "$T/boot/reset-login"; : > "$T/reset-shouts"
+run
+N=$T/boot/pidash-access.txt
+check "reset says too much: the note stays small and has no control characters" "yes 0 0" \
+    "$(if [ "$(wc -c < "$N")" -lt 2400 ]; then echo yes; else wc -c < "$N"; fi) $(LC_ALL=C tr -d '[:print:]\n' < "$N" | wc -c) $(grep -c 'and the end' "$N")"
+check "reset says too much: it is not cut off for that" yes "$([ -e "$T/still-alive" ] && echo yes)"
 
 # A marker that cannot be deleted would remove the account at every boot.
 if [ "$(id -u)" != 0 ]; then
@@ -137,7 +178,7 @@ check "the script always ends well" 0 "$(cat "$T/rc")"
 P=$HERE/../../packaging
 U=$P/systemd/system/pidash-boot-access.service
 for line in 'ConditionPathIsMountPoint=/boot' 'Before=pidash.service sshd.service' 'NoNewPrivileges=yes' \
-    'ProtectSystem=strict' 'ReadWritePaths=/boot /root -/var/lib/pidash' 'PrivateNetwork=yes' 'CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE' \
+    'ProtectSystem=strict' 'ReadWritePaths=/boot /root -/var/lib/pidash' 'PrivateNetwork=yes' 'CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_KILL' \
     'ExecStart=/usr/libexec/pidash/pidash-boot-access.sh'; do
     if grep -qxF "$line" "$U"; then ok "unit: $line"; else bad "unit lacks: $line"; fi
 done

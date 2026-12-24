@@ -24,6 +24,17 @@ on:
         description: Upload the RPMs as artifact `pidash-rpm-<arch>`.
         type: boolean
         default: false
+    # What each architecture uploaded, as "<artifact id> <SHA-256 digest>". The caller takes the
+    # artifacts by these and not by name (.github/scripts/check-artifact.sh). Each leg of the
+    # matrix sets only its own. (A leg could set the other one's too. Both build the same
+    # sources, so one that does is no worse than the other one gone wrong.)
+    outputs:
+      aarch64:
+        description: Artifact pidash-rpm-aarch64, empty without upload-artifact
+        value: ${{ jobs.rpm.outputs.aarch64 }}
+      x86_64:
+        description: Artifact pidash-rpm-x86_64, empty without upload-artifact
+        value: ${{ jobs.rpm.outputs.x86_64 }}
 
 permissions:
   contents: read
@@ -47,6 +58,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Usually takes 8 to 9 minutes.
     timeout-minutes: 30
+    outputs:
+      aarch64: ${{ steps.artifact.outputs.aarch64 }}
+      x86_64: ${{ steps.artifact.outputs.x86_64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -80,12 +94,21 @@ jobs:
             bash /work/.github/scripts/pidash-rpm-build.sh
 
       - name: Upload artifact
+        id: upload
         if: inputs.upload-artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pidash-rpm-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
+
+      - name: Report id and digest of the artifact
+        id: artifact
+        if: inputs.upload-artifact
+        env:
+          ARCH: ${{ matrix.arch }}
+          MADE: ${{ steps.upload.outputs.artifact-id }} ${{ steps.upload.outputs.artifact-digest }}
+        run: echo "$ARCH=$MADE" >> "$GITHUB_OUTPUT"
 
       # Without an upload, the same guarantee as `if-no-files-found: error`: there must be
       # RPMs.

@@ -6,6 +6,16 @@ name: Release
 #
 # Started by hand on a branch, it builds and checks everything except signatures and publishes
 # nothing: the rehearsal before a tag.
+#
+# What gets signed must be what the build jobs made. Two rules see to that:
+#   * The tests run code that is not ours (development dependencies, Deno, a cache). They are
+#     over before the first artifact exists: `prepare` waits for `test`.
+#   * Any job of a run can replace an artifact of the same name. So no job takes an artifact by
+#     its name: the job that uploaded it reports its id and SHA-256 digest as an output, and the
+#     job that uses it checks both with GitHub and downloads by id
+#     (.github/scripts/check-artifact.sh). That holds between the builds, which run side by side,
+#     and for `image`, which installs packages while the signed files wait for `publish`.
+# `sources` only fetches and packs; it runs nothing of what it fetches.
 
 on:
   workflow_dispatch:
@@ -23,11 +33,13 @@ jobs:
   # Stops before the long builds: version, public keys, and which Snapcast packages exist already.
   prepare:
     name: Version, keys, previous releases
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
       snapcast: ${{ steps.snapcast.outputs.build }}
+      previous: ${{ steps.upload.outputs.artifact-id }} ${{ steps.upload.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -71,6 +83,7 @@ jobs:
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: previous
           path: previous
@@ -78,7 +91,8 @@ jobs:
           retention-days: 3
           compression-level: 0
 
-  # The same checks as CI. skip-distro-release: the job `build` runs exactly that command
+  # The same checks as CI, and the first job: nothing of a release exists while they run.
+  # skip-distro-release: the job `build` runs exactly that command
   # (`cargo build --release --features audio --locked`) in %build of the spec.
   test:
     name: Tests (same as CI)
@@ -105,10 +119,13 @@ jobs:
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      sources: ${{ steps.upload.outputs.artifact-id }} ${{ steps.upload.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash .github/scripts/third-party-sources.sh sources
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: third-party-sources
           path: sources/*
@@ -122,32 +139,63 @@ jobs:
     if: ${{ !cancelled() && needs.build.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.snapcast.result) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      unsigned: ${{ steps.upload.outputs.artifact-id }} ${{ steps.upload.outputs.artifact-digest }}
     env:
       V: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Each artifact by its exact name: whatever else a job of this run uploaded stays out.
+      # Each artifact by the id and digest its job reported: whatever else a job of this run
+      # uploaded, also under one of these names, stays out.
+      - name: The artifacts are what their jobs uploaded
+        id: made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+          PIDASH_AARCH64: ${{ needs.build.outputs.aarch64 }}
+          PIDASH_X86_64: ${{ needs.build.outputs.x86_64 }}
+        run: |
+          bash .github/scripts/check-artifact.sh previous "$PREVIOUS" \
+            pidash-rpm-aarch64 "$PIDASH_AARCH64" pidash-rpm-x86_64 "$PIDASH_X86_64"
+      - name: The artifacts of Snapcast are what their jobs uploaded
+        id: made-snapcast
+        if: needs.snapcast.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SNAPCAST_AARCH64: ${{ needs.snapcast.outputs.aarch64 }}
+          SNAPCAST_X86_64: ${{ needs.snapcast.outputs.x86_64 }}
+        run: |
+          bash .github/scripts/check-artifact.sh \
+            snapcast-rpm-aarch64 "$SNAPCAST_AARCH64" snapcast-rpm-x86_64 "$SNAPCAST_X86_64"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: previous
+          artifact-ids: ${{ steps.made.outputs.previous }}
+          digest-mismatch: error
           path: artifacts/previous
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pidash-rpm-aarch64
+          artifact-ids: ${{ steps.made.outputs.pidash-rpm-aarch64 }}
+          digest-mismatch: error
           path: artifacts/pidash-rpm-aarch64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pidash-rpm-x86_64
+          artifact-ids: ${{ steps.made.outputs.pidash-rpm-x86_64 }}
+          digest-mismatch: error
           path: artifacts/pidash-rpm-x86_64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.snapcast.result == 'success'
         with:
-          name: snapcast-rpm-aarch64
+          artifact-ids: ${{ steps.made-snapcast.outputs.snapcast-rpm-aarch64 }}
+          digest-mismatch: error
           path: artifacts/snapcast-rpm-aarch64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.snapcast.result == 'success'
         with:
-          name: snapcast-rpm-x86_64
+          artifact-ids: ${{ steps.made-snapcast.outputs.snapcast-rpm-x86_64 }}
+          digest-mismatch: error
           path: artifacts/snapcast-rpm-x86_64
       - name: Arrange
         env:
@@ -155,7 +203,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir tree
-          cp -r artifacts/previous/. tree/
+          cp -R artifacts/previous/. tree/
           rm tree/README.txt
           last="$(find tree -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           mkdir "tree/v$V"
@@ -173,6 +221,7 @@ jobs:
           fi
           ls -l "tree/v$V"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: unsigned
           path: tree
@@ -180,8 +229,9 @@ jobs:
           retention-days: 3
           compression-level: 0
 
-  # The only job with the private key. It builds nothing and has no other rights. The
-  # environment `signing` allows only tags v* and asks for approval.
+  # The only job with the private key. It builds nothing; besides the source it may only read
+  # what GitHub knows about the artifacts. The environment `signing` allows only tags v* and asks
+  # for approval.
   sign:
     name: Sign packages and metadata
     needs: [prepare, test, collect]
@@ -189,13 +239,26 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: signing
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      signed: ${{ steps.upload.outputs.artifact-id }} ${{ steps.upload.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Exactly what `collect` arranged and checked, nothing a job uploaded since.
+      - name: The artifact is what `collect` uploaded
+        id: made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UNSIGNED: ${{ needs.collect.outputs.unsigned }}
+        run: bash .github/scripts/check-artifact.sh unsigned "$UNSIGNED"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned
+          artifact-ids: ${{ steps.made.outputs.unsigned }}
+          digest-mismatch: error
           path: tree
       - name: Tools
         run: |
@@ -216,6 +279,7 @@ jobs:
           cp "tree/v$V"/*.rpm signed/
           tar czf signed/pidash-repository.tar.gz -C site el10
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: signed
           path: signed
@@ -228,13 +292,26 @@ jobs:
     if: ${{ !cancelled() && needs.collect.result == 'success' && (needs.sign.result == 'success' || github.ref_type != 'tag') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      image: ${{ steps.upload.outputs.artifact-id }} ${{ steps.upload.outputs.artifact-digest }}
     env:
       V: ${{ needs.prepare.outputs.version }}
+      FROM: ${{ github.ref_type == 'tag' && 'signed' || 'unsigned' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The artifact is what its job uploaded
+        id: made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MADE: ${{ github.ref_type == 'tag' && needs.sign.outputs.signed || needs.collect.outputs.unsigned }}
+        run: bash .github/scripts/check-artifact.sh "$FROM" "$MADE"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ github.ref_type == 'tag' && 'signed' || 'unsigned' }}
+          artifact-ids: ${{ steps.made.outputs[env.FROM] }}
+          digest-mismatch: error
           path: packages
       - name: Build
         run: |
@@ -247,6 +324,7 @@ jobs:
           size="$(stat -c %s "pidash-pi-$V.img.xz")"
           [ "$size" -lt 2147483648 ] || { echo "::error::the image has $size bytes, GitHub accepts less than 2 GiB"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
           name: image
           path: |
@@ -265,13 +343,40 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: read
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      # `image` installs packages while the signed files wait here: taken by id and digest too.
+      - name: The artifacts are what their jobs uploaded
+        id: made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.sign.outputs.signed }}
+          IMAGE: ${{ needs.image.outputs.image }}
+          SOURCES: ${{ needs.sources.outputs.sources }}
+        run: |
+          bash .github/scripts/check-artifact.sh signed "$SIGNED" image "$IMAGE" \
+            third-party-sources "$SOURCES"
+      # One artifact per step: each is unpacked straight into the directory.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{signed,image,third-party-sources}"
-          merge-multiple: true
+          artifact-ids: ${{ steps.made.outputs.signed }}
+          digest-mismatch: error
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.made.outputs.image }}
+          digest-mismatch: error
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.made.outputs.third-party-sources }}
+          digest-mismatch: error
           path: dist
       - name: Checksums
         run: |

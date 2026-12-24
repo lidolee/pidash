@@ -362,7 +362,6 @@ fn the_root_helper_keeps_its_sandbox() {
 #[test]
 fn bluetooth_without_a_seat_is_set_up_for_the_user_pidash_only() {
     let spec = include_str!("../packaging/rpm/pidash.spec");
-    let home = include_str!("../packaging/tmpfiles/pidash-home.conf");
     let conf = include_str!("../packaging/wireplumber/50-pidash-headless.conf");
     for setting in [
         "monitor.bluez.seat-monitoring = disabled",
@@ -372,12 +371,73 @@ fn bluetooth_without_a_seat_is_set_up_for_the_user_pidash_only() {
     }
     let shipped = "%{_datadir}/pidash/wireplumber/50-pidash-headless.conf";
     assert!(spec.lines().any(|l| l == shipped), "not in %files");
-    let link =
-        "L+ /home/pidash/.config/wireplumber/wireplumber.conf.d/50-pidash-headless.conf - - - - \
-                /usr/share/pidash/wireplumber/50-pidash-headless.conf";
-    assert!(home.lines().any(|l| l == link), "not linked into the home");
+    let script = include_str!("../packaging/libexec/pidash-headless.sh");
+    for line in [
+        "target=/usr/share/pidash/wireplumber/50-pidash-headless.conf",
+        "dir=/home/pidash/.config/wireplumber/wireplumber.conf.d",
+        "ln -s \"$target\" \"$link\"",
+    ] {
+        assert!(script.lines().any(|l| l == line), "not linked: {line}");
+    }
     for everyone in ["%{_datadir}/wireplumber", "%{_sysconfdir}/wireplumber"] {
         assert!(!spec.contains(everyone), "{everyone} applies to every user");
+    }
+}
+
+/// The home belongs to the user of the service. Root would follow a link that this user put
+/// there, so root makes and removes nothing below the directories of the lamp keys: the
+/// WirePlumber setting is linked by the user pidash itself, before every start of WirePlumber
+/// and from the package.
+#[test]
+fn the_wireplumber_setting_is_linked_as_the_user_pidash_never_as_root() {
+    let spec = include_str!("../packaging/rpm/pidash.spec");
+    let home = include_str!("../packaging/tmpfiles/pidash-home.conf");
+    let unit = include_str!("../packaging/systemd/user/pidash-headless.service");
+    let script = include_str!("../packaging/libexec/pidash-headless.sh");
+    let lines = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(str::trim)
+            .filter(|l| !l.starts_with('#'))
+            .map(String::from)
+            .collect()
+    };
+    for line in lines(home) {
+        assert!(
+            !line.contains("wireplumber"),
+            "tmpfiles runs as root: {line}"
+        );
+    }
+    assert!(script.contains("[ \"$(id -u)\" != 0 ] ||"), "runs as root");
+    for line in [
+        "ConditionUser=pidash",
+        "Before=wireplumber.service",
+        "ExecStart=/usr/libexec/pidash/pidash-headless.sh",
+    ] {
+        assert!(lines(unit).iter().any(|l| l == line), "{line}");
+    }
+    // Nothing to enable: the link in the package pulls it in with WirePlumber.
+    assert!(!lines(unit).iter().any(|l| l == "[Install]"));
+    for line in [
+        "ln -s ../pidash-headless.service %{buildroot}%{_userunitdir}/wireplumber.service.wants/pidash-headless.service",
+        "%{_userunitdir}/wireplumber.service.wants/",
+        "%{_userunitdir}/pidash-headless.service",
+        "%{_libexecdir}/pidash/pidash-headless.sh",
+        "Requires(post): util-linux",
+        "Requires(postun): util-linux",
+    ] {
+        assert!(lines(spec).iter().any(|l| l == line), "{line}");
+    }
+    // Every scriptlet line that names the place in the home drops to the user first.
+    let as_user = "setpriv --reuid=pidash --regid=pidash --init-groups";
+    let all = lines(spec).join("\n").replace("\\\n", " ");
+    let touching: Vec<&str> = all
+        .lines()
+        .filter(|l| l.contains("pidash-headless.sh") || l.contains(".config/wireplumber"))
+        .filter(|l| !l.starts_with("install ") && !l.starts_with("%{") && !l.starts_with("if "))
+        .collect();
+    assert_eq!(touching.len(), 2, "{touching:?}");
+    for line in touching {
+        assert!(line.starts_with(as_user), "as root: {line}");
     }
 }
 

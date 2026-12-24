@@ -126,9 +126,11 @@ Requires:       curl
 Requires:       iproute
 # `dnf needs-restarting`: the updater asks whether system updates need a restart.
 Requires:       dnf-plugins-core
-# setpriv: the root helper (pidash-plugins.sh) touches the files of the user pidash only as
-# that user.
+# setpriv: the root helper (pidash-plugins.sh) and the scriptlets touch the files of the user
+# pidash only as that user.
 Requires:       util-linux
+Requires(post): util-linux
+Requires(postun): util-linux
 
 # A weak dependency: dnf installs it by default (install_weak_deps=1), a minimal build can
 # leave it out. It also makes `dnf upgrade` add the subpackage to an existing installation.
@@ -357,8 +359,13 @@ SYSUSERS_EOF
 install -D -m 0644 packaging/tmpfiles/pidash-snapaudio.conf %{buildroot}%{_tmpfilesdir}/pidash-snapaudio.conf
 install -D -m 0644 packaging/tmpfiles/pidash-home.conf      %{buildroot}%{_tmpfilesdir}/pidash-home.conf
 
-# --- WirePlumber setting of the user pidash; pidash-home.conf links it into the home directory ---
+# --- WirePlumber setting of the user pidash. That user links it into its home directory itself:
+# before every start of WirePlumber (user unit), and once from %%post ---
 install -D -m 0644 packaging/wireplumber/50-pidash-headless.conf %{buildroot}%{_datadir}/pidash/wireplumber/50-pidash-headless.conf
+install -D -m 0755 packaging/libexec/pidash-headless.sh %{buildroot}%{_libexecdir}/pidash/pidash-headless.sh
+install -D -m 0644 packaging/systemd/user/pidash-headless.service %{buildroot}%{_userunitdir}/pidash-headless.service
+install -d %{buildroot}%{_userunitdir}/wireplumber.service.wants
+ln -s ../pidash-headless.service %{buildroot}%{_userunitdir}/wireplumber.service.wants/pidash-headless.service
 
 # --- Example configuration: the LIVE settings file is /var/lib/pidash/pidash.toml (writable by
 #     the service), not in /etc/pidash, which belongs to root. The package only ships the
@@ -486,6 +493,9 @@ usermod -aG audio pidash 2>/dev/null || :
 loginctl enable-linger pidash >/dev/null 2>&1 || :
 # Create these right away and not only after a reboot: FIFO in /run/pidash-snap + home.
 %tmpfiles_create %{_tmpfilesdir}/pidash-snapaudio.conf %{_tmpfilesdir}/pidash-home.conf
+# The WirePlumber setting, now and not only at the next start of WirePlumber. As the user pidash:
+# root would follow a link in a home that is not its own.
+setpriv --reuid=pidash --regid=pidash --init-groups %{_libexecdir}/pidash/pidash-headless.sh >/dev/null 2>&1 || :
 
 # The settings file moved from /etc/pidash (owned by root) to /var/lib/pidash (writable by the
 # service). Migrate it once, ONLY if the target is missing; the old file stays for a rollback
@@ -543,8 +553,10 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 # to reload.
 if [ $1 -eq 0 ]; then
     systemctl daemon-reload >/dev/null 2>&1 || :
-    # The link of pidash-home.conf would point to nothing.
-    rm -f /home/pidash/.config/wireplumber/wireplumber.conf.d/50-pidash-headless.conf 2>/dev/null || :
+    # The link of pidash-headless.sh would point to nothing. Removed as the user pidash, like it
+    # was made.
+    setpriv --reuid=pidash --regid=pidash --init-groups \
+        rm -f /home/pidash/.config/wireplumber/wireplumber.conf.d/50-pidash-headless.conf >/dev/null 2>&1 || :
 fi
 
 %posttrans
@@ -716,10 +728,14 @@ fi
 %{_userunitdir}/geb-unroute.service
 %{_userunitdir}/geb-snapfeed.service
 %{_userunitdir}/geb-snapclient.service
+%{_userunitdir}/pidash-headless.service
+# The directory with its one link, which starts pidash-headless.service with WirePlumber.
+%{_userunitdir}/wireplumber.service.wants/
 %{_tmpfilesdir}/pidash-snapaudio.conf
 %{_tmpfilesdir}/pidash-home.conf
 %dir %{_datadir}/pidash/wireplumber
 %{_datadir}/pidash/wireplumber/50-pidash-headless.conf
+%{_libexecdir}/pidash/pidash-headless.sh
 # /etc/pidash belongs to root: root scripts (bt-autoconnect) read here, and the process running
 # as pidash, which is exposed to the network, must not create or replace anything in it.
 %dir %attr(0755,root,root) %{_sysconfdir}/pidash

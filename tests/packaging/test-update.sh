@@ -76,7 +76,7 @@ if [[ $* == *'--exclude=pidash* '* ]]; then
     # Those of the updates that close security holes: $T/security of the $T/system ones.
     # Updates from the sources that do not say which ones close security holes: $T/unmarked.
     *repoquery*--upgrades*--repoid=*) cat "$T/unmarked" 2>/dev/null; exit 0 ;;
-    *' -C '*upgrade\ kernel-rpi*)
+    *' -C '*upgrade\ --\ kernel-rpi*)
         [ -e "$T/knob.system_broken" ] && exit 1
         echo $(($(cat "$T/system") - 1)) >"$T/system"; : >"$T/unmarked" ;;
     *check-update*--security*)
@@ -99,7 +99,7 @@ if [[ $* == *'--exclude=pidash* '* ]]; then
 fi
 case "$*" in
 *repolist*) if [ -e "$T/knob.other_name" ]; then echo "own PiDash"; else echo "pidash PiDash"; fi
-    printf 'repo id   repo name\nbaseos   AlmaLinux 10 - BaseOS\nraspberrypi   AlmaLinux 10 - RaspberryPi\nunread   Never loaded\n' ;;
+    printf 'repo id   repo name\nbaseos   AlmaLinux 10 - BaseOS\nraspberrypi   AlmaLinux 10 - RaspberryPi\nunread   Never loaded\nthirdparty   Somebody else\n' ;;
 *needs-restarting*) [ -e "$T/restart" ] && { echo "Reboot is required to fully utilize these updates."; exit 1; } ;;
 *repoquery*--available*) echo; [ -n "$new" ] && printf '%s src\n%s aarch64\n' "$new" "$new" ;;
 *repoquery*--upgrades*) [ -n "$new" ] && ! grep -q "^pidash-$new" "$T/db" && echo "$new aarch64" ;;
@@ -190,12 +190,15 @@ go() { rm -f "$T/state/checked"; soon "$1"; }
 soon() { : >"$T/run/update-$1"; bash "$SCRIPT" 2>"$T/log"; }
 # The request of pidash-update-auto.timer, which does not need the service.
 timer() { rm -f "$T/state/checked"; : >"$T/state/auto"; bash "$SCRIPT" 2>"$T/log"; }
-# The source for the Raspberry Pi has an update of the kernel. Like the one of PiDash it does not
-# say which updates close security holes; AlmaLinux does.
+# The source for the Raspberry Pi has an update of the kernel. Like the one of PiDash and the one
+# of somebody else it does not say which updates close security holes; AlmaLinux does.
 pi() {
-    mkdir -p "$T/cache/raspberrypi-0123456789abcdef/repodata" "$T/cache/baseos-0123456789abcdef/repodata" \
-        "$T/cache/baseos-debuginfo-0123456789abcdef/repodata"
-    : >"$T/cache/raspberrypi-0123456789abcdef/repodata/primary.xml.gz"
+    local id
+    mkdir -p "$T/cache/baseos-0123456789abcdef/repodata" "$T/cache/baseos-debuginfo-0123456789abcdef/repodata"
+    for id in raspberrypi pidash thirdparty; do
+        mkdir -p "$T/cache/$id-0123456789abcdef/repodata"
+        : >"$T/cache/$id-0123456789abcdef/repodata/primary.xml.gz"
+    done
     : >"$T/cache/baseos-0123456789abcdef/repodata/primary.xml.gz"; : >"$T/cache/baseos-0123456789abcdef/repodata/updateinfo.xml.gz"
     echo kernel-rpi >"$T/unmarked"; echo 3 >"$T/system"
 }
@@ -237,6 +240,8 @@ check "success: no second restart" 0 "$(calls '^systemctl restart')"
 check "pending existed before the installation" 0 "$(calls 'NO PENDING')"
 check "signature check never disabled" 0 "$(calls 'nogpg|gpgcheck|nosignature')"
 check "no repository added" 0 "$(calls 'repofrompath|config-manager|enablerepo')"
+check "package names come after --, where dnf reads no options" "0 3" \
+    "$(grep -E '^dnf .*(upgrade|reinstall) ' "$T/calls" | grep -v -e '--exclude=pidash' | grep -vc -- ' -- pidash') $(calls '^dnf .* -- pidash')"
 check "only PiDash packages requested" 0 "$(grep '^dnf' "$T/calls" | grep -v -e repoquery -e repolist -e needs-restarting -e '--exclude=pidash' | tr ' ' '\n' | grep -v '^-' | grep -Evc '^(dnf|upgrade|reinstall|downgrade|pidash.*|.*/rpms/pidash.*)$')"
 reset no_restart; go install
 check "package did not restart the service: the script does" "ok 1" "$(get last result) $(calls '^systemctl restart pidash.service')"
@@ -432,22 +437,65 @@ check "auto: PiDash does not run: installed without waiting for it" "1 0" "$(cal
 # Kernel and firmware of the Raspberry Pi, Snapcast: their sources name no security updates.
 reset; pi; go auto
 check "auto: updates from a source without that list are installed too" "ok 1 1" \
-    "$(get system-last result) $(calls ' -C .*upgrade --security') $(calls ' -C .*upgrade kernel-rpi')"
-check "auto: only that source is asked for everything" "yes 0" "$([ "$(calls 'repoquery .*--repoid=raspberrypi')" -ge 1 ] && echo yes) $(calls 'repoquery .*--repoid=(baseos|unread|pidash)')"
+    "$(get system-last result) $(calls ' -C .*upgrade --security') $(calls ' -C .*upgrade -- kernel-rpi')"
+check "auto: only that source is asked for everything, not PiDash's (Snapcast) or somebody else's" "yes 0" \
+    "$([ "$(calls 'repoquery .*--repoid=raspberrypi')" -ge 1 ] && echo yes) $(calls 'repoquery .*--repoid=(baseos|unread|pidash|thirdparty)')"
 check "auto: the other updates still wait for the owner" "available 1 0" "$(get system-check result) $(get system-check count) $(get system-check security)"
 check "auto: never PiDash" 0 "$(grep -E '^dnf.* (upgrade|repoquery .*--repoid)' "$T/calls" | grep -vc -- '--exclude=pidash\*')"
 reset; pi; echo 0 >"$T/security"; echo 2 >"$T/system"; go auto
 check "auto: a new kernel alone is reason enough" "ok 0 1" \
-    "$(get system-last result) $(calls ' -C .*upgrade --security') $(calls ' -C .*upgrade kernel-rpi')"
+    "$(get system-last result) $(calls ' -C .*upgrade --security') $(calls ' -C .*upgrade -- kernel-rpi')"
+# A mirror that leaves the list out must not turn every update into one that installs itself.
+reset; pi; rm "$T/cache/baseos-0123456789abcdef/repodata/updateinfo.xml.gz"; go auto
+check "auto: AlmaLinux without its list of security updates: not asked for everything" 0 "$(calls 'repoquery .*--repoid=baseos')"
+reset; pi; printf -- '--nogpgcheck\n-y\nkernel-rpi\n' >"$T/unmarked"; go auto
+check "auto: a package name that looks like an option is left out" "1 0" "$(calls ' -C .*upgrade -- kernel-rpi$') $(calls 'nogpgcheck')"
 reset; pi; go check
 check "check: those updates count as security updates" "3 2" "$(get system-check count) $(get system-check security)"
 # The timer of the system: for a device on which PiDash does not ask.
 reset; timer
 check "timer: installs when nobody has asked yet" "ok none" "$(get system-last result) $([ -e "$T/state/auto" ] || echo none)"
-reset; echo $(($(date +%s) - 86400)) >"$T/state/auto-at"; timer
-check "timer: PiDash asked last night: left to it" "0 none" "$(calls '^dnf .*(check-update --security|upgrade)') $([ -e "$T/state/auto" ] || echo none)"
-reset; echo $(($(date +%s) - 4 * 86400)) >"$T/state/auto-at"; timer
-check "timer: PiDash has not asked for three days: installs" ok "$(get system-last result)"
+reset; go auto; : >"$T/calls"; timer
+check "timer: PiDash got them a moment ago: left to it" "0 none" "$(calls '^dnf .*(check-update --security|upgrade)') $([ -e "$T/state/auto" ] || echo none)"
+reset; echo $(($(date +%s) - 86400)) >"$T/state/auto-ok"; timer
+check "timer: PiDash got them last night: left to it" "0 none" "$(calls '^dnf .*(check-update --security|upgrade)') $([ -e "$T/state/auto" ] || echo none)"
+reset; echo $(($(date +%s) - 4 * 86400)) >"$T/state/auto-ok"; timer
+check "timer: PiDash has not got them for three days: installs" ok "$(get system-last result)"
+reset; timer; echo 1 >"$T/security"; echo 2 >"$T/system"; : >"$T/calls"; timer
+check "timer: alone, it installs every night" 1 "$(calls ' -C .*upgrade')"
+# A PiDash that somebody took over says "a prayer is near" for ever, or nothing at all. It is
+# asked first all the same: a real prayer passes within the four hours.
+reset; echo $(($(date +%s) - 86400)) >"$T/state/auto-at"; echo 999 >"$T/prayer"; : >"$T/run/update-auto"; timer
+check "timer: PiDash asks every night and never lets them in: installed after four hours" "ok 1 240" \
+    "$(get system-last result) $(calls ' -C .*upgrade') $(calls '^sleep 60')"
+reset mute; timer
+check "timer: PiDash runs but never answers: installed after four hours" "ok 1 240" "$(get system-last result) $(calls ' -C .*upgrade') $(calls '^sleep 60')"
+reset; echo 3 >"$T/prayer"; timer
+check "timer: a prayer is near: waits for it to pass" "ok 3" "$(get system-last result) $(calls '^sleep 60')"
+reset kernel mute; timer
+check "timer: the restart for a new kernel does not wait for an answer for ever either" "ok 1 420" \
+    "$(get system-last result) $(calls 'systemctl reboot') $(calls '^sleep 60')"
+reset; echo 999 >"$T/prayer"; echo $(($(date +%s) - 2 * 86400)) >"$T/state/security-since"; go auto
+check "auto: PiDash says no all night, the updates are two days old: not tonight" "failed 0" "$(get system-last result) $(calls ' -C .*upgrade')"
+check "auto: a night without them does not count as got" none "$([ -e "$T/state/auto-ok" ] || echo none)"
+reset; echo 999 >"$T/prayer"; echo $(($(date +%s) - 8 * 86400)) >"$T/state/security-since"; go auto
+check "auto: PiDash says no all night, the updates are overdue: installed after four hours" "ok 1 240" \
+    "$(get system-last result) $(calls ' -C .*upgrade') $(calls '^sleep 60')"
+reset; echo 999 >"$T/prayer"; go auto
+check "auto: the first night starts the clock for overdue" yes "$([ "$(cat "$T/state/security-since")" -ge "$NOW" ] && echo yes)"
+# Requests of the service must not use up the one of the timer.
+reset; echo 0.6.0-1.el10 >"$T/repo"; : >"$T/run/update-install"; timer
+check "timer: a request to install PiDash at the same time: both are served" "ok none 1" \
+    "$(get system-last result) $([ -e "$T/state/auto" ] || echo none) $(calls ' -C .*upgrade --security')"
+reset; : >"$T/run/update-install"; timer
+check "timer: PiDash is updated first, then the security updates" "ok ok none" "$(get last result) $(get system-last result) $([ -e "$T/state/auto" ] || echo none)"
+power_cut "$OLD"$'\n'"$NEW"; : >"$T/state/auto"; bash "$SCRIPT" 2>/dev/null
+check "timer: a run that has to recover first leaves the request for the next one" "rolled_back yes" "$(get last result) $([ -e "$T/state/auto" ] && echo yes)"
+# The hour between two requests counts from one that reached the sources.
+reset offline; go auto
+check "auto: the sources cannot be reached: nothing happens" "0 none" "$(calls ' upgrade') $([ -e "$T/state/auto-at" ] || echo none)"
+rm "$T/knob.offline"; soon auto
+check "auto: asked again right after that: installs" ok "$(get system-last result)"
 reset; echo $(($(date +%s) - 86400)) >"$T/state/auto-at"; go auto
 check "auto: PiDash asks every night" ok "$(get system-last result)"
 # How long security updates have been waiting
@@ -478,6 +526,12 @@ check "asked again at once: the last result stays, as an answer of now" "0.7.0-1
 check "every run ends with a pause" 1 "$(calls '^sleep 5$')"
 soon install
 check "asked again at once: an installation still checks" "ok 0.8.0-1.el10" "$(get last result) $(get last to)"
+# A request to install that stands (the service can renew it without end) costs nothing more.
+: >"$T/calls"; sed -i 's/"at":[0-9]*/"at":1/' "$T/state/check.json"; soon install
+check "asked to install again at once, nothing newer: the package sources are left alone" "0 current yes" \
+    "$(calls '^dnf .*(repoquery|check-update|upgrade)') $(get check result) $([ "$(get check at)" -gt 1 ] && echo yes)"
+echo 0.9.0-1.el10 >"$T/repo"; : >"$T/calls"; go install
+check "two minutes later: an installation asks the sources again" "yes 0.9.0-1.el10" "$([ "$(calls ' --refresh repoquery')" -ge 1 ] && echo yes) $(get last to)"
 reset; go check; echo $(($(date +%s) - 121)) >"$T/state/checked"; : >"$T/calls"; soon check
 check "two minutes later: checked again" 2 "$(calls '^dnf .*repoquery')"
 reset; go check; echo $(($(date +%s) + 9999)) >"$T/state/checked"; : >"$T/calls"; soon check

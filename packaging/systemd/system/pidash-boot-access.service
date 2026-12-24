@@ -18,8 +18,8 @@ UMask=0077
 
 # Hardening. The files come from whoever holds the drive; the script only parses them. Root
 # writes /boot and /root/.ssh (CAP_DAC_OVERRIDE: /root is 0550) and becomes the user pidash for
-# the reset.
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE
+# the reset. CAP_KILL: `timeout` has to end a reset that hangs, and that runs as another user.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE CAP_KILL
 NoNewPrivileges=yes
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX

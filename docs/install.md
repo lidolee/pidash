@@ -241,13 +241,15 @@ a prayer. **There is no automatic way back.** Save a backup first.
 
 **Security updates install themselves** on a device set up from the image. PiDash asks for them once a night, between 02:00 and 05:00
 in the time zone of its settings, at a moment when nothing plays and no prayer is near. The device then installs the updates that
-AlmaLinux marks as closing security holes, and every update of the kernel and firmware of the Raspberry Pi and of Snapcast: their sources
-do not mark which updates close security holes. Nothing else is installed. It waits for up to four hours until PiDash says that nothing
-is in the way, and restarts afterwards if the update needs it. PiDash itself is never updated this way. If such updates wait for more
-than a week, the page says so.
+AlmaLinux marks as closing security holes, and every update of the kernel and firmware of the Raspberry Pi: their source does not mark
+which updates close security holes. Nothing else is installed. It waits for up to four hours until PiDash says that nothing is in the
+way, and restarts afterwards if the update needs it. PiDash itself and Snapcast are never updated this way. If such updates wait for
+more than a week, the page says so.
 
-If PiDash has not asked for three days, because it does not run or something plays every night, a timer of the system does it instead,
-at some time between 02:30 and 04:00 UTC. It still waits for a prayer to pass, but not for music to end.
+If PiDash has not got them in for three days, because it does not run or something plays every night, a timer of the system does it
+instead, at some time between 02:30 and 04:00 UTC. It still waits for a prayer to pass, but not for music to end. PiDash cannot hold
+these updates back for good: when the timer asks, or once they wait for more than a week, they are installed after the four hours
+even if PiDash still says that something is in the way.
 
 ```sh
 sudo systemctl disable --now pidash-update-auto.timer   # turn it off

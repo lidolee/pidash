@@ -189,11 +189,16 @@ snapcast-reboot)
     as_pidash systemctl --user daemon-reload
     check "the user pidash has no seat" "" "$(loginctl show-user pidash -P Sessions | xargs -r -n1 loginctl show-session -P Seat | xargs)"
     check "WirePlumber starts its Bluetooth monitor without a seat" monitor "$(bluez_monitor)"
+    # The user pidash links the setting before every start of WirePlumber. Without that, and
+    # without the setting:
+    as_pidash systemctl --user mask --runtime -q pidash-headless.service
     rm $HEADLESS
     # What it logs about the seat depends on timing and log level; what counts is that no monitor comes.
     check "without the setting no Bluetooth monitor comes" no "$(case " $(bluez_monitor) " in *" monitor "*) echo yes ;; *) echo no ;; esac)"
-    systemd-tmpfiles --create /usr/lib/tmpfiles.d/pidash-home.conf
-    headless "tmpfiles puts it back" ;;
+    as_pidash systemctl --user unmask --runtime -q pidash-headless.service
+    check "the next start of WirePlumber has the setting again" monitor "$(bluez_monitor)"
+    headless "put back before WirePlumber starts"
+    check "put back by the user pidash" pidash "$(stat -c %U $HEADLESS)" ;;
 fresh)
     publish 0.13.0
     # What docs/install.md says.
@@ -206,6 +211,16 @@ fresh)
     radio "fresh installation"
     helper_works "fresh installation"
     headless "fresh installation"
+    # The home belongs to the user of the service. A link there must not lead root out of it when
+    # the package is installed again or removed (the scriptlets of the real package).
+    mkdir /etc/victim; mv /home/pidash/.config /home/pidash/.config.own
+    as_pidash ln -s /etc/victim /home/pidash/.config
+    dnf -q -y reinstall pidash >/tmp/log 2>&1 || tail /tmp/log
+    check "a link in the home to a place of root: the package creates nothing there" "" "$(find /etc/victim -mindepth 1 -printf '%p ')"
+    rm /home/pidash/.config; mv /home/pidash/.config.own /home/pidash/.config; rmdir /etc/victim
+    rm $HEADLESS; dnf -q -y reinstall pidash >/tmp/log 2>&1 || tail /tmp/log
+    headless "installed again"
+    for _ in $(seq 100); do curl -fsS -o /dev/null http://127.0.0.1/healthz 2>/dev/null && break; sleep 0.1; done
     check "the way in through the boot partition is not enabled by the package" disabled "$(systemctl is-enabled pidash-boot-access.service)"
     request check; check "check: up to date" current "$(get check result)"
     check "check: system updates counted" yes "$([[ $(get system-check result) =~ ^(current|available)$ ]] && echo yes)"
@@ -219,8 +234,8 @@ fresh)
         "$([ "$(journalctl -u pidash-update --since -40s --no-pager | grep -c 'the result stays')" -ge 3 ] && echo yes)"
 
     # Security updates by themselves. The timer is the switch; its own request is a file of root
-    # and must be served while PiDash is down. The last time is "just now", so nothing is
-    # installed and the device does not restart.
+    # and must be served while PiDash is down. PiDash got them in "just now", so the timer leaves
+    # them to it: nothing is installed and the device does not restart.
     served() { # <text in the journal>: the updater has answered the request of the timer with it
         systemctl start pidash-update-auto.service
         for _ in $(seq 40); do sleep 0.5; [ ! -e $U/auto ] && [ "$(get state state)" = idle ] && break; done
@@ -229,10 +244,10 @@ fresh)
     check "auto: off after an installation by hand" disabled "$(systemctl is-enabled pidash-update-auto.timer)"
     check "auto: units are valid" "" "$(systemd-analyze verify --man=no pidash-update-auto.timer pidash-update-auto.service 2>&1 | grep -i pidash-update-auto)"
     check "auto: turned off: the updater does nothing" 1 "$(served 'by themselves are turned off')"
-    systemctl enable -q pidash-update-auto.timer; date +%s >$U/auto-at
+    systemctl enable -q pidash-update-auto.timer; date +%s >$U/auto-ok
     systemctl stop pidash; rm -rf /run/pidash
     check "auto: PiDash is down: the request of the timer is served all the same" "1 gone" \
-        "$(served 'asked for security updates less than an hour ago') $([ -e $U/auto ] || echo gone)"
+        "$(served 'the timer leaves them to it') $([ -e $U/auto ] || echo gone)"
     mkdir -p /run/pidash; systemctl start pidash
     for _ in $(seq 100); do curl -fsS -o /dev/null http://127.0.0.1/healthz 2>/dev/null && break; sleep 0.1; done
     check "auto: the security updates are counted" yes "$([[ $(get system-check security) =~ ^[0-9]+$ ]] && echo yes)"

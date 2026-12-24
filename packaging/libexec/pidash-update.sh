@@ -7,7 +7,8 @@
 #   update-auto     install those of them that close security holes, as soon as nothing is in
 #                   the way. PiDash asks in its night, when nothing plays. The same request as
 #                   /var/lib/pidash-update/auto comes from pidash-update-auto.timer, for a device
-#                   on which PiDash does not ask. Both do nothing while that timer is disabled.
+#                   on which PiDash does not ask or never lets them in. Both do nothing while that
+#                   timer is disabled.
 # Their content is never read. Only this script decides which packages and versions to use,
 # from the package sources already configured and with their signature check.
 #
@@ -213,7 +214,7 @@ keep_old() {
     [ ${#missing[@]} -eq 0 ] && return 0
     # Not directly to $RPMS: after the next successful transaction dnf deletes everything it
     # has downloaded itself, which would be exactly the files needed for the rollback.
-    timeout 1800 dnf -y "${STRICT[@]}" reinstall --downloadonly --downloaddir="$RPMS/new" "${missing[@]}" >&2 || return 1
+    timeout 1800 dnf -y "${STRICT[@]}" reinstall --downloadonly --downloaddir="$RPMS/new" -- "${missing[@]}" >&2 || return 1
     for p in "${missing[@]}"; do
         intact "$RPMS/new/$p.rpm" && mv -f "$RPMS/new/$p.rpm" "$RPMS/" || return 1
     done
@@ -338,7 +339,7 @@ install_update() {
         finish failed "$from" "$to" "The installed version could not be saved for going back, so nothing was changed. Please update once by hand: sudo dnf upgrade pidash"
         return
     fi
-    if ! timeout 1800 dnf -y "${STRICT[@]}" upgrade --downloadonly "${new[@]}" >&2; then
+    if ! timeout 1800 dnf -y "${STRICT[@]}" upgrade --downloadonly -- "${new[@]}" >&2; then
         finish failed "$from" "$to" "The download or its signature check failed. Nothing was changed."
         return
     fi
@@ -357,7 +358,7 @@ install_update() {
     state installing
     before=$(started_at)
     # No time limit: never abort a package installation.
-    dnf -y -C --setopt=exit_on_lock=1 upgrade "${new[@]}" >&2
+    dnf -y -C --setopt=exit_on_lock=1 upgrade -- "${new[@]}" >&2
     rc=$?
     if [ "$(installed)" = "$(sorted "${old[@]}")" ]; then
         finish failed "$from" "$to" "The package manager could not install the update. Nothing was changed."
@@ -405,22 +406,40 @@ recover() {
 # and /etc/dnf/plugins/needs-restarting.d/pidash.conf (kernel of the Raspberry Pi).
 restart_needed() { dnf -q -C needs-restarting -r 2>/dev/null | grep -q 'Reboot is required'; }
 
-# Names of the packages with an update from a source that does not say which of its updates
-# close security holes: the one for the Raspberry Pi (kernel, firmware) and the one of PiDash
-# (Snapcast) publish no such list, so `--security` never takes anything from them. All of their
-# updates count as security updates. A source that was never loaded is not judged.
+# Names of the packages with an update from a source whose updates all count as security
+# updates, because it publishes no list of the ones that are: the one for the Raspberry Pi
+# (kernel, firmware), so `--security` never takes anything from it. Only the sources named
+# here: a mirror of any other one that leaves its list out must not turn every update into one
+# that installs itself. Not the source of PiDash either: Snapcast waits for the owner like PiDash
+# does. A source that was never loaded is not judged.
+UNMARKED=(raspberrypi)
 H16='[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
 unmarked() {
-    local id rest from=()
-    while read -r id rest; do
-        [ "$id $rest" = "repo id repo name" ] && continue
-        [[ $id =~ ^[A-Za-z0-9_.:-]+$ ]] || continue
+    local id enabled from=()
+    enabled=$(dnf -q -C repolist --enabled 2>/dev/null | awk '{ print $1 }')
+    for id in "${UNMARKED[@]}"; do
+        grep -qxF "$id" <<<"$enabled" || continue
         compgen -G "$CACHE/$id-$H16/repodata/*" >/dev/null || continue
         compgen -G "$CACHE/$id-$H16/repodata/*updateinfo*" >/dev/null || from+=(--repoid="$id")
-    done < <(dnf -q -C repolist --enabled 2>/dev/null | tr -s ' ')
+    done
     [ ${#from[@]} -gt 0 ] || return 0
+    # A name starts with a letter or a digit; dnf gets the names after `--` as well.
     timeout 900 dnf -q -y -C "${NOT_PIDASH[@]}" repoquery --upgrades "${from[@]}" --qf '%{name}' 2>/dev/null \
-        | grep -E '^[A-Za-z0-9_.+-]+$' | sort -u
+        | grep -E '^[A-Za-z0-9][A-Za-z0-9_.+-]*$' | sort -u
+}
+
+# <file> <seconds>: does the file hold a time less than that long ago? Not one in the future.
+lately() {
+    local at now
+    at=$(cat "$DIR/$1" 2>/dev/null); now=$(date +%s)
+    [[ $at =~ ^[0-9]{1,12}$ ]] && [ "$at" -le "$now" ] && [ $((now - at)) -lt "$2" ]
+}
+# Since when security updates have been waiting. The first call starts the clock.
+waiting_since() {
+    local since
+    since=$(cat "$DIR/security-since" 2>/dev/null)
+    [[ $since =~ ^[0-9]{1,12}$ ]] && [ "$since" -le "$(date +%s)" ] || { since=$(date +%s); echo "$since" >"$DIR/security-since"; }
+    echo "$since"
 }
 
 # Counts the updates of all other packages and writes system-check.json.
@@ -445,8 +464,7 @@ check_system() {
         more=$(unmarked | grep -c .)
         security=$((security + more))
         if [ "$security" -gt 0 ]; then
-            since=$(cat "$DIR/security-since" 2>/dev/null)
-            [[ $since =~ ^[0-9]{1,12}$ ]] && [ "$since" -le "$(date +%s)" ] || { since=$(date +%s); echo "$since" >"$DIR/security-since"; }
+            since=$(waiting_since)
             [ $(($(date +%s) - since)) -gt $OVERDUE ] && overdue=yes
         else
             rm -f "$DIR/security-since"
@@ -466,15 +484,20 @@ system_done() { # <result> <text>
     put system-last.json result "$1" message "$2"
 }
 
-# auto: only the updates that close security holes, without anybody asking. It waits for up to
-# four hours until PiDash says that nothing is in the way (a PiDash that does not run is not in
-# the way), and does nothing when there is none. AUTO_FROM=timer: the request of the system's
-# timer, which knows neither the time zone of the owner nor what plays. It stands back while
-# PiDash asks in its own nights, and steps in after three days without that.
+# auto: only the updates that close security holes, without anybody asking. PiDash is asked
+# first: the run waits for up to four hours until it says that nothing is in the way (a PiDash
+# that does not run is not in the way), and does nothing when there is none.
+#
+# Whoever takes over the unprivileged service could say "a prayer is near" for ever. So its
+# answer counts only while PiDash gets the updates in: the request of the system's timer (which
+# knows neither the time zone of the owner nor what plays) stands back while PiDash got them in
+# its own nights, and steps in after three days without that. Its run, and every run once the
+# updates are overdue, installs after the four hours also without a yes. A real prayer has
+# passed by then.
 AUTO_EVERY=3600
 AUTO_ALONE=$((3 * 86400))
 install_system() { # [auto]
-    local only=() at ago names=() security=1
+    local only=() names=() security=1 who="" force=0
     if [ "${1:-}" = auto ]; then
         only=(--security)
         AUTO_SKIPPED=1
@@ -482,45 +505,50 @@ install_system() { # [auto]
             log "system: security updates by themselves are turned off (pidash-update-auto.timer)"
             return
         fi
-        at=$(cat "$DIR/auto-at" 2>/dev/null)
-        if [[ $at =~ ^[0-9]{1,12}$ ]] && [ "$at" -le "$(date +%s)" ]; then
-            ago=$(($(date +%s) - at))
-            if [ $ago -lt $AUTO_EVERY ]; then
-                log "system: asked for security updates less than an hour ago"
-                return
-            fi
-            if [ "${AUTO_FROM:-}" = timer ] && [ $ago -lt $AUTO_ALONE ]; then
-                log "system: PiDash asked for the security updates $((ago / 3600)) h ago, the timer leaves them to it"
-                return
-            fi
+        if [ "$AUTO_TIMER" -eq 1 ] && ! lately auto-ok $AUTO_ALONE; then
+            who=timer force=1
+        elif [ "$AUTO_PIDASH" -eq 0 ]; then
+            log "system: PiDash got the security updates in less than three days ago, the timer leaves them to it"
+            return
+        elif lately auto-at $AUTO_EVERY; then
+            log "system: asked for security updates less than an hour ago"
+            return
+        else
+            who=pidash
         fi
         AUTO_SKIPPED=0
-        date +%s >"$DIR/auto-at"
         timeout 900 dnf -q -y "${NOT_PIDASH[@]}" check-update --security >/dev/null
         case $? in
             100) ;;
             0) security=0 ;;
             *) log "system: the package sources could not be read"; return ;;
         esac
+        # Only now: a request that did not reach the sources must not hold up the next one.
+        date +%s >"$DIR/auto-at"
         mapfile -t names < <(unmarked)
         if [ $security -eq 0 ] && [ ${#names[@]} -eq 0 ]; then
             log "system: no security updates"
+            [ $who = pidash ] && date +%s >"$DIR/auto-ok"
             return
         fi
+        [ $(($(date +%s) - $(waiting_since))) -gt $OVERDUE ] && force=1
     fi
     state downloading
     if [ $security -eq 1 ] && ! timeout 3600 dnf -y "${NOT_PIDASH[@]}" upgrade "${only[@]}" --downloadonly >&2; then
         system_done failed "The download or its signature check failed. Nothing was changed."
         return
     fi
-    if [ ${#names[@]} -gt 0 ] && ! timeout 3600 dnf -y "${NOT_PIDASH[@]}" upgrade "${names[@]}" --downloadonly >&2; then
+    if [ ${#names[@]} -gt 0 ] && ! timeout 3600 dnf -y "${NOT_PIDASH[@]}" upgrade --downloadonly -- "${names[@]}" >&2; then
         system_done failed "The download or its signature check failed. Nothing was changed."
         return
     fi
     if [ "${1:-}" = auto ]; then
         if ! wait_until_free 240 system_before; then
-            system_done failed "Security updates were not installed tonight: PiDash was busy or did not answer. Nothing was changed."
-            return
+            if [ $force -eq 0 ]; then
+                system_done failed "Security updates were not installed tonight: PiDash was busy or did not answer. Nothing was changed."
+                return
+            fi
+            log "system: PiDash did not say for four hours that nothing is in the way, installing without its answer"
         fi
     elif ! free; then
         system_done failed "Not installed: a prayer is near or PiDash did not answer. Nothing was changed. Please try again later."
@@ -534,12 +562,14 @@ install_system() { # [auto]
         system_done failed "The package manager could not install all system updates."
         return
     fi
-    if [ ${#names[@]} -gt 0 ] && ! dnf -y -C --setopt=exit_on_lock=1 "${NOT_PIDASH[@]}" upgrade "${names[@]}" >&2; then
+    if [ ${#names[@]} -gt 0 ] && ! dnf -y -C --setopt=exit_on_lock=1 "${NOT_PIDASH[@]}" upgrade -- "${names[@]}" >&2; then
         system_done failed "The package manager could not install all system updates."
         return
     fi
+    [ "$who" = pidash ] && date +%s >"$DIR/auto-ok"
     if restart_needed; then
-        if wait_until_free 180 system_waiting; then
+        # The same rule: a new kernel that never starts closes no hole.
+        if wait_until_free 180 system_waiting || [ $force -eq 1 ]; then
             system_done ok ""
             RESTART=1
         else
@@ -567,11 +597,7 @@ fi
 # of each run keeps the rest cheap. (The unit has no start limit: it would let the service
 # switch the updates off.)
 CHECK_EVERY=120
-checked_lately() {
-    local at now
-    at=$(cat "$DIR/checked" 2>/dev/null); now=$(date +%s)
-    [[ $at =~ ^[0-9]{1,12}$ ]] && [ "$at" -le "$now" ] && [ $((now - at)) -lt $CHECK_EVERY ]
-}
+checked_lately() { lately checked $CHECK_EVERY; }
 # The web interface waits for an answer newer than its request: the same result, as of now.
 same_again() {
     local f
@@ -583,31 +609,41 @@ same_again() {
 
 main() {
     local check=0 install=0 system=0 auto=0
-    RESTART=0
+    RESTART=0 AUTO_PIDASH=0 AUTO_TIMER=0
     [ -e "$REQ/update-check" ] && check=1
     [ -e "$REQ/update-install" ] && install=1
     [ -e "$REQ/update-system" ] && system=1
-    [ -e "$REQ/update-auto" ] && auto=1
-    AUTO_FROM=pidash
-    [ $auto -eq 0 ] && [ -e "$DIR/auto" ] && { auto=1; AUTO_FROM=timer; }
+    [ -e "$REQ/update-auto" ] && auto=1 AUTO_PIDASH=1
+    [ -e "$DIR/auto" ] && auto=1 AUTO_TIMER=1
     mkdir -p "$DIR" && chmod 0755 "$DIR" || exit 1
     # Set the state before deleting, so that the web interface sees no gap.
     [ $((check + install + system + auto)) -gt 0 ] && state checking
     # Delete the requests, otherwise pidash-update.path would start this over and over. -r in
-    # case there is a directory (the parent directory belongs to the service).
+    # case there is a directory (the parent directory belongs to the service). The request of
+    # the timer is deleted where it is served: the service must not be able to use it up.
     rm -rf -- "${REQ:?}/update-check" "${REQ:?}/update-install" "${REQ:?}/update-system" "${REQ:?}/update-auto"
-    rm -f -- "$DIR/auto"
     find_source
     prune_keys
+    # A request to install that the service keeps renewing: nothing newer a moment ago is the
+    # answer, without asking the sources twice each time.
+    if [ $install -eq 1 ] && [ ! -e "$DIR/pending" ] && checked_lately && grep -qs '"result":"current"' "$DIR/check.json"; then
+        log "checked less than $CHECK_EVERY seconds ago and nothing was newer, not asking again"
+        install=0 check=1
+    fi
     if [ -e "$DIR/pending" ]; then
         recover
         check=1
         rm -f "$DIR/checked"
+        # Security updates wait for the next run; the request of the timer starts it.
+        auto=0
     elif [ $install -eq 1 ]; then
         install_update
     elif [ $system -eq 1 ]; then
         install_system
-    elif [ $auto -eq 1 ]; then
+    fi
+    # After the others, not instead of them: requests of the service never keep these out.
+    if [ $auto -eq 1 ] && [ $RESTART -eq 0 ]; then
+        rm -f -- "$DIR/auto"
         AUTO_SKIPPED=0
         install_system auto
         [ $AUTO_SKIPPED -eq 1 ] || system=1

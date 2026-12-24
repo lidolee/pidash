@@ -88,9 +88,16 @@ An update of PiDash is as trustworthy as two things: the signing key and the Git
 - **The first installation** has no key yet. `pidash-release.rpm` and the image come over https from GitHub; dnf shows the
   two keys and asks before it uses them. A downloaded image can be checked as described in
   [release.md](docs/release.md#checking-a-download).
-- **No device installs by itself.** PiDash looks for a new version once a day and shows it; the owner starts the installation.
-  A bad release therefore reaches only devices whose owner installs it, and a version that does not start is
+- **No device installs PiDash by itself.** PiDash looks for a new version once a day and shows it; the owner starts the
+  installation. The same goes for Snapcast, which comes from the package source of PiDash. A bad release therefore reaches
+  only devices whose owner installs it, and a version that does not start is
   [taken back](docs/troubleshooting.md#an-update-failed) by the device.
+- **Security updates of the system install themselves** on a device set up from the image, and elsewhere if the owner turns
+  that on ([install.md](docs/install.md#system)): what AlmaLinux or Rocky Linux marks as closing a security hole, and every
+  update from the source `raspberrypi` (kernel and firmware of the Raspberry Pi), which marks none. No other source is
+  treated like that, so a mirror that leaves its marks out makes nothing install itself. PiDash is asked first, so that
+  no prayer is disturbed, but it cannot hold these updates back: the timer of the system steps in after three days, and
+  once they are overdue, or when the timer asks, a "no" that lasts four hours no longer counts.
 - **Other programs.** ffmpeg and yt-dlp are finished files of their projects, pinned by checksum when the packages are built.
   System updates come from the package sources of AlmaLinux or Rocky Linux with their keys. Google Chrome for the device's
   own screen is downloaded from Google only on request and installed only with a valid signature by Google's key.

@@ -26,7 +26,8 @@ const PAGES = {
   "/": { file: "index.html", cls: 0.05, kb: 300, req: 42 },
   // Three weights of the font: field names are medium, the rest regular and bold.
   "/login": { file: "login.html", cls: 0.05, kb: 140, req: 16 },
-  "/start": { file: "start.html", cls: 0.05, kb: 162, req: 42 },
+  // Loads settings/js/plugins.js too: the steps follow what is switched on.
+  "/start": { file: "start.html", cls: 0.05, kb: 162, req: 43 },
   // All of them load settings/js/plugins.js (which features are off).
   ...Object.fromEntries([
     ["/home", 270, 64],

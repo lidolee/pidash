@@ -1,0 +1,10 @@
+[Unit]
+Description=PiDash: WirePlumber setting for Bluetooth speakers without a seat
+# Linked into wireplumber.service.wants by the package, so it runs before every start of
+# WirePlumber, for this user only. No [Install]: nothing to enable.
+ConditionUser=pidash
+Before=wireplumber.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pidash/pidash-headless.sh
