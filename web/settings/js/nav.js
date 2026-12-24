@@ -91,10 +91,13 @@ export function toHash(loaded){
 
 /** Section `id` is loading its first list; until then settings.css hides everything below it
  *  ([data-loading]), which would otherwise visibly slide down. After 1 s at the latest it appears
- *  anyway. */
+ *  anyway. Only the newest load of a section counts: a newer one aborts the one before (api.js,
+ *  getLatest), which ends at once and with nothing on the page. */
+const newest = new Map();   // id -> the load that reveals it
 export function revealAfter(id, loaded){
   const el = $(id);
-  const done = () => el.removeAttribute("data-loading");
+  const done = () => { if (newest.get(id) === loaded) el.removeAttribute("data-loading"); };
+  newest.set(id, loaded);
   setTimeout(done, 1000);
   Promise.resolve(loaded).then(done, done);
 }

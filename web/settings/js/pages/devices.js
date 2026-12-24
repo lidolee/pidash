@@ -21,14 +21,16 @@ export function init(){
   every(5000, () => loadDisplays(true), () => here() && has("displays"));
 }
 export function show(){
+  // First visit, the devices are not known yet: the page stays hidden (settings.css) and show() runs
+  // again with the answer. Revealing now would show the sections before their lists push them down.
+  if (document.documentElement.dataset.has == null) return;
   // Bookmarked, but no device (yet): go where one is added.
-  const known = document.documentElement.dataset.has != null;   // otherwise show() runs again with the answer
-  if (known && !has("devices")){
+  if (!has("devices")){
     globalThis.history.replaceState(null, "", "/settings/devices");
     dispatchEvent(new Event("popstate"));
     return;
   }
   const loaded = Promise.all([has("lights") && loadLamps(), has("desk") && loadDesk(), has("displays") && loadDisplays()]);
   revealAfter("lamps-box", loaded);
-  if (known) toHash(loaded);
+  toHash(loaded);
 }

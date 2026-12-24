@@ -4,7 +4,7 @@
 import { api } from "./api.js";
 import { every } from "./tick.js";
 import { lists } from "./lists.js";
-import { ADDABLE, isOff } from "./plugins.js";
+import { isOff } from "./plugins.js";
 
 const root = document.documentElement, off = root.dataset.off;
 /* One entry per set of plugins that are off: right after switching, the last state would show their devices. */
@@ -22,11 +22,6 @@ function names(d){
     .filter(Boolean).sort().join(" ");
 }
 
-/** Nothing is set up and nothing can be added: the way to "Devices" would lead to an empty page. */
-function showWay(){
-  for (const a of document.querySelectorAll('a[href="/settings/devices"]')) a.style.display = ADDABLE.length || has("any") ? "" : "none";
-}
-
 /** Fetch the state again; without a response the last one stays. */
 export async function loadDevices(){
   let d = null;
@@ -37,12 +32,10 @@ export async function loadDevices(){
   const changed = root.dataset.has !== now;
   root.dataset.has = now;
   try { if (d) localStorage.setItem(KEY, now); } catch(_e){ /* only applies to this session */ }
-  showWay();
   if (changed) lists.devices();
 }
 
 export function initDevices(){
-  showWay();
   loadDevices();
   every(60000, loadDevices);   // a desk reports by itself
 }

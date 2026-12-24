@@ -2,7 +2,8 @@
 const off = (document.documentElement.dataset.off || "").split(" ");
 export const isOff = id => off.includes(id);
 /** The devices someone adds by hand, as far as their plugin is on (add-device.js lists them,
- *  src/setup.rs knows the same four). A desk and a speaker report by themselves. */
+ *  src/setup.rs knows the same four, settings.css hides the way to "Devices" when all four are
+ *  off and nothing is set up). A desk and a speaker report by themselves. */
 export const ADDABLE = ["ikea", "hue", "displays", "sunrise"].filter(id => !isOff(id));
 /** The steps of the setup that exist with these switches, in their order (src/start.rs leaves the
  *  same ones out): the sound check belongs to the prayer times, the calendar to its plugin. */

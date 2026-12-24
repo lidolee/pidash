@@ -82,6 +82,8 @@ Deno.test("devices: before the first answer nothing says 'No devices yet'", asyn
   devicesPage.show();
   await flush();
   eq([all("[data-add-device]").length, gets.some((u) => /lights/.test(u))], [0, false]);
+  // The page opened before the answer: its sections wait for their lists, which load with the answer.
+  eq($("#lamps-box").hasAttribute("data-loading"), true);
 });
 
 Deno.test("devices: with none there is no request and no message, only 'Add device'", async () => {

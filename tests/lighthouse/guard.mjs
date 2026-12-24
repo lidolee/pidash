@@ -8,6 +8,12 @@
 // api.json is made up (no real devices, places or addresses) and fills every list with more than ten rows.
 //
 // Locally: npm ci --prefix tests/lighthouse && node tests/lighthouse/guard.mjs [page … | --serve]
+//
+// Looking for a layout shift that depends on timing:
+//   LH_DELAY="/api/v1/devices=300 /api/=50"  answers whose address starts like this wait that many ms
+//                                            (the first match counts)
+//   LH_RUNS=20                               every page that often
+//   LH_FLAGS="--throttling-method=devtools"  further switches for Lighthouse
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -83,13 +89,20 @@ function withFreeFont(html) {
     .replace("</head>", `${fonts.join("")}</head>`);
 }
 
+const DELAYS = (process.env.LH_DELAY ?? "").split(" ").filter(Boolean).map((d) => d.split("="));
+const RUNS = Number(process.env.LH_RUNS) || 1;
+const FLAGS = (process.env.LH_FLAGS ?? "").split(" ").filter(Boolean);
+
 const unknown = new Set();
 
 function serve(req, res) {
   const url = req.url.split("?")[0];
   const send = (status, type, body, head = {}) => res.writeHead(status, { "content-type": type, ...head }).end(body);
   const answer = API[req.url] ?? API[url];
-  if (answer !== undefined) return send(200, "application/json", JSON.stringify(answer));
+  if (answer !== undefined) {
+    const wait = Number(DELAYS.find(([start]) => req.url.startsWith(start))?.[1]) || 0;
+    return void setTimeout(() => send(200, "application/json", JSON.stringify(answer)), wait);
+  }
   if (url.endsWith("/events")) {
     res.writeHead(200, { "content-type": "text/event-stream" }).write(":\n\n"); // keep open
     return;
@@ -119,6 +132,7 @@ function lighthouse(url, lang) {
       "--output=json",
       "--only-categories=performance,accessibility,best-practices,seo",
       "--skip-audits=screenshot-thumbnails,final-screenshot,bf-cache",
+      ...FLAGS,
       `--chrome-flags=--headless=new --no-sandbox --user-data-dir=${profile} --accept-lang=${lang}`,
     ], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LIGHTHOUSE_ERROR_REPORTING: "false" } });
     let out = "", err = "";
@@ -175,7 +189,7 @@ if (wanted[0] === "--serve") { // only the server, for viewing in a browser
   await new Promise(() => {});
 }
 const queue = Object.keys(PAGES).filter((p) => !wanted.length || wanted.includes(p))
-  .flatMap((p) => LANGUAGES.map((lang) => [p, lang]));
+  .flatMap((p) => LANGUAGES.flatMap((lang) => Array(RUNS).fill([p, lang])));
 let failed = queue.length === 0;
 
 // Two pages at a time: the checked values do not depend on the load.

@@ -204,10 +204,13 @@
   /* While the first list is loading, whatever it is about to push down stays hidden (nav.js,
      revealAfter); the space is already reserved. */
   html:not([data-shown]) #scroll,   /* HTML only half there: showPage (app.html) has not run yet */
-  #sunrise:empty ~ *,#livetv:has([data-wait]) ~ *,[data-loading] > .st-hint,[data-loading] ~ .st-section,[data-loading] ~ .kpis,.st-section:has(#events:empty) ~ .st-section,
+  #sunrise:empty ~ *,#livetv:has([data-wait]) ~ *,[data-loading] > .st-hint,[data-loading] > .st-details,[data-loading] ~ .st-section,[data-loading] ~ .btn,[data-loading] ~ .kpis,.st-section:has(#events:empty) ~ .st-section,
   body:has(.st-page:not([hidden]) :is([data-loading],[data-wait],#events:empty,#sunrise:empty)) .gh-footer{visibility:hidden}
   [data-loading] ~ .home__side{visibility:hidden}
   .st-section:empty{display:none}
+  /* A list that is still loading keeps its place, as a box of no height that no margin passes
+     through: otherwise the title below lends its margin to the page, which jumps up once the list is there. */
+  .st-section[data-loading]:empty{display:flow-root}
   .st-section{position:relative;margin:0 0 var(--sp-6)}   /* containing block for .sr-only: otherwise the scroll area of the body grows */
   .st-section__title{display:flex;align-items:center;gap:var(--sp-3);
     font-size:var(--fs-lg);font-weight:700;color:var(--fg-muted);margin:var(--sp-7) 0 var(--sp-5);scroll-margin-top:120px}
@@ -1149,6 +1152,10 @@
   html[data-has]:not([data-has~=sunrise]) [data-need=sunrise],html[data-has]:not([data-has~=devices]) [data-need=devices],
   html[data-has]:not([data-has~=any]) [data-need=any],html[data-has~=lights] [data-without=lights],html[data-has~=any] [data-without=any],
   html:not([data-has]) :is([data-without],.gh-tab[data-need]){display:none !important}
+  /* Nothing is set up and nothing can be added (plugins.js, ADDABLE): the way to "Devices" would lead
+     to an empty page. Decided here and not in a script, which would take the link away after the
+     first paint. */
+  html[data-off~=ikea][data-off~=hue][data-off~=displays][data-off~=sunrise]:not([data-has~=any]) a[href="/settings/devices"]{display:none}
   /* First visit, not known yet: reserve the space instead of pushing things down later. */
   html:not([data-has]) :is(.home__side,.kpis,[data-need]:not([data-need=any]),.st-page [data-need] ~ *){visibility:hidden}
   .pd-empty .btn{margin-top:var(--sp-4)}

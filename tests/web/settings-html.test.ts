@@ -162,6 +162,28 @@ Deno.test("html: the section below the loading list appears after loading, after
   await flush();
 });
 
+Deno.test("html: a load that a newer one replaced does not reveal the section", async () => {
+  const pending = () => $("#a").hasAttribute("data-loading");
+  const later = () => Promise.resolve().then(() => {}).then(() => {});
+  setGlobals({ setTimeout: (fn: () => void) => timers.push(fn) });
+  try {
+    timers = [];
+    doc.body.innerHTML = '<div id="a" data-loading></div>';
+    let second = () => {};
+    revealAfter("a", Promise.resolve()); // aborted by the next one: ends at once, with nothing on the page
+    revealAfter("a", new Promise<void>((ok) => second = ok));
+    await later();
+    timers[0]();
+    eq(pending(), true, "the first load and its deadline");
+    second();
+    await later();
+    eq(pending(), false, "the newest load");
+  } finally {
+    setGlobals({ setTimeout: realTimeout });
+  }
+  await flush();
+});
+
 Deno.test("menu on the phone: the button opens and closes it, a choice closes it", () => {
   loadApp(doc, "/home");
   initMenu();

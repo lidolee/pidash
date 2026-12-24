@@ -112,7 +112,14 @@ Deno.test("features: all twelve are listed as off", async () => {
 });
 
 Deno.test("devices: nothing can be added, so no way leads there and no button offers it", async () => {
-  eq(doc.querySelectorAll('a[href="/settings/devices"]').map((a) => a.style.display), ["none", "none"]);
+  // The stylesheet takes the links away before the first paint; a script would move the page after it.
+  const web = (file: string) => Deno.readTextFileSync(new URL("../../web/settings/" + file, import.meta.url));
+  const addable: string[] = JSON.parse(web("js/plugins.js").match(/ADDABLE = (\[[^\]]+\])/)![1]);
+  const rule = `html${addable.map((id) => `[data-off~=${id}]`).join("")}:not([data-has~=any]) a[href="/settings/devices"]{display:none}`;
+  eq(web("settings.css").includes(rule), true, rule);
+  const root = doc.documentElement.dataset;
+  eq([addable.filter((id) => !root.off!.split(" ").includes(id)), root.has!.split(" ").includes("any")], [[], false], "the rule applies");
+  eq(doc.querySelectorAll('a[href="/settings/devices"]').map((a) => a.style.display ?? ""), ["", ""], "and no script decides");
   here.pathname = "/settings/devices";
   for (const back of onWindow.popstate ?? []) back({});
   await settle(1000);
