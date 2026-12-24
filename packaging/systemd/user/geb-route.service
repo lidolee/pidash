@@ -1,0 +1,23 @@
+[Unit]
+# The user preset enables this unit globally. Without this condition it would start in EVERY
+# user manager (root, almalinux, ...) and interfere with other PipeWire sessions.
+ConditionUser=pidash
+# Snapcast is a feature that can be switched off; the marker is written by PiDash.
+ConditionPathExists=!/var/lib/pidash/plugins-off/snapcast
+Description=Route engine audio to Snapcast null-sink (self-healing)
+After=pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+# Stopped for good, the engine must find its way back to the speaker.
+OnSuccess=geb-unroute.service
+
+[Service]
+# Runs as the same user as PiDash, but never needs its state (database, calendar credentials).
+InaccessiblePaths=-/var/lib/pidash
+# With PIDASH_OUTPUT=direct PiDash writes to the FIFO itself; then there is nothing to route.
+ExecCondition=/bin/sh -c 'L=/usr/libexec/pidash/pidash-audio-conf.sh; [ ! -r $$L ] || . $$L; pidash_load_audio_conf /etc/pidash/audio.conf; [ "$$PIDASH_OUTPUT" != direct ]'
+ExecStart=/usr/libexec/pidash/geb-route.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

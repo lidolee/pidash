@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    --bg:#ffffff; --fg:#0a0a0a; --muted:#6b7280; --line:#ececef;
+    --field:#ffffff; --field-line:#d8d8de; --btn:#0a0a0a; --btn-fg:#ffffff;
+    --accent:#e11d2a; --ok:#00725c; /* --success-emphasis from PiDash, 5.9:1 on white */
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0b0b0c; --fg:#f4f4f5; --muted:#9496a0; --line:#232329;
+      --field:#151518; --field-line:#2c2c33; --btn:#f4f4f5; --btn-fg:#0a0a0a;
+      --ok:#35c39b; --accent:#f85149; /* --success-fg and --danger-fg of PiDash's dark theme, above 6:1 */
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    width:340px; background:var(--bg); color:var(--fg);
+    font:14px/1.5 -apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{ padding:22px 24px 26px; }
+
+  header{ display:flex; align-items:center; gap:10px;
+          padding-bottom:16px; border-bottom:1px solid var(--line); }
+  .logo{ height:15px; width:auto; color:var(--fg); display:block; }
+  .eyebrow{ margin-left:auto; font-size:11px; letter-spacing:.09em;
+            text-transform:uppercase; color:var(--muted); }
+
+  .lead{ margin:22px 0 5px; font-size:11px; letter-spacing:.08em;
+         text-transform:uppercase; color:var(--muted); }
+  .vid{ font-size:14px; line-height:1.45; max-height:42px; overflow:hidden; }
+
+  label{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase;
+         color:var(--muted); margin:24px 0 8px; }
+  select,input{
+    width:100%; padding:11px 12px; font-size:14px; color:var(--fg);
+    background:var(--field); border:1px solid var(--field-line);
+    border-radius:7px; appearance:none; outline:none;
+  }
+  select:focus,input:focus{ border-color:var(--fg); }
+  select{
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239496a0' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 12px center; padding-right:34px;
+  }
+  .newtoggle{ margin-top:11px; font-size:13px; color:var(--muted);
+              background:none; border:none; padding:0; cursor:pointer; }
+  .newtoggle:hover{ color:var(--fg); }
+  #newgroup{ display:none; margin-top:12px; }
+  #newgroup .row{ display:flex; gap:8px; }
+  #newgroup input{ flex:1; }
+  #createBtn{ width:auto; white-space:nowrap; padding:11px 16px; font-size:14px;
+    color:var(--fg); background:var(--field); border:1px solid var(--field-line);
+    border-radius:7px; cursor:pointer; }
+
+  #sendBtn{
+    width:100%; margin-top:26px; padding:13px; font-size:14px; font-weight:600;
+    color:var(--btn-fg); background:var(--btn); border:none; border-radius:8px;
+    cursor:pointer; transition:opacity .15s ease;
+  }
+  #sendBtn:hover{ opacity:.88; }
+  #sendBtn:disabled{ opacity:.4; cursor:default; }
+
+  #status{ margin-top:15px; font-size:13px; min-height:18px; }
+  .ok{ color:var(--ok); } .err{ color:var(--accent); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <svg class="logo" viewBox="0 0 29.635669 4.9078858" role="img" aria-label="PiDash">
+          <g transform="translate(-165.95667,-160.01862)">
+            <g transform="translate(-190.6451,258.63467)">
+              <path style="fill:currentColor" transform="matrix(0.42604729,0,0,0.42604729,249.6967,-283.01356)" d="m 275.11638,440.73758 c 2.64255,0 3.94008,-1.15512 3.94008,-3.86095 0,-2.64255 -1.25006,-3.81349 -3.92425,-3.81349 h -4.47808 v 11.07652 h 2.46848 v -3.40208 z m -2.00959,-2.00959 v -3.65525 h 1.93048 c 1.15512,0 1.58236,0.538 1.58236,1.80389 0,1.28171 -0.42724,1.85136 -1.59819,1.85136 z m 9.93721,-2.50013 h -2.37354 v 7.9118 h 2.37354 z m -1.18677,-3.4179 c -1.01271,0 -1.4716,0.45888 -1.4716,1.21842 0,0.77535 0.45889,1.25006 1.4716,1.25006 1.01271,0 1.47159,-0.47471 1.47159,-1.25006 0,-0.75954 -0.45888,-1.21842 -1.47159,-1.21842 z m 5.69648,9.20934 v -6.8358 h 1.56654 c 2.02542,0 2.56342,1.04436 2.56342,3.0856 v 0.56965 c 0,2.0096 -0.56965,3.18055 -2.4843,3.18055 z m -2.45265,-8.95616 v 11.07652 h 4.1616 c 3.48119,0 4.90532,-1.89883 4.90532,-5.30091 v -0.56965 c 0,-3.32295 -1.39248,-5.20596 -4.85785,-5.20596 z m 14.41529,4.77873 c 0.99689,0 1.43995,0.55382 1.43995,1.77224 v 0.41141 c 0,1.48742 -0.39559,2.46848 -1.59818,2.46848 -0.98107,0 -1.43995,-0.63294 -1.43995,-2.15201 v -0.33229 c 0,-1.4083 0.39559,-2.16783 1.59818,-2.16783 z m -0.0475,-1.78807 c -2.78495,0 -3.87678,1.56653 -3.87678,3.9559 v 0.34812 c 0,2.31024 0.79118,3.94007 3.10142,3.94007 1.28172,0 1.97795,-0.71206 2.2786,-1.51906 h 0.0316 l 0.15824,1.36083 h 2.16783 v -4.60467 c 0,-2.35772 -1.26589,-3.48119 -3.86096,-3.48119 z m 8.16499,6.63009 c -0.90194,0 -1.74059,-0.20571 -2.43683,-0.52218 l -0.37977,1.55071 c 0.80701,0.39559 1.93048,0.61712 3.05396,0.61712 1.86718,0 3.24384,-0.66459 3.24384,-2.37354 0,-1.62983 -0.9336,-2.07289 -2.53178,-2.65836 -0.82283,-0.30065 -1.53489,-0.49054 -1.53489,-1.04436 0,-0.42724 0.42724,-0.55383 1.20259,-0.55383 0.75954,0 1.51907,0.14242 2.23113,0.42724 l 0.39559,-1.51907 c -0.72788,-0.30064 -1.75642,-0.55382 -2.91154,-0.55382 -2.0096,0 -3.0856,0.69624 -3.0856,2.24695 0,1.6773 1.20259,2.13619 2.64254,2.65836 0.96524,0.36395 1.43995,0.52218 1.43995,1.06019 0,0.50635 -0.55383,0.66459 -1.32919,0.66459 z m 10.45939,1.45577 h 2.38937 v -4.87367 c 0,-2.16783 -0.80701,-3.21219 -2.75331,-3.21219 -1.55071,0 -2.37354,0.79118 -2.72166,1.55071 h -0.0317 c 0.0317,-0.45888 0.0633,-1.12347 0.0633,-1.53489 v -3.00648 h -2.35772 v 11.07652 h 2.35772 v -3.87678 c 0,-1.42413 0.64876,-2.23113 1.83553,-2.23113 0.9336,0 1.21842,0.45888 1.21842,1.59818 z" />
+            </g>
+            <path style="fill:#12917b" d="m 165.96131,164.02679 c 0,0.27442 0,0.54884 0,0.82326 0.29368,0 0.58735,0 0.88103,0 -0.007,-0.15448 -0.0291,-0.31111 -0.10689,-0.44751 -0.11474,-0.21049 -0.32475,-0.36455 -0.55993,-0.41144 -0.0702,-0.014 -0.14301,-0.0135 -0.21421,-0.0221 0,0.0193 0,0.0385 0,0.0578 z" />
+            <path style="fill:#12917b" d="m 165.96131,162.99938 c 0,0.18776 0,0.37552 0,0.56328 0.21833,0.004 0.43923,0.043 0.63188,0.15026 0.33616,0.17627 0.57885,0.51771 0.63531,0.89317 0.0143,0.0803 0.0128,0.16274 0.0202,0.24396 0.20636,0 0.41273,0 0.61909,0 -0.006,-0.21009 -0.0264,-0.42126 -0.0945,-0.62132 -0.0862,-0.26994 -0.23733,-0.51807 -0.43404,-0.72193 -0.19383,-0.1975 -0.43115,-0.35125 -0.69095,-0.44697 -0.20832,-0.0765 -0.42965,-0.11031 -0.65112,-0.11445 -0.0535,-0.0149 -0.0315,0.0188 -0.0359,0.054 z" />
+            <path style="fill:#12917b" d="m 165.96131,161.97217 c 0,0.18802 0,0.37604 0,0.56406 0.27563,0.006 0.55352,0.0386 0.81261,0.13707 0.374,0.13008 0.70834,0.36645 0.96461,0.66753 0.25771,0.30581 0.4335,0.68082 0.4994,1.0755 0.0283,0.143 0.0296,0.28866 0.0372,0.43372 0.20591,0 0.41182,0 0.61773,0 0.0122,-0.69009 -0.22989,-1.38161 -0.67822,-1.90736 -0.52651,-0.63145 -1.33437,-1.01614 -2.15682,-1.02284 -0.0491,0.007 -0.12001,-0.0299 -0.0965,0.0523 z" />
+            <path style="fill:currentColor" d="m 166.47248,160.12424 c -0.28226,0.021 -0.51778,0.28092 -0.51117,0.56387 0,0.27448 0,0.54897 0,0.82345 0.20644,0 0.41287,0 0.6193,0 0,-0.25685 0,-0.51371 0,-0.77056 1.50565,0 3.01131,0 4.51696,0 0,1.16319 0,2.32637 0,3.48956 -0.59926,0 -1.19851,0 -1.79777,0 0,0.20649 0,0.41299 0,0.61949 0.62524,-0.001 1.25076,0.003 1.87582,-0.002 0.24802,-0.007 0.47407,-0.19623 0.52604,-0.43851 0.0309,-0.19298 0.008,-0.39066 0.0152,-0.58559 -0.001,-1.05937 0.003,-2.11885 -0.002,-3.17813 -0.0143,-0.29046 -0.28416,-0.53539 -0.57447,-0.52394 -1.5484,8.9e-4 -3.0969,-0.002 -4.64524,0.001 -0.008,4e-4 -0.0152,8.8e-4 -0.0228,8.8e-4 z" />
+          </g>
+        </svg>
+      <span class="eyebrow">Audio</span>
+    </header>
+
+    <div class="lead" data-t="nowOnYouTube"></div>
+    <div class="vid" id="vid">…</div>
+
+    <label for="group" data-t="list"></label>
+    <select id="group"></select>
+    <button class="newtoggle" id="toggleNew" type="button" data-t="createList"></button>
+
+    <div id="newgroup">
+      <div class="row">
+        <input id="newname" type="text" data-t-placeholder="newNameExample" data-t-aria-label="newName">
+        <button id="createBtn" type="button" data-t="create"></button>
+      </div>
+    </div>
+
+    <button id="sendBtn" type="button" data-t="send" disabled></button>
+    <div id="status" role="status" aria-live="polite"></div>
+  </div>
+  <script src="i18n.js"></script>
+  <script src="host.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

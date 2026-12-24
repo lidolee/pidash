@@ -1,0 +1,43 @@
+# Screen attached to the device: the dashboard in a full-screen browser, without login or
+# keyboard. cage shows exactly one program. It has a user of its own, so that a hole in the
+# browser does not expose the database and calendar credentials of PiDash.
+# To turn it off: systemctl disable --now pidash-screen
+[Unit]
+Description=PiDash: dashboard on the screen of this device
+After=systemd-user-sessions.service systemd-logind.service getty@tty1.service pidash.service
+Wants=dbus.socket systemd-logind.service
+Conflicts=getty@tty1.service
+# Without graphics (headless Raspberry Pi, server) nothing starts and nothing is reported.
+ConditionPathExistsGlob=/dev/dri/card*
+
+[Service]
+User=pidash-screen
+# A full session on seat0: gives the user graphics and input, only while it is active.
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+StateDirectory=pidash-screen
+StateDirectoryMode=0700
+RuntimeDirectory=pidash-screen
+RuntimeDirectoryMode=0700
+# Otherwise wlroots would exit without a keyboard and mouse.
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+# Sound through the audio chain of PiDash (tmpfiles, pipewire-pulse.conf.d); a second PipeWire
+# would not get the sound card.
+Environment=PULSE_SERVER=unix:/run/pidash-sound/pulse
+InaccessiblePaths=-/var/lib/pidash
+# -d: no window decorations.
+ExecStart=/usr/bin/cage -d -- /usr/libexec/pidash/pidash-screen.sh
+Restart=always
+RestartSec=5
+RestartSteps=5
+RestartMaxDelaySec=60
+
+[Install]
+WantedBy=graphical.target multi-user.target

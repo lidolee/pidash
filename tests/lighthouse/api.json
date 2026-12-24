@@ -1,0 +1,1510 @@
+{
+ "/api/v1/devices": {
+  "desk": true,
+  "displays": true,
+  "hue": true,
+  "ikea": true,
+  "speaker": true,
+  "sunrise": true
+ },
+ "/api/v1/climate": [
+  {
+   "room": "Living room",
+   "temp_c": 21.5,
+   "humidity": 44
+  },
+  {
+   "room": "Office",
+   "temp_c": 22.1,
+   "humidity": 47
+  }
+ ],
+ "/api/v1/climate/walls": {
+  "rooms": [
+   "Living room",
+   "Office"
+  ],
+  "walls": [
+   {
+    "address": "192.0.2.10",
+    "name": "wall-1",
+    "room": "Living room",
+    "connected": true,
+    "temp_c": 21.5,
+    "humidity": 44
+   },
+   {
+    "address": "192.0.2.11",
+    "name": "wall-2",
+    "room": "Office",
+    "connected": true,
+    "temp_c": 22.1,
+    "humidity": 47
+   }
+  ]
+ },
+ "/api/v1/sunrise": {
+  "open": 1,
+  "screens": 2,
+  "now": 1797870000000,
+  "rev": 0,
+  "path": "/de/home/linearplayer/SV1/SRF%201",
+  "paused": false,
+  "pos": 1,
+  "at": 0,
+  "volume": 100,
+  "failed": false,
+  "playing": {
+   "channel": "SV1",
+   "name": "SRF 1",
+   "title": "Tagesschau",
+   "start": 1797989400,
+   "end": 1797991200,
+   "time": 1797989985,
+   "live": true
+  }
+ },
+ "/api/v1/volume": {
+  "percent": 60,
+  "muted": false
+ },
+ "/api/v1/lights/devices": [
+  {
+   "id": "light-1",
+   "name": "Ceiling left",
+   "room": "Living room",
+   "kind": "light",
+   "model": "Example bulb",
+   "source": "ikea",
+   "on": true,
+   "level": 60,
+   "can_level": true,
+   "can_temp": true,
+   "can_color": false,
+   "group": {
+    "id": "g1",
+    "name": "Ceiling"
+   },
+   "temp_range": [
+    2200,
+    4000
+   ],
+   "temp": 2700,
+   "mode": "temperature"
+  },
+  {
+   "id": "light-2",
+   "name": "Ceiling right",
+   "room": "Living room",
+   "kind": "light",
+   "model": "Example bulb",
+   "source": "ikea",
+   "on": false,
+   "level": 60,
+   "can_level": true,
+   "can_temp": true,
+   "can_color": false,
+   "group": {
+    "id": "g1",
+    "name": "Ceiling"
+   },
+   "temp_range": [
+    2200,
+    4000
+   ],
+   "temp": 2700,
+   "mode": "temperature"
+  },
+  {
+   "id": "light-3",
+   "name": "Shelf",
+   "room": "Living room",
+   "kind": "light",
+   "model": "Example bulb",
+   "source": "ikea",
+   "on": true,
+   "level": 60,
+   "can_level": true,
+   "can_temp": false,
+   "can_color": true,
+   "hue": 160,
+   "sat": 0.8,
+   "mode": "color"
+  },
+  {
+   "id": "light-4",
+   "name": "Desk lamp",
+   "room": "Office",
+   "kind": "light",
+   "model": "Example bulb",
+   "source": "ikea",
+   "on": false,
+   "level": 60,
+   "can_level": true,
+   "can_temp": false,
+   "can_color": false
+  },
+  {
+   "id": "outlet-1",
+   "name": "Coffee machine",
+   "room": "Kitchen",
+   "kind": "outlet",
+   "source": "ikea",
+   "on": true,
+   "power_w": 12.4
+  },
+  {
+   "id": "sensor-1",
+   "name": "Hallway motion",
+   "room": "Hallway",
+   "kind": "sensor",
+   "sensor": "motion",
+   "detected": false,
+   "lux": 12,
+   "battery": 80,
+   "source": "ikea"
+  },
+  {
+   "id": "sensor-2",
+   "name": "Front door",
+   "room": "Hallway",
+   "kind": "sensor",
+   "sensor": "door",
+   "open": false,
+   "battery": 65,
+   "source": "ikea"
+  },
+  {
+   "id": "remote-1",
+   "name": "Bedside remote",
+   "room": "Bedroom",
+   "kind": "remote",
+   "battery": 90,
+   "source": "ikea"
+  }
+ ],
+ "/api/audio": {
+  "ambient": "ambient.mp3",
+  "events": [
+   {
+    "epoch": 1797744420,
+    "file": "adhan_fajr.mp3",
+    "label": "Fajr"
+   },
+   {
+    "epoch": 1797765960,
+    "file": "adhan.mp3",
+    "label": "Dhuhr"
+   },
+   {
+    "epoch": 1797772980,
+    "file": "adhan.mp3",
+    "label": "Asr"
+   },
+   {
+    "epoch": 1797781140,
+    "file": "adhan.mp3",
+    "label": "Maghrib"
+   },
+   {
+    "epoch": 1797787080,
+    "file": "adhan.mp3",
+    "label": "Isha"
+   },
+   {
+    "epoch": 1797830880,
+    "file": "adhan_fajr.mp3",
+    "label": "Fajr"
+   },
+   {
+    "epoch": 1797852360,
+    "file": "adhan.mp3",
+    "label": "Dhuhr"
+   },
+   {
+    "epoch": 1797859440,
+    "file": "adhan.mp3",
+    "label": "Asr"
+   },
+   {
+    "epoch": 1797867600,
+    "file": "adhan.mp3",
+    "label": "Maghrib"
+   },
+   {
+    "epoch": 1797873540,
+    "file": "adhan.mp3",
+    "label": "Isha"
+   },
+   {
+    "epoch": 1797917280,
+    "file": "adhan_fajr.mp3",
+    "label": "Fajr"
+   },
+   {
+    "epoch": 1797938820,
+    "file": "adhan.mp3",
+    "label": "Dhuhr"
+   },
+   {
+    "epoch": 1797945840,
+    "file": "adhan.mp3",
+    "label": "Asr"
+   },
+   {
+    "epoch": 1797954000,
+    "file": "adhan.mp3",
+    "label": "Maghrib"
+   },
+   {
+    "epoch": 1797959940,
+    "file": "adhan.mp3",
+    "label": "Isha"
+   }
+  ],
+  "native_audio": false,
+  "server_epoch": 1797874708
+ },
+ "/api/time": {
+  "t": 1797874709004
+ },
+ "/api/today": {
+  "date": "2026-12-21",
+  "latitude": 47.0,
+  "longitude": 8.0,
+  "next": {
+   "epoch": 1797917280,
+   "label": "Fajr",
+   "time": "06:28"
+  },
+  "server_epoch": 1797874709,
+  "synced": true,
+  "times": {
+   "asr": "14:24",
+   "dhuhr": "12:26",
+   "fajr": "06:28",
+   "isha": "18:19",
+   "maghrib": "16:40",
+   "sunrise": "08:07"
+  },
+  "timezone": "Europe/Zurich",
+  "weekday": "Monday"
+ },
+ "/api/weather": {
+  "aqi": 22,
+  "code": 73,
+  "feels": -1.7,
+  "humidity": 94,
+  "ok": true,
+  "precip": 2.6,
+  "sunrise": "2026-12-21T08:08",
+  "sunset": "2026-12-21T16:38",
+  "temp": 1.4,
+  "tmax": 3.1,
+  "tmin": -2,
+  "wind": 6.8
+ },
+ "/api/appointments": [],
+ "/api/settings": {
+  "latitude": 47.0,
+  "longitude": 8.0,
+  "timezone": "Europe/Zurich",
+  "fajr_angle": 16.2,
+  "isha_angle": 16.2,
+  "madhab": "shafi",
+  "adj_fajr": 0,
+  "adj_sunrise": -1,
+  "adj_dhuhr": 3,
+  "adj_asr": 3,
+  "adj_maghrib": 2,
+  "adj_isha": 0,
+  "enable_fajr": true,
+  "enable_dhuhr": true,
+  "enable_asr": true,
+  "enable_maghrib": true,
+  "enable_isha": true,
+  "enable_friday_morning": true,
+  "enable_friday_after_dhuhr": true,
+  "enable_salawat": true,
+  "friday_morning_time": "06:00",
+  "friday_after_dhuhr_minutes": 60,
+  "friday_after_dhuhr_playlist": "nasheed",
+  "volume_percent": 80,
+  "native_audio": false,
+  "place": ""
+ },
+ "/api/v1/displays/alerts": [],
+ "/api/v1/playlists": [
+  {
+   "id": "evening",
+   "name": "Quiet evening",
+   "track_count": 12,
+   "ready_count": 11,
+   "status": "ready",
+   "loop": true,
+   "shuffle": false,
+   "url": ""
+  },
+  {
+   "id": "morning",
+   "name": "Morning",
+   "track_count": 3,
+   "ready_count": 3,
+   "status": "ready",
+   "loop": true,
+   "shuffle": true,
+   "url": ""
+  }
+ ],
+ "/api/v1/radio": [
+  {
+   "id": "radio:srf1",
+   "name": "SRF 1",
+   "favorite": true
+  },
+  {
+   "id": "radio:90s90s-90s00s",
+   "name": "90s90s · 90s & 2000s",
+   "favorite": true
+  },
+  {
+   "id": "radio:90s90s-dab-national",
+   "name": "90s90s · DAB Simulcast",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-sommerhits",
+   "name": "90s90s · Sommerhits",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-pop",
+   "name": "90s90s · Pop",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-rock",
+   "name": "90s90s · Rock",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-grunge",
+   "name": "90s90s · Grunge",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-britpop",
+   "name": "90s90s · Britpop",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-boygroup",
+   "name": "90s90s · Boygroup",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-reggae",
+   "name": "90s90s · Reggae",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-hiphop",
+   "name": "90s90s · HipHop",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-hiphop-german",
+   "name": "90s90s · HipHop German",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-rnb",
+   "name": "90s90s · R&B",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-rnbballads",
+   "name": "90s90s · R&B Ballads",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-eurodance",
+   "name": "90s90s · Eurodance",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-danceradio",
+   "name": "90s90s · Dance",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-house",
+   "name": "90s90s · House",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-techno",
+   "name": "90s90s · Techno",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-technoessentials",
+   "name": "90s90s · Techno Essentials",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-trance",
+   "name": "90s90s · Trance",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-rave",
+   "name": "90s90s · Rave",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-mayday",
+   "name": "90s90s · Mayday",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-loveparade",
+   "name": "90s90s · Loveparade",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-inthemix",
+   "name": "90s90s · In The Mix",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-ibiza",
+   "name": "90s90s · Ibiza",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-chillout",
+   "name": "90s90s · Chillout",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-dinnerparty",
+   "name": "90s90s · Dinnerparty",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-love",
+   "name": "90s90s · Love",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-koenigboris",
+   "name": "90s90s · König Boris",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-main",
+   "name": "90s90s · Main",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-xmas",
+   "name": "90s90s · Christmas",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-bawue",
+   "name": "90s90s · Baden-Württemberg",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-hessen",
+   "name": "90s90s · Hessen",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-nrw",
+   "name": "90s90s · NRW",
+   "favorite": false
+  },
+  {
+   "id": "radio:90s90s-sachsenradio",
+   "name": "90s90s · Sachsen",
+   "favorite": false
+  }
+ ],
+ "/api/v1/audio/nowplaying": {
+  "duration": 187,
+  "event": null,
+  "event_test": false,
+  "friday_playlist": false,
+  "livetv": null,
+  "paused": false,
+  "position": 42,
+  "queue_rev": 1,
+  "source": "evening",
+  "stop_after_current": false,
+  "stream_title": null,
+  "title": "Example song number 1 with a fairly long title",
+  "yt_id": "",
+  "track": 1,
+  "tracks": 12
+ },
+ "/api/v1/audio/sleep": {
+  "end_of_track": false,
+  "remaining_secs": null
+ },
+ "/api/v1/appearance": {
+  "app": "system",
+  "screens": "google-sans",
+  "rleud": false
+ },
+ "/api/v1/audio/normalize": {
+  "enabled": true
+ },
+ "/api/v1/ambient": {
+  "local": true,
+  "loop": true,
+  "shuffle": false,
+  "source": "evening"
+ },
+ "/api/v1/status": {
+  "ambient": {
+   "shuffle": false,
+   "source": "evening",
+   "tracks": 12
+  },
+  "media_disk": {
+   "avail_bytes": 47832686592,
+   "free_percent": 71.2,
+   "total_bytes": 67184001024
+  },
+  "volume_percent": 80
+ },
+ "/api/v1/audio/queue": {
+  "rev": 1,
+  "items": [
+   {
+    "yt_id": "demo0000001",
+    "title": "Example song number 1",
+    "duration": 200,
+    "queued": true,
+    "queue_index": 0
+   },
+   {
+    "yt_id": "demo0000002",
+    "title": "Example song number 2",
+    "duration": 200,
+    "queued": true,
+    "queue_index": 1
+   },
+   {
+    "yt_id": "demo0000003",
+    "title": "Example song number 3",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 2
+   },
+   {
+    "yt_id": "demo0000004",
+    "title": "Example song number 4",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 3
+   },
+   {
+    "yt_id": "demo0000005",
+    "title": "Example song number 5",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 4
+   },
+   {
+    "yt_id": "demo0000006",
+    "title": "Example song number 6",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 5
+   },
+   {
+    "yt_id": "demo0000007",
+    "title": "Example song number 7",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 6
+   },
+   {
+    "yt_id": "demo0000008",
+    "title": "Example song number 8",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 7
+   },
+   {
+    "yt_id": "demo0000009",
+    "title": "Example song number 9",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 8
+   },
+   {
+    "yt_id": "demo0000010",
+    "title": "Example song number 10",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 9
+   },
+   {
+    "yt_id": "demo0000011",
+    "title": "Example song number 11",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 10
+   },
+   {
+    "yt_id": "demo0000012",
+    "title": "Example song number 12",
+    "duration": 200,
+    "queued": false,
+    "queue_index": 11
+   }
+  ]
+ },
+ "/api/v1/favorites": [
+  {
+   "yt_id": "demo0000001",
+   "title": "Example song number 1 with a fairly long title",
+   "duration": 187,
+   "file": "demo0000001.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000002",
+   "title": "Example song number 2 with a fairly long title",
+   "duration": 194,
+   "file": "demo0000002.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000003",
+   "title": "Example song number 3 with a fairly long title",
+   "duration": 201,
+   "file": "demo0000003.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000004",
+   "title": "Example song number 4 with a fairly long title",
+   "duration": 208,
+   "file": "demo0000004.mp3",
+   "favorite": true,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000005",
+   "title": "Example song number 5 with a fairly long title",
+   "duration": 215,
+   "file": "demo0000005.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000006",
+   "title": "Example song number 6 with a fairly long title",
+   "duration": 222,
+   "file": "demo0000006.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000007",
+   "title": "Example song number 7 with a fairly long title",
+   "duration": 229,
+   "file": "demo0000007.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000008",
+   "title": "Example song number 8 with a fairly long title",
+   "duration": 236,
+   "file": "demo0000008.mp3",
+   "favorite": true,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000009",
+   "title": "Example song number 9 with a fairly long title",
+   "duration": 243,
+   "file": "demo0000009.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000010",
+   "title": "Example song number 10 with a fairly long title",
+   "duration": 250,
+   "file": "demo0000010.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000011",
+   "title": "Example song number 11 with a fairly long title",
+   "duration": 257,
+   "file": "demo0000011.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000012",
+   "title": "Example song number 12 with a fairly long title",
+   "duration": 264,
+   "file": null,
+   "favorite": true,
+   "playlist_id": "evening"
+  }
+ ],
+ "/api/v1/livetv": [
+  {
+   "id": "tv-demo1",
+   "title": "Example channel 1"
+  },
+  {
+   "id": "tv-demo2",
+   "title": "Example channel 2"
+  },
+  {
+   "id": "tv-demo3",
+   "title": "Example channel 3"
+  }
+ ],
+ "/api/v1/downloads": [],
+ "/api/v1/audio/recent?limit=30": [
+  {
+   "yt_id": "demo0000001",
+   "title": "Example song number 1",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797869600
+  },
+  {
+   "yt_id": "demo0000002",
+   "title": "Example song number 2",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797869200
+  },
+  {
+   "yt_id": "demo0000003",
+   "title": "Example song number 3",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797868800
+  },
+  {
+   "yt_id": "demo0000004",
+   "title": "Example song number 4",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797868400
+  },
+  {
+   "yt_id": "demo0000005",
+   "title": "Example song number 5",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797868000
+  },
+  {
+   "yt_id": "demo0000006",
+   "title": "Example song number 6",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797867600
+  },
+  {
+   "yt_id": "demo0000007",
+   "title": "Example song number 7",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797867200
+  },
+  {
+   "yt_id": "demo0000008",
+   "title": "Example song number 8",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797866800
+  },
+  {
+   "yt_id": "demo0000009",
+   "title": "Example song number 9",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797866400
+  },
+  {
+   "yt_id": "demo0000010",
+   "title": "Example song number 10",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797866000
+  },
+  {
+   "yt_id": "demo0000011",
+   "title": "Example song number 11",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797865600
+  },
+  {
+   "yt_id": "demo0000012",
+   "title": "Example song number 12",
+   "duration": 200,
+   "source": "evening",
+   "played_at": 1797865200
+  }
+ ],
+ "/api/v1/system": {
+  "arch": "aarch64",
+  "cores": 4,
+  "cpu_model": "CPU",
+  "cpu_percent": 11.9,
+  "deployed_at": 1797000000,
+  "disk_percent": 22,
+  "disk_total_gb": 49.8,
+  "disk_used_gb": 10.9,
+  "hostname": "pidash.example",
+  "ip": "192.0.2.1",
+  "kernel": "6.12",
+  "mem_percent": 28.2,
+  "mem_total_mb": 8000.0,
+  "mem_used_mb": 2000.0,
+  "os": "Rocky Linux 10.3 (Red Quartz)",
+  "temp_celsius": 45.0,
+  "uptime_s": 52324.4,
+  "version": "0.6.0"
+ },
+ "/api/v1/automations/desk/status": {
+  "alive": true,
+  "last_poll_age_s": 3,
+  "next_in_s": 600,
+  "pause_s": 0,
+  "reason": null,
+  "skip_pending": false,
+  "state": "sitting"
+ },
+ "/api/v1/playlists/evening/tracks": [
+  {
+   "yt_id": "demo0000001",
+   "title": "Example song number 1 with a fairly long title",
+   "duration": 187,
+   "file": "demo0000001.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000002",
+   "title": "Example song number 2 with a fairly long title",
+   "duration": 194,
+   "file": "demo0000002.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000003",
+   "title": "Example song number 3 with a fairly long title",
+   "duration": 201,
+   "file": "demo0000003.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000004",
+   "title": "Example song number 4 with a fairly long title",
+   "duration": 208,
+   "file": "demo0000004.mp3",
+   "favorite": true,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000005",
+   "title": "Example song number 5 with a fairly long title",
+   "duration": 215,
+   "file": "demo0000005.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000006",
+   "title": "Example song number 6 with a fairly long title",
+   "duration": 222,
+   "file": "demo0000006.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000007",
+   "title": "Example song number 7 with a fairly long title",
+   "duration": 229,
+   "file": "demo0000007.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000008",
+   "title": "Example song number 8 with a fairly long title",
+   "duration": 236,
+   "file": "demo0000008.mp3",
+   "favorite": true,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000009",
+   "title": "Example song number 9 with a fairly long title",
+   "duration": 243,
+   "file": "demo0000009.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000010",
+   "title": "Example song number 10 with a fairly long title",
+   "duration": 250,
+   "file": "demo0000010.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000011",
+   "title": "Example song number 11 with a fairly long title",
+   "duration": 257,
+   "file": "demo0000011.mp3",
+   "favorite": false,
+   "playlist_id": "evening"
+  },
+  {
+   "yt_id": "demo0000012",
+   "title": "Example song number 12 with a fairly long title",
+   "duration": 264,
+   "file": null,
+   "favorite": true,
+   "playlist_id": "evening"
+  }
+ ],
+ "/api/v1/playlists/morning/tracks": [
+  {
+   "yt_id": "demo0000020",
+   "title": "Example song number 20 with a fairly long title",
+   "duration": 320,
+   "file": "demo0000020.mp3",
+   "favorite": true,
+   "playlist_id": "morning"
+  },
+  {
+   "yt_id": "demo0000021",
+   "title": "Example song number 21 with a fairly long title",
+   "duration": 327,
+   "file": "demo0000021.mp3",
+   "favorite": false,
+   "playlist_id": "morning"
+  },
+  {
+   "yt_id": "demo0000022",
+   "title": "Example song number 22 with a fairly long title",
+   "duration": 334,
+   "file": "demo0000022.mp3",
+   "favorite": false,
+   "playlist_id": "morning"
+  }
+ ],
+ "/api/v1/displays": [
+  {
+   "id": "wall",
+   "name": "Wall display",
+   "status": {
+    "power": true,
+    "panel": true,
+    "mute": false,
+    "model": "QMC",
+    "source": "hdmi1",
+    "source_code": 33,
+    "brightness": 70,
+    "backlight": 60,
+    "volume": 10,
+    "energy_saving": "off",
+    "network_standby": true
+   },
+   "error": null,
+   "alert": null
+  },
+  {
+   "id": "desk",
+   "name": "Desk display",
+   "status": null,
+   "error": "timeout",
+   "alert": null
+  }
+ ],
+ "/api/v1/events": [
+  {
+   "id": 1,
+   "ts": 1797869400,
+   "category": "desk",
+   "action": "toggle",
+   "actor": "routine",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 2,
+   "ts": 1797868800,
+   "category": "audio",
+   "action": "play",
+   "actor": "external",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 3,
+   "ts": 1797868200,
+   "category": "system",
+   "action": "start",
+   "actor": "system",
+   "source": "intern",
+   "detail": "Example",
+   "result": "error"
+  },
+  {
+   "id": 4,
+   "ts": 1797867600,
+   "category": "light",
+   "action": "on",
+   "actor": "manual",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 5,
+   "ts": 1797867000,
+   "category": "desk",
+   "action": "toggle",
+   "actor": "routine",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 6,
+   "ts": 1797866400,
+   "category": "audio",
+   "action": "play",
+   "actor": "external",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 7,
+   "ts": 1797865800,
+   "category": "system",
+   "action": "start",
+   "actor": "system",
+   "source": "intern",
+   "detail": "Example",
+   "result": "error"
+  },
+  {
+   "id": 8,
+   "ts": 1797865200,
+   "category": "light",
+   "action": "on",
+   "actor": "manual",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 9,
+   "ts": 1797864600,
+   "category": "desk",
+   "action": "toggle",
+   "actor": "routine",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 10,
+   "ts": 1797864000,
+   "category": "audio",
+   "action": "play",
+   "actor": "external",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 11,
+   "ts": 1797863400,
+   "category": "system",
+   "action": "start",
+   "actor": "system",
+   "source": "intern",
+   "detail": "Example",
+   "result": "error"
+  },
+  {
+   "id": 12,
+   "ts": 1797862800,
+   "category": "light",
+   "action": "on",
+   "actor": "manual",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 13,
+   "ts": 1797862200,
+   "category": "desk",
+   "action": "toggle",
+   "actor": "routine",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 14,
+   "ts": 1797861600,
+   "category": "audio",
+   "action": "play",
+   "actor": "external",
+   "source": "intern",
+   "detail": "Example",
+   "result": "ok"
+  },
+  {
+   "id": 15,
+   "ts": 1797861000,
+   "category": "system",
+   "action": "start",
+   "actor": "system",
+   "source": "intern",
+   "detail": "Example",
+   "result": "error"
+  }
+ ],
+ "/api/v1/audio/sync": {
+  "clients": [
+   {
+    "id": "02:00:00:00:00:01",
+    "name": "Living room",
+    "host": "speaker-1",
+    "connected": true,
+    "latency_ms": 20
+   },
+   {
+    "id": "02:00:00:00:00:02",
+    "name": "Kitchen",
+    "host": "speaker-2",
+    "connected": true,
+    "latency_ms": 35
+   }
+  ],
+  "baseline": {
+   "02:00:00:00:00:01": {
+    "latency_ms": 20,
+    "ts": 1797870000
+   },
+   "02:00:00:00:00:02": {
+    "latency_ms": 30,
+    "ts": 1797870000
+   }
+  }
+ },
+ "/api/v1/plugins": {
+  "plugins": [
+   {"id": "prayer", "on": true, "needs": null, "missing": false},
+   {"id": "snapcast", "on": true, "needs": null, "missing": false},
+   {"id": "youtube", "on": true, "needs": null, "missing": false},
+   {"id": "livetv", "on": true, "needs": null, "missing": false},
+   {"id": "mecca", "on": true, "needs": null, "missing": false},
+   {"id": "sunrise", "on": false, "needs": null, "missing": false},
+   {"id": "ikea", "on": true, "needs": null, "missing": false},
+   {"id": "hue", "on": false, "needs": null, "missing": false},
+   {"id": "weather", "on": true, "needs": null, "missing": false},
+   {"id": "calendar", "on": true, "needs": null, "missing": false},
+   {"id": "displays", "on": true, "needs": null, "missing": false},
+   {"id": "desk", "on": false, "needs": null, "missing": false}
+  ],
+  "restarting": false
+ },
+ "/api/v1/problems": [],
+ "/api/v1/start": {"step": "calendar", "steps": ["place", "sound", "calendar", "screens", "devices", "ready"], "paused": false, "have": {"place": true, "sound": true, "calendar": false, "screens": false, "devices": false}},
+ "/api/v1/start/locate": {"url": null},
+ "/api/v1/start/methods": [{"key": "pidash", "fajr_angle": 16.2, "isha_angle": 16.2, "isha_minutes": 0, "corrections": [0, -1, 3, 3, 2, 0]}, {"key": "mwl", "fajr_angle": 18, "isha_angle": 17, "isha_minutes": 0, "madhab": "shafi"}, {"key": "egypt", "fajr_angle": 19.5, "isha_angle": 17.5, "isha_minutes": 0, "madhab": "shafi"}, {"key": "umm-al-qura", "fajr_angle": 18.5, "isha_angle": 18, "isha_minutes": 90, "madhab": "shafi"}, {"key": "turkey", "fajr_angle": 18, "isha_angle": 17, "isha_minutes": 0, "madhab": "shafi"}],
+ "/api/v1/start/sound": {"speakers": ["Living room"], "causes": []},
+ "/api/v1/start/times": {"key": "pidash", "isha_minutes": 0, "settings": {"calculation": "", "fajr_angle": 16.2, "isha_angle": 16.2, "madhab": "shafi", "adj_fajr": 0, "adj_sunrise": -1, "adj_dhuhr": 3, "adj_asr": 3, "adj_maghrib": 2, "adj_isha": 0}, "times": ["06:10", "12:28", "14:25", "16:40", "18:20"], "high": null, "missing": null},
+ "/api/v1/geocode": [],
+ "/api/v1/login": {
+  "setup": false,
+  "signed_in": false,
+  "username": null,
+  "problem": null
+ },
+ "/api/v1/login/clients": {
+  "clients": [
+   {
+    "id": 1,
+    "kind": "device",
+    "name": "iPhone · Safari",
+    "created": 1797000000,
+    "last_used": 1797870000,
+    "current": true,
+    "undecided": false
+   },
+   {
+    "id": 2,
+    "kind": "screen",
+    "name": "Living room",
+    "created": 1797000000,
+    "last_used": 1797870000,
+    "current": false,
+    "undecided": false
+   },
+   {
+    "id": 3,
+    "kind": "screen",
+    "name": "Kitchen",
+    "created": 1797000000,
+    "last_used": 1797870000,
+    "current": false,
+    "undecided": false
+   },
+   {
+    "id": 4,
+    "kind": "key",
+    "name": "Stream Deck",
+    "created": 1797000000,
+    "last_used": 1797870000,
+    "current": false,
+    "undecided": false
+   },
+   {
+    "id": 5,
+    "kind": "key",
+    "name": "Desk switch",
+    "created": 1796000000,
+    "last_used": 1797000000,
+    "current": false,
+    "undecided": true
+   },
+   {
+    "id": 6,
+    "kind": "key",
+    "name": "Old phone",
+    "created": 1795000000,
+    "last_used": 1795000000,
+    "current": false,
+    "undecided": true
+   }
+  ]
+ },
+ "/api/v1/update": {
+  "supported": true,
+  "installed": "0.19.0",
+  "running": null,
+  "blocked": null,
+  "check": {
+   "at": 1797870000,
+   "result": "current"
+  },
+  "last": null
+ },
+ "/api/v1/backup": {
+  "daily_latest": 1797840000,
+  "copy": null,
+  "last_restore": null,
+  "safety_copy": false
+ },
+ "/api/v1/sunrise/channels": [
+  {
+   "id": "SV1",
+   "name": "SRF 1",
+   "number": 1,
+   "now": "Tagesschau"
+  }
+ ],
+ "/api/v1/profile/connections": {
+  "google": true,
+  "outlook": true,
+  "connections": [
+   {
+    "id": "g1",
+    "provider": "google",
+    "kind": "account",
+    "name": "alex@example.org",
+    "problem": null,
+    "reconnect": false,
+    "last_sync": 1797870000,
+    "calendars": [
+     {
+      "id": "cal0@example.com",
+      "name": "Alex Example",
+      "color": "#9fe1e7",
+      "primary": true,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal1@example.com",
+      "name": "Family",
+      "color": "#f83a22",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal2@example.com",
+      "name": "Work",
+      "color": "#16a765",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal3@example.com",
+      "name": "Holidays",
+      "color": "#fad165",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal4@example.com",
+      "name": "Birthdays",
+      "color": "#cd74e6",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal5@example.com",
+      "name": "Sports",
+      "color": "#4986e7",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal6@example.com",
+      "name": "School",
+      "color": "#ffad46",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal7@example.com",
+      "name": "Travel",
+      "color": "#7bd148",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal8@example.com",
+      "name": "Garden",
+      "color": "#92e1c0",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal9@example.com",
+      "name": "Reading",
+      "color": "#b99aff",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal10@example.com",
+      "name": "Music",
+      "color": "#ac725e",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "cal11@example.com",
+      "name": "Volunteering",
+      "color": "#c2c2c2",
+      "primary": false,
+      "selected": true,
+      "problem": false
+     }
+    ]
+   },
+   {
+    "id": null,
+    "provider": "other",
+    "kind": "file",
+    "name": "Household",
+    "problem": null,
+    "reconnect": false,
+    "last_sync": 1797870000,
+    "calendars": []
+   },
+   {
+    "id": "a1",
+    "provider": "apple",
+    "kind": "link",
+    "name": "Family",
+    "problem": "calendar_link_gone",
+    "reconnect": false,
+    "last_sync": 1797860000,
+    "calendars": []
+   },
+   {
+    "id": "b2",
+    "provider": "outlook",
+    "kind": "account",
+    "name": "alex@example.com",
+    "problem": null,
+    "reconnect": false,
+    "last_sync": 1797870000,
+    "calendars": [
+     {
+      "id": "m",
+      "name": "Calendar",
+      "color": "#0078d4",
+      "primary": true,
+      "selected": true,
+      "problem": false
+     },
+     {
+      "id": "n",
+      "name": "Project",
+      "color": null,
+      "primary": false,
+      "selected": false,
+      "problem": false
+     }
+    ]
+   }
+  ]
+ },
+ "/api/v1/profile/outlook": null,
+ "/api/v1/profile": {
+  "username": "alex"
+ }
+}

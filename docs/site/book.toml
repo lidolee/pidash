@@ -1,0 +1,22 @@
+# Settings of the documentation pages (.github/scripts/build-docs.sh).
+[book]
+title = "PiDash"
+description = "Prayer times, appointments and music for the home on a Raspberry Pi"
+language = "en"
+
+[build]
+create-missing = false
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "coal"
+additional-css = ["style.css"]
+git-repository-url = "https://github.com/lidolee/pidash"
+site-url = "/pidash/"
+no-section-label = true
+
+[output.html.fold]
+enable = false
+
+[output.html.search]
+limit-results = 20

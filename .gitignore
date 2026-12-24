@@ -1,0 +1,36 @@
+target/
+assets/*.mp3
+
+
+# Large media (videos, ambient) are copied to the device separately
+web/media/
+
+# Secret iCal URLs: never commit
+calendars.txt
+
+# Broker database (contains API keys): never commit
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# CI: Cargo home in the EL10 container (.github/scripts/el10.sh)
+/.ci-cargo/
+
+# Python bytecode
+__pycache__/
+
+# CI: Lighthouse (tests/lighthouse, npm ci)
+node_modules/
+
+# RPM build: sources and result (.github/scripts/rpm-sources.sh, pidash-rpm-build.sh)
+/pidash-*.tar.gz
+/yt-dlp
+/yt-dlp.sha256
+/third-party.lock
+/third-party.sums
+/ffmpeg
+/ffmpeg-LICENSE.txt
+/ffprobe
+/RPM-GPG-KEY-*
+/dist/

@@ -1,0 +1,11 @@
+# Enabling this means using Google Chrome: systemctl enable --now pidash-screen-chrome.timer
+[Unit]
+Description=PiDash: keep Google Chrome up to date
+
+[Timer]
+OnActiveSec=5s
+OnCalendar=*-*-* 03:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

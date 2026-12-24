@@ -1,0 +1,91 @@
+[package]
+name = "pidash"
+version = "0.13.0"
+edition = "2021"
+# Minimum toolchain, verified by the CI job `msrv`. The RPM is built with the newer distro
+# Rust of EL10. The code must not use newer language or std features (e.g. `let` chains).
+rust-version = "1.92"
+description = "Home dashboard for the Raspberry Pi with multi-room audio and prayer times, in a single binary"
+# The same as `License:` of the main package in packaging/rpm/pidash.spec.
+license = "GPL-3.0-only"
+repository = "https://github.com/lidolee/pidash"
+
+[[bin]]
+name = "pidash"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "process", "io-util"] }
+salah = "0.7.6"
+chrono = "0.4"
+chrono-tz = "0.10"
+# Expands recurring calendar events (RRULE).
+rrule = "0.14"
+# Audio (rodio/ALSA) is optional: only the feature "audio" pulls it in. With
+# --no-default-features the dashboard builds quickly and without the ALSA system library,
+# which is all you need to work on HTML and CSS.
+rodio = { version = "0.20", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+toml = "1.2"
+# Signals to the process group of external tools (process.rs) and free disk space
+# (storage.rs), without `unsafe`.
+rustix = { version = "1.1", default-features = false, features = ["fs", "pipe", "process", "std"] }
+# Serves the background video (with HTTP range requests for streaming and looping).
+# `compression-gzip`/`compression-br`: text assets and JSON are compressed; a predicate
+# excludes SSE.
+tower-http = { version = "0.7", features = ["fs", "timeout", "trace", "compression-gzip", "compression-br"] }
+# Structured request logging: fmt subscriber on stderr, which goes to journald.
+# `env-filter`: log level via RUST_LOG, INFO by default. No `ansi`, since journald needs no
+# color codes.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
+# Derives the error types (the central `AppError`, `ProcError`).
+thiserror = "2"
+# Data store: playlists, cached tracks, ambient state and more. "bundled" compiles SQLite in,
+# so no system library is needed.
+rusqlite = { version = "0.44", features = ["bundled"] }
+# URL validation (YouTube allowlist, origin parsing for the CSRF check) with a real parser
+# instead of string matching.
+url = "2"
+# Locks without poisoning: a panic while holding a lock does not take down every later
+# handler.
+parking_lot = "0.12"
+# Verifies Google ID tokens (RS256 against Google's keys, aud/iss/exp).
+jsonwebtoken = "9"
+# Randomness, SHA-256 and HMAC for login and API keys; already in the binary through
+# jsonwebtoken.
+ring = "0.17"
+# Account password (Argon2id).
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+# QR code for creating the first account. No dependencies of its own.
+qrcodegen = "1.8"
+# Builds the server-sent events stream (live volume on the settings page) from a
+# tokio::broadcast receiver.
+async-stream = "0.3"
+
+[dev-dependencies]
+# Tests with a paused clock (tokio::time::pause)
+tokio = { version = "1", features = ["test-util"] }
+# Middleware tests: `ServiceExt::oneshot` sends a single request to a router without a
+# running server.
+tower = { version = "0.5", features = ["util"] }
+# Temporary files and directories in tests (e.g. a PID file to prove that a timed-out child
+# process is really gone).
+tempfile = "3"
+# Reads SSE responses frame by frame in tests (`BodyExt::frame`); already in the lockfile
+# through axum.
+http-body-util = "0.1"
+
+[features]
+default = ["audio"]
+audio = ["dep:rodio"]
+
+# Small binary that starts fast; its size matters on an SD card.
+[profile.release]
+opt-level = 2
+lto = true
+codegen-units = 1
+strip = true
+# No panic="abort": a panic in one task must not take down the whole service.

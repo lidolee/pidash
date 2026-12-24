@@ -1,0 +1,12 @@
+{
+  "AutoplayAllowed": true,
+  "BrowserSignin": 0,
+  "DefaultNotificationsSetting": 2,
+  "DeveloperToolsAvailability": 2,
+  "ExtensionInstallForcelist": ["liciokckgdihlfopejfabcnbdadcakaf;http://localhost/ext/pidash-tv/updates.xml"],
+  "IncognitoModeAvailability": 1,
+  "MetricsReportingEnabled": false,
+  "PasswordManagerEnabled": false,
+  "TranslateEnabled": false,
+  "URLBlocklist": ["file://*", "chrome://*", "view-source:*"]
+}

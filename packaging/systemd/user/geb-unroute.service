@@ -1,0 +1,14 @@
+[Unit]
+# Started by geb-route.service when that one has stopped. No [Install]: never on its own.
+ConditionUser=pidash
+# Only when Snapcast was switched off. After a crash or an update geb-route comes back and
+# finds its sink and its links as they were.
+ConditionPathExists=/var/lib/pidash/plugins-off/snapcast
+Description=Engine audio back to the speaker of this device (Snapcast is switched off)
+After=geb-route.service
+
+[Service]
+Type=oneshot
+# Runs as the same user as PiDash, but never needs its state (database, calendar credentials).
+InaccessiblePaths=-/var/lib/pidash
+ExecStart=/usr/libexec/pidash/geb-route.sh stop

@@ -1,0 +1,97 @@
+name: Build pidash RPM (reusable)
+
+# The ONE way to build the pidash RPM (EL 10, aarch64 = Raspberry Pi, x86_64 = PC): source
+# tarball, SHA256-pinned extras (yt-dlp, ffmpeg), `rpmbuild -bb` in the almalinux:10
+# container, checks (rpm -qlp, Requires/scriptlets, test installation with assertions).
+# Called by
+#   * release.yml, job `build`         (tag/dispatch; uploads the artifact)
+#   * ci.yml,          job `rpm-proof` (pull request/push; checks only, no artifact)
+# so release build and pull request check cannot drift apart. The steps in the container
+# are in .github/scripts/pidash-rpm-build.sh.
+#
+# This workflow publishes nothing and only needs contents: read.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: >-
+          Already verified version (from check-version.sh). Empty = determine it here with
+          check-version.sh (Cargo.toml = spec = Cargo.lock).
+        type: string
+        default: ""
+      upload-artifact:
+        description: Upload the RPMs as artifact `pidash-rpm-<arch>`.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # A tag is a release and needs the real public keys (packaging/keys).
+  PIDASH_RELEASE: ${{ github.ref_type == 'tag' && '1' || '0' }}
+
+jobs:
+  rpm:
+    # Both architectures natively from the same spec, no cross build.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    name: pidash RPM (almalinux:10, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    # Usually takes 8 to 9 minutes.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Determine version
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          v="$INPUT_VERSION"
+          if [ -z "$v" ]; then
+            v="$(bash .github/scripts/check-version.sh)"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version: $v"
+
+      - name: Fetch sources (tarball, yt-dlp, ffmpeg; SHA256-pinned)
+        env:
+          V: ${{ steps.ver.outputs.version }}
+        run: bash .github/scripts/rpm-sources.sh "$V"
+
+      - name: Build and check the RPM (almalinux:10 container)
+        env:
+          V: ${{ steps.ver.outputs.version }}
+          # Only without an artifact (test build); released RPMs keep the default.
+          RPM_FAST_PAYLOAD: ${{ inputs.upload-artifact && '0' || '1' }}
+        run: |
+          set -euo pipefail
+          # Image digest, mounts and chown: .github/scripts/el10.sh.
+          bash .github/scripts/el10.sh run -e V -e RPM_FAST_PAYLOAD -- \
+            bash /work/.github/scripts/pidash-rpm-build.sh
+
+      - name: Upload artifact
+        if: inputs.upload-artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pidash-rpm-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+      # Without an upload, the same guarantee as `if-no-files-found: error`: there must be
+      # RPMs.
+      - name: RPMs exist
+        if: ${{ !inputs.upload-artifact }}
+        run: |
+          set -euo pipefail
+          ls -l dist/
+          ls dist/*.rpm >/dev/null

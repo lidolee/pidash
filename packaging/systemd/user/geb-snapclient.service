@@ -1,0 +1,19 @@
+[Unit]
+# The user preset enables this unit globally. Without this condition it would start in EVERY
+# user manager (root, almalinux, ...) and interfere with other PipeWire sessions.
+ConditionUser=pidash
+# Snapcast is a feature that can be switched off; the marker is written by PiDash.
+ConditionPathExists=!/var/lib/pidash/plugins-off/snapcast
+Description=Snapcast client -> speaker of this device (Bluetooth, else sound card)
+After=pipewire-pulse.service wireplumber.service
+Wants=pipewire-pulse.service
+
+[Service]
+# Runs as the same user as PiDash, but never needs its state (database, calendar credentials).
+InaccessiblePaths=-/var/lib/pidash
+ExecStart=/usr/libexec/pidash/geb-snapclient-run.sh
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

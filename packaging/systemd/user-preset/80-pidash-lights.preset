@@ -1,0 +1,3 @@
+# Part of pidash-lights and not of 80-pidash.preset: rpm may install the subpackage before the
+# main package; the preset would then be missing and the service would stay disabled.
+enable dirigera-daemon.service

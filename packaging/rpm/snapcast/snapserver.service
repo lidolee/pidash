@@ -1,0 +1,45 @@
+[Unit]
+Description=Snapcast server
+Documentation=man:snapserver(1)
+Wants=avahi-daemon.service
+After=network-online.target time-sync.target avahi-daemon.service
+
+[Service]
+EnvironmentFile=-/etc/sysconfig/snapserver
+# This base unit deliberately does not set PrivateTmp, so that a setup with a FIFO in /tmp
+# keeps working. The PiDash drop-in (snapserver.service.d/50-pidash.conf) sets it, because
+# there the FIFO is in /run/pidash-snap.
+ExecStart=/usr/bin/snapserver --logging.sink=system --server.datadir=${HOME} $SNAPSERVER_OPTS
+User=snapserver
+Group=snapserver
+Restart=on-failure
+RestartSec=3
+
+# Hardening. The service listens on 1704/1705/1780, reads pipe sources, writes its state
+# (server.json) to /var/lib/snapserver and talks to avahi (AF_UNIX) and netlink (list of
+# interfaces) for mDNS.
+NoNewPrivileges=yes
+# Read-only file system except for the data directory. A pipe or file stream that writes
+# outside /var/lib/snapserver would fail; PiDash only uses a pipe it reads from
+# (/run/pidash-snap/fifo).
+ProtectSystem=strict
+ReadWritePaths=/var/lib/snapserver
+# The home directory of the service user is /var/lib/snapserver, /home is not needed.
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# AF_UNIX (journald/syslog, avahi), AF_INET/AF_INET6 (stream/HTTP/control), AF_NETLINK
+# (list of interfaces for mDNS and bind addresses).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Deliberately NOT set: SystemCallFilter, MemoryDenyWriteExecute. The server encodes audio
+# (flac/opus/vorbis) with libraries whose syscall and JIT needs have not been measured.
+
+[Install]
+WantedBy=multi-user.target

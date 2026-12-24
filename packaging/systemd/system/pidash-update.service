@@ -1,0 +1,19 @@
+[Unit]
+Description=PiDash: check for or install updates, roll back PiDash on failure
+# No After=pidash.service: the script restarts that service itself and waits for it.
+# No start limit: the unprivileged service creates the requests, so with a limit it could switch
+# the updates off until the next boot. The script pauses at the end of every run instead, and
+# asks the package sources at most every two minutes.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pidash/pidash-update.sh
+# Never abort a package installation half-way.
+TimeoutStartSec=infinity
+# Status for the web interface (readable by the service, writable only by root).
+StateDirectory=pidash-update
+StateDirectoryMode=0755
+# Audio and web interface take priority.
+Nice=10
+IOSchedulingClass=idle

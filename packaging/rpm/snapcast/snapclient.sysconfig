@@ -1,0 +1,2 @@
+# Additional options for snapclient (snapclient --help).
+SNAPCLIENT_OPTS=""

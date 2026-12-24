@@ -1,0 +1,15 @@
+#cloud-config
+# Only applies to the very first boot. Without changes PiDash uses the network cable.
+hostname: pidash
+users: []
+disable_root: false
+ssh_pwauth: false
+
+# Sign-in over SSH as root: remove the # and enter your public key.
+#ssh_authorized_keys:
+#  - ssh-ed25519 AAAA... you@computer
+
+# Wi-Fi instead of a cable: remove the # and enter name and password.
+#runcmd:
+#  - [nmcli, radio, wifi, "on"]
+#  - [nmcli, device, wifi, connect, "NAME", password, "PASSWORD"]

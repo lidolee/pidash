@@ -1,0 +1,42 @@
+# addresses
+[
+    "https://i.ytimg.com/vi/gCNeDWCI0vo/maxresdefault_live.jpg",
+    "https://i.ytimg.com/vi/gCNeDWCI0vo/hqdefault_live.jpg",
+    "https://i.ytimg.com/vi/gCNeDWCI0vo/maxresdefault.jpg",
+    "https://i.ytimg.com/vi/gCNeDWCI0vo/hqdefault.jpg",
+]
+# curl
+[
+    "-sSf",
+    "--max-time",
+    "10",
+    "--max-filesize",
+    "2097152",
+    "-A",
+    "pidash",
+    "-o",
+    "/run/pidash/livetv-posters/gCNeDWCI0vo.jpg.tmp",
+    "--",
+    "https://i.ytimg.com/vi/x/hq.jpg",
+]
+# ffmpeg
+[
+    "-hide_banner",
+    "-nostdin",
+    "-loglevel",
+    "error",
+    "-y",
+    "-threads",
+    "1",
+    "-i",
+    "/run/pidash/livetv/seg000007.ts",
+    "-frames:v",
+    "1",
+    "-vf",
+    "scale=1280:-2",
+    "-q:v",
+    "5",
+    "-f",
+    "mjpeg",
+    "/run/pidash/livetv-posters/gCNeDWCI0vo.jpg.tmp",
+]

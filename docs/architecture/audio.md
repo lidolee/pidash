@@ -1,0 +1,163 @@
+# Audio path
+
+PiDash plays music and the call to prayer on a speaker connected to the device and, in sync, in the
+browsers of wall displays on the home network. [Snapcast](https://github.com/badaix/snapcast) does the
+distribution.
+
+```
+PiDash audio engine (rodio, src/audio/)
+  → ALSA default = PipeWire
+  → null sink "snapcast"               kept connected by geb-route
+  → geb-snapfeed (pw-record)           48 kHz, stereo, 16 bit
+  → /run/pidash-snap/fifo
+  → snapserver, stream "default"
+      ├→ geb-snapclient                Bluetooth speaker or sound card
+      └→ Snapweb on port 1780          hidden frame in the wall display
+```
+
+The engine mixes music and prayer audio itself. Source files may have any sample rate; everything after
+the FIFO is 48 kHz. The sample format is set explicitly in `packaging/config/snapserver.conf` because it has
+to match what `geb-snapfeed` writes.
+
+`geb-route` creates the sink as soon as PipeWire answers and has none, also after a restart of PipeWire, and
+with `priority.session=1`, so that it never becomes the default output while the device has a real one.
+
+All of this runs in the user session of `pidash`, which lingers and never has a seat. WirePlumber starts its
+Bluetooth monitor only on an active seat, so `packaging/wireplumber/50-pidash-headless.conf` turns that off. The
+package links the file into `~pidash/.config/wireplumber/wireplumber.conf.d/` (`packaging/tmpfiles/pidash-home.conf`):
+for this user alone, not for a desktop on the same machine.
+
+## Local speaker
+
+`geb-snapclient` runs `packaging/libexec/geb-snapclient-run.sh`. It picks, in this order:
+
+1. the Bluetooth speaker named by `PIDASH_BT_MAC` in `/etc/pidash/audio.conf`,
+2. any other connected Bluetooth speaker,
+3. after about ten seconds, the sound card (jack or HDMI).
+
+In Snapcast this client is called `geb-bt`. Its volume is the one the interface and `/api/v1/volume` control.
+`pidash-bt-autoconnect.timer` reconnects the speaker from `PIDASH_BT_MAC`: 20 seconds after boot and then every
+30 seconds, if it is not connected.
+
+During a call to prayer `src/output/duck.rs` sets the speaker to 70 % and unmutes it, and afterwards restores the
+previous volume. The previous value is stored first, so a restart in between does not lose it. If someone
+changes the volume meanwhile, their choice stays.
+
+The script sets the node of the speaker to 0.80 and unmutes it before it starts `snapclient`: from then on
+level and mute are those of `geb-bt` in snapserver, and nothing else touches the node. The same holds for the
+nodes of further speakers (`src/plugins/snapcast/speakers.rs`).
+
+## Without Snapcast
+
+Everything above belongs to the feature Snapcast (`src/plugins/snapcast.rs`). Switched off, or without the
+programs `snapserver` and `snapclient` on the device, the chain does not exist: `geb-route`, `geb-snapfeed`, `geb-snapclient`
+and `snapserver` carry `ConditionPathExists=!/var/lib/pidash/plugins-off/snapcast`, and `PIDASH_OUTPUT` is
+ignored. The engine then plays on PipeWire's default output, and the core looks after the speaker itself
+(`src/output/local.rs`):
+
+- With `PIDASH_BT_MAC` the speaker is that Bluetooth speaker; PiDash makes it the default output when it
+  appears (`wpctl set-default`). Without the setting it is whatever WirePlumber plays on by default, where a
+  connected Bluetooth speaker wins over the sound card.
+- The level is the volume of that node (`wpctl get-volume`, `set-volume`, `set-mute`) in percent. PiDash stores
+  it (kv `local_level`) and sets it again on every speaker that appears, because PipeWire does not reliably keep
+  it. A level changed on the speaker itself is taken over within two seconds.
+- The 70 % of a call to prayer are never stored as that level. A speaker that appears while a call has the
+  speaker at 70 % gets the 70 %, unmuted, unless the user chose another level during that call: then theirs.
+  One that appears at any other time gets the stored level, before anyone reads its level (a call that
+  begins without a speaker then raises it like any other). A call is one that the engine of this run
+  plays: what a power cut left stored never gives a speaker the 70 % at the next start. So a
+  speaker that drops during a call, or a restart in the middle of one, ends at what the user had set, whoever
+  gets to the speaker first.
+- At start-up the engine waits at most two seconds for the speaker to get its level. If PipeWire hangs, the
+  engine starts without it, so that a call to prayer is on time, and the speaker gets its level as soon as
+  PipeWire answers.
+- `/api/v1/volume`, the volume in the pages and the lowering for a call to prayer work as with Snapcast. There
+  is no delay to follow for video (`delay_ms` 0), and no check for snapserver.
+
+### Switching
+
+The level means something different on each way: behind snapserver the node of the speaker stands at 0.80
+and snapclient scales the samples (`--mixer software`: factor (10^(p/100) − 1) / 9); without it the node
+itself carries the level, and PipeWire's volume is the cube root of the factor on the samples. So that a
+switch is not heard, the plugin converts at the hand-over (`loudness` in `src/plugins/snapcast.rs`):
+35 % in Snapcast is 41 % on the node, 70 % is 61 %, 100 % is 80 %. A call to prayer at 70 % is about 3.5 dB
+louder without Snapcast than with it.
+
+- **To the local speaker.** Whenever the plugin sees the level of `geb-bt`, it stores the converted level for
+  the local speaker (kv `local_level`), so the hand-over also works when snapserver is down at the switch or
+  the package of Snapcast was removed. The 70 % of a running call are not stored. As long as `geb-bt` has
+  never been seen and no level is known, the local speaker would start muted at 41 % (35 % in Snapcast):
+  never louder than before, where it would otherwise take the 0.80 that the script left on the node, the
+  loudest Snapcast can be.
+- **To Snapcast.** Coming on, the plugin sets `geb-bt` to the loudness the local speaker had as soon as
+  snapserver answers, or when `geb-bt` connects for the first time. That level may be muted, so it waits
+  while a call to prayer has the speaker and follows within a second after the call. A call that began
+  before `geb-bt` got that level returns to it itself, not to the level snapserver had.
+  The script unmutes the node that the local output may have muted.
+
+When the chain stops because Snapcast was switched off, `geb-unroute.service` (started by `OnSuccess=` of
+`geb-route.service`, only while the marker exists) runs `geb-route.sh stop`: it removes the `snapcast` sink and
+links the engine to the default output, because WirePlumber does not link an engine again whose links were
+removed by hand. When it is switched on, `geb-snapclient-run.sh` waits with its fixed volume until the engine
+no longer plays on the speaker directly.
+
+## Browsers
+
+The wall display loads Snapweb, the web player of Snapcast, in a hidden frame straight from
+`http://<device>:1780/` (`web/pages/dashboard/snapaudio.js`). It waits until snapserver answers.
+
+- **Automatic start.** Snapweb only starts after a click on its play button. `pidash-snapweb-root.sh` therefore
+  builds `/run/pidash-snapweb` at every start of snapserver: links to the unchanged Snapweb files plus a copy of
+  `index.html` that loads `autoplay.js`, which clicks the button. The script looks for the icon of
+  Snapweb 0.9.3; check it when updating Snapweb. If the button does not appear, it logs a warning in the
+  browser console after 15 seconds.
+- **Permission to play.** The browser must allow sound without a click, in Chromium with
+  `--autoplay-policy=no-user-gesture-required`. Otherwise sound starts with the first click or key press.
+- **No sound on the device itself.** A page opened as `localhost` stays silent, because `geb-snapclient`
+  already plays there.
+- **Native clients.** If the screens run their own `snapclient`, set `native_audio = true` in the
+  [settings](../configuration.md#settings). Then no browser loads the frame. Reload open pages afterwards. If
+  the page cannot read the setting, it loads the frame: double sound is better than none.
+
+## Direct output
+
+With `PIDASH_OUTPUT=direct` in `/etc/pidash/audio.conf`, PiDash writes to the FIFO itself
+(`src/plugins/snapcast/fifo.rs`) and snapserver sets the pace. `geb-route` and `geb-snapfeed` then do not start, since
+two writers would only produce noise. The default is `pipewire`. Restart the device after a change.
+
+### More Bluetooth speakers
+
+Direct output is required for more than one speaker. PiDash then starts one `snapclient` per additional
+speaker (at most 6), named `geb-bt-<address>`, reconnects it when needed and applies the same volume during a
+call to prayer (`src/plugins/snapcast/speakers.rs`). Pair each speaker with `bluetoothctl` first, then add it with
+`POST /api/v1/speakers`. How many speakers an adapter can really serve depends on the adapter.
+
+## Prayer sounds
+
+The package `pidash-sounds` installs recordings in `/usr/share/pidash/assets`. Your own files in
+`/var/lib/pidash/assets` take precedence: `adhan.mp3`, `adhan_fajr.mp3`, `friday_morning.mp3` and `salawat.mp3`.
+
+## Network
+
+| Port | Bound to | Purpose |
+|---|---|---|
+| 1704 | all addresses | Audio stream for `snapclient` |
+| 1780 | all addresses | Snapweb, stream and control for browsers |
+| 1705 | 127.0.0.1 | Control by PiDash |
+
+Snapcast has no sign-in here: anyone on the home network can listen on 1704 and 1780 and change the volume.
+See [SECURITY.md](../../SECURITY.md).
+
+## Files
+
+| Purpose | Place |
+|---|---|
+| Audio engine | `src/audio.rs`, `src/audio/` |
+| Output, lowering for a call to prayer | `src/output.rs`, `src/output/duck.rs` |
+| Speaker of the device without Snapcast | `src/output/local.rs`, `src/output/pipewire.rs` |
+| Snapcast: control, further speakers, FIFO, sync routes | `src/plugins/snapcast.rs`, `src/plugins/snapcast/` |
+| snapserver configuration | `packaging/config/snapserver.conf`, `packaging/systemd/system/snapserver.service.d/50-pidash.conf` |
+| Helper scripts | `packaging/libexec/`, `packaging/snapweb/` |
+| User units | `packaging/systemd/user/` |
+
+To correct different delays between speakers, see [multiroom-sync.md](multiroom-sync.md).

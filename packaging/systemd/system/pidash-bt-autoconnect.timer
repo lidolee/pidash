@@ -1,0 +1,13 @@
+[Unit]
+Description=PiDash: Bluetooth reconnect timer (at boot and every 30 s)
+# Without bluez (PC without Bluetooth) there is nothing to connect; the service requires bluetooth.service.
+ConditionPathExists=/usr/lib/systemd/system/bluetooth.service
+
+[Timer]
+OnBootSec=20
+OnUnitActiveSec=30
+AccuracySec=5s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

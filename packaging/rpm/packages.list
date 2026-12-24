@@ -1,0 +1,19 @@
+# The packages of a release: exactly these files get signed and listed in the package source,
+# nothing else. One line per package: its name, and `each` (one file per architecture),
+# `noarch` or `src`.
+#
+# Read by .github/scripts/check-packages.sh (release.yml, job `collect`, and sign.sh) and by
+# tests/packaging_spec.rs, which compares it with the two spec files and with `includepkgs` in
+# pidash.repo. A new package needs a line here; a name that does not start with `pidash` also
+# needs one in `includepkgs`.
+pidash            each
+pidash-youtube    each
+pidash-ytdlp      each
+pidash-ffmpeg     each
+pidash-screen     noarch
+pidash-sounds     noarch
+pidash-lights     noarch
+pidash-release    noarch
+snapserver        each
+snapclient        each
+snapcast          src

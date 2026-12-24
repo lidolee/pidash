@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PiDash</title>
+<!--plugin prayer--><meta name="description" content="{{app.description}}">
+<!--/plugin--><!--without prayer--><meta name="description" content="{{app.descriptionPlain}}">
+<!--/plugin--><link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+<!-- Set the theme before the first paint, so the page does not flash. -->
+<script>
+  (function(){try{var e=localStorage.getItem("gh-theme");
+    e||(e=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+    document.documentElement.setAttribute("data-theme",e);
+    // Which devices exist, according to the last visit (devices-state.js).
+    var d=document.documentElement.dataset;
+    e=localStorage.getItem("pd-devices"+(d.off?" "+d.off:""));if(e!==null)d.has=e;}catch(x){
+    document.documentElement.setAttribute("data-theme","light");}})();
+</script>
+<!-- HTML from the browser cache (restored tab) may name files from before an update that no longer
+     exist: reload then, at most every 10 s. -->
+<script>
+  addEventListener("error",function(e){
+    var t=e.target,k="pd-reload";
+    if(t.tagName!=="SCRIPT"&&t.rel!=="stylesheet"||Date.now()-sessionStorage.getItem(k)<10000)return;
+    sessionStorage.setItem(k,Date.now());
+    fetch(location.pathname,{cache:"no-store"}).then(function(r){if(r.ok)location.reload()}).catch(function(){});
+  },true);
+</script>
+<!-- Preload the font: otherwise it is only known once the stylesheets are there, and the text jumps. -->
+<link rel="preload" href="/fonts/pui-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/pui-700.woff2" as="font" type="font/woff2" crossorigin>
+<!-- Design system -->
+<link rel="stylesheet" href="/fonts/base.css">
+<!-- System default (pui); the server puts another choice here (src/appearance.rs). -->
+<link data-font rel="stylesheet" href="/fonts/system.css">
+<link rel="stylesheet" href="/settings/settings.css">
+<!-- Core of every page; pages/app.js loads the modules of an area (checked in preload.test.ts). -->
+<script src="/settings/js/i18n/{{lang}}.js" defer></script>
+<link rel="modulepreload" href="/settings/js/pages/app.js">
+<link rel="modulepreload" href="/settings/js/nav.js">
+<link rel="modulepreload" href="/settings/js/clicks.js">
+<link rel="modulepreload" href="/settings/js/tick.js">
+<link rel="modulepreload" href="/settings/js/live.js">
+<link rel="modulepreload" href="/pages/font.js">
+<link rel="modulepreload" href="/settings/js/lang.js">
+<link rel="modulepreload" href="/settings/js/lists.js">
+<link rel="modulepreload" href="/settings/js/state.js">
+<link rel="modulepreload" href="/settings/js/api.js">
+<link rel="modulepreload" href="/settings/js/i18n.js">
+<link rel="modulepreload" href="/settings/js/toast.js">
+<link rel="modulepreload" href="/settings/js/dom.js">
+<link rel="modulepreload" href="/settings/js/icons.js">
+<link rel="modulepreload" href="/settings/js/format.js">
+<link rel="modulepreload" href="/settings/js/text.js">
+<link rel="modulepreload" href="/settings/js/sources.js">
+<link rel="modulepreload" href="/settings/js/ambient.js">
+<link rel="modulepreload" href="/settings/js/tv.js">
+<link rel="modulepreload" href="/settings/js/problems.js">
+<link rel="modulepreload" href="/settings/js/volume.js">
+<link rel="modulepreload" href="/settings/js/player.js">
+<link rel="modulepreload" href="/settings/js/sunrise-state.js">
+<link rel="modulepreload" href="/settings/js/plugins.js">
+<link rel="modulepreload" href="/settings/js/devices-state.js">
+<link rel="modulepreload" href="/settings/js/player-clicks.js">
+<link rel="modulepreload" href="/settings/js/titles.js">
+<link rel="modulepreload" href="/settings/js/queue.js">
+<link rel="modulepreload" href="/settings/js/limit.js">
+<link rel="modulepreload" href="/settings/js/load-error.js">
+<link rel="modulepreload" href="/settings/js/menu.js">
+</head>
+<body>
+  <header class="gh-header">
+    <div class="gh-header__inner">
+      <a class="gh-brand" href="/home" aria-label="{{app.brand}}">
+        <svg class="brand-logo" viewBox="0 0 29.635669 4.9078858" role="img" aria-label="PiDash">
+          <g transform="translate(-165.95667,-160.01862)">
+            <g transform="translate(-190.6451,258.63467)">
+              <path style="fill:currentColor" transform="matrix(0.42604729,0,0,0.42604729,249.6967,-283.01356)" d="m 275.11638,440.73758 c 2.64255,0 3.94008,-1.15512 3.94008,-3.86095 0,-2.64255 -1.25006,-3.81349 -3.92425,-3.81349 h -4.47808 v 11.07652 h 2.46848 v -3.40208 z m -2.00959,-2.00959 v -3.65525 h 1.93048 c 1.15512,0 1.58236,0.538 1.58236,1.80389 0,1.28171 -0.42724,1.85136 -1.59819,1.85136 z m 9.93721,-2.50013 h -2.37354 v 7.9118 h 2.37354 z m -1.18677,-3.4179 c -1.01271,0 -1.4716,0.45888 -1.4716,1.21842 0,0.77535 0.45889,1.25006 1.4716,1.25006 1.01271,0 1.47159,-0.47471 1.47159,-1.25006 0,-0.75954 -0.45888,-1.21842 -1.47159,-1.21842 z m 5.69648,9.20934 v -6.8358 h 1.56654 c 2.02542,0 2.56342,1.04436 2.56342,3.0856 v 0.56965 c 0,2.0096 -0.56965,3.18055 -2.4843,3.18055 z m -2.45265,-8.95616 v 11.07652 h 4.1616 c 3.48119,0 4.90532,-1.89883 4.90532,-5.30091 v -0.56965 c 0,-3.32295 -1.39248,-5.20596 -4.85785,-5.20596 z m 14.41529,4.77873 c 0.99689,0 1.43995,0.55382 1.43995,1.77224 v 0.41141 c 0,1.48742 -0.39559,2.46848 -1.59818,2.46848 -0.98107,0 -1.43995,-0.63294 -1.43995,-2.15201 v -0.33229 c 0,-1.4083 0.39559,-2.16783 1.59818,-2.16783 z m -0.0475,-1.78807 c -2.78495,0 -3.87678,1.56653 -3.87678,3.9559 v 0.34812 c 0,2.31024 0.79118,3.94007 3.10142,3.94007 1.28172,0 1.97795,-0.71206 2.2786,-1.51906 h 0.0316 l 0.15824,1.36083 h 2.16783 v -4.60467 c 0,-2.35772 -1.26589,-3.48119 -3.86096,-3.48119 z m 8.16499,6.63009 c -0.90194,0 -1.74059,-0.20571 -2.43683,-0.52218 l -0.37977,1.55071 c 0.80701,0.39559 1.93048,0.61712 3.05396,0.61712 1.86718,0 3.24384,-0.66459 3.24384,-2.37354 0,-1.62983 -0.9336,-2.07289 -2.53178,-2.65836 -0.82283,-0.30065 -1.53489,-0.49054 -1.53489,-1.04436 0,-0.42724 0.42724,-0.55383 1.20259,-0.55383 0.75954,0 1.51907,0.14242 2.23113,0.42724 l 0.39559,-1.51907 c -0.72788,-0.30064 -1.75642,-0.55382 -2.91154,-0.55382 -2.0096,0 -3.0856,0.69624 -3.0856,2.24695 0,1.6773 1.20259,2.13619 2.64254,2.65836 0.96524,0.36395 1.43995,0.52218 1.43995,1.06019 0,0.50635 -0.55383,0.66459 -1.32919,0.66459 z m 10.45939,1.45577 h 2.38937 v -4.87367 c 0,-2.16783 -0.80701,-3.21219 -2.75331,-3.21219 -1.55071,0 -2.37354,0.79118 -2.72166,1.55071 h -0.0317 c 0.0317,-0.45888 0.0633,-1.12347 0.0633,-1.53489 v -3.00648 h -2.35772 v 11.07652 h 2.35772 v -3.87678 c 0,-1.42413 0.64876,-2.23113 1.83553,-2.23113 0.9336,0 1.21842,0.45888 1.21842,1.59818 z" />
+            </g>
+            <path style="fill:#12917b" d="m 165.96131,164.02679 c 0,0.27442 0,0.54884 0,0.82326 0.29368,0 0.58735,0 0.88103,0 -0.007,-0.15448 -0.0291,-0.31111 -0.10689,-0.44751 -0.11474,-0.21049 -0.32475,-0.36455 -0.55993,-0.41144 -0.0702,-0.014 -0.14301,-0.0135 -0.21421,-0.0221 0,0.0193 0,0.0385 0,0.0578 z" />
+            <path style="fill:#12917b" d="m 165.96131,162.99938 c 0,0.18776 0,0.37552 0,0.56328 0.21833,0.004 0.43923,0.043 0.63188,0.15026 0.33616,0.17627 0.57885,0.51771 0.63531,0.89317 0.0143,0.0803 0.0128,0.16274 0.0202,0.24396 0.20636,0 0.41273,0 0.61909,0 -0.006,-0.21009 -0.0264,-0.42126 -0.0945,-0.62132 -0.0862,-0.26994 -0.23733,-0.51807 -0.43404,-0.72193 -0.19383,-0.1975 -0.43115,-0.35125 -0.69095,-0.44697 -0.20832,-0.0765 -0.42965,-0.11031 -0.65112,-0.11445 -0.0535,-0.0149 -0.0315,0.0188 -0.0359,0.054 z" />
+            <path style="fill:#12917b" d="m 165.96131,161.97217 c 0,0.18802 0,0.37604 0,0.56406 0.27563,0.006 0.55352,0.0386 0.81261,0.13707 0.374,0.13008 0.70834,0.36645 0.96461,0.66753 0.25771,0.30581 0.4335,0.68082 0.4994,1.0755 0.0283,0.143 0.0296,0.28866 0.0372,0.43372 0.20591,0 0.41182,0 0.61773,0 0.0122,-0.69009 -0.22989,-1.38161 -0.67822,-1.90736 -0.52651,-0.63145 -1.33437,-1.01614 -2.15682,-1.02284 -0.0491,0.007 -0.12001,-0.0299 -0.0965,0.0523 z" />
+            <path style="fill:currentColor" d="m 166.47248,160.12424 c -0.28226,0.021 -0.51778,0.28092 -0.51117,0.56387 0,0.27448 0,0.54897 0,0.82345 0.20644,0 0.41287,0 0.6193,0 0,-0.25685 0,-0.51371 0,-0.77056 1.50565,0 3.01131,0 4.51696,0 0,1.16319 0,2.32637 0,3.48956 -0.59926,0 -1.19851,0 -1.79777,0 0,0.20649 0,0.41299 0,0.61949 0.62524,-0.001 1.25076,0.003 1.87582,-0.002 0.24802,-0.007 0.47407,-0.19623 0.52604,-0.43851 0.0309,-0.19298 0.008,-0.39066 0.0152,-0.58559 -0.001,-1.05937 0.003,-2.11885 -0.002,-3.17813 -0.0143,-0.29046 -0.28416,-0.53539 -0.57447,-0.52394 -1.5484,8.9e-4 -3.0969,-0.002 -4.64524,0.001 -0.008,4e-4 -0.0152,8.8e-4 -0.0228,8.8e-4 z" />
+          </g>
+        </svg>
+      </a>
+      <div class="gh-header__right">
+        <select class="gh-input lang" id="lang" aria-label="{{lang.title}}"><option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select>
+        <!-- State of the device (problems.js): a dot that expands to the open problems. -->
+        <details class="pd-status" id="status">
+          <summary class="gh-apistatus is-online" id="apistatus"><span class="gh-apistatus__dot" aria-hidden="true"></span><span class="pd-status__api" aria-hidden="true">{{status.api}}</span><span class="pd-status__label" id="status-label">{{status.ok}}</span></summary>
+          <div class="pd-status__pop" id="status-list">{{status.allGood}}</div>
+        </details>
+        <button class="gh-iconbtn theme-toggle" id="theme-toggle" type="button" aria-label="{{app.theme}}">
+          <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,2L14.39,5.42C13.65,5.15 12.84,5 12,5C11.16,5 10.35,5.15 9.61,5.42L12,2M3.34,7L7.5,6.65C6.9,7.16 6.36,7.78 5.94,8.5C5.5,9.24 5.25,10 5.11,10.79L3.34,7M3.36,17L5.12,13.23C5.26,14 5.53,14.78 5.95,15.5C6.37,16.24 6.91,16.86 7.5,17.37L3.36,17M20.65,7L18.88,10.79C18.74,10 18.47,9.23 18.05,8.5C17.63,7.78 17.1,7.15 16.5,6.64L20.65,7M20.64,17L16.5,17.36C17.09,16.85 17.62,16.22 18.04,15.5C18.46,14.77 18.73,14 18.87,13.21L20.64,17M12,22L9.59,18.56C10.33,18.83 11.14,19 12,19C12.82,19 13.63,18.83 14.37,18.56L12,22Z"/></svg>
+        </button>
+        <!-- Phone: main areas and light/dark are in the menu (nav.js). -->
+        <button class="gh-iconbtn pd-burger" id="menu-toggle" type="button" aria-label="{{app.menu}}" aria-expanded="false" aria-controls="menu">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="pd-burger__open" d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z"/><path class="pd-burger__close" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- A second header row on top, a pop-up menu on phones (CSS). -->
+  <nav class="gh-nav" id="menu" aria-label="{{app.sections}}">
+    <div class="gh-nav__inner">
+      <a class="gh-tab" href="/home" data-area="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg><span>{{app.home}}</span></a>
+      <a class="gh-tab" href="/listen" data-area="listen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3V13.55C11.41 13.21 10.73 13 10 13C7.79 13 6 14.79 6 17S7.79 21 10 21 14 19.21 14 17V7H18V3H12Z"/></svg><span>{{app.listen}}</span></a>
+      <a class="gh-tab" href="/devices" data-area="devices" data-need="devices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z"/></svg><span>{{app.devices}}</span></a>
+      <a class="gh-tab" href="/settings" data-area="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg><span>{{app.settings}}</span></a>
+      <button class="pd-theme" id="theme-switch" type="button" role="switch" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z"/></svg><span>{{app.dark}}</span><i aria-hidden="true"></i></button>
+    </div>
+  </nav>
+
+  <div class="pd-scroll" id="scroll">
+    <main class="gh-container">
+    <div class="pd-pagehead">
+      <a class="pd-back" id="back" href="/settings" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"/></svg>{{app.settings}}</a>
+      <h1 class="gh-page-title pd-pagetitle-full" id="page-title" tabindex="-1">PiDash</h1>
+    </div>
+
+    <!-- One search field for music, radio and TV; with results the page steps back (search.js). -->
+    <div class="lib-search" id="search" role="search" data-in="listen" hidden>
+      <span class="lib-search__ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></span>
+      <input class="gh-input" type="search" id="lib-search" placeholder="<!--plugin youtube-->{{app.search}}<!--/plugin--><!--without youtube-->{{app.searchPlain}}<!--/plugin-->" aria-label="<!--plugin youtube-->{{app.searchLabel}}<!--/plugin--><!--without youtube-->{{app.searchLabelPlain}}<!--/plugin-->" autocomplete="off" enterkeyhint="search">
+      <button type="button" class="btn btn--icon lib-search__x" id="search-clear" title="{{app.searchClear}}" aria-label="{{app.searchClear}}" hidden>×</button>
+      <div class="sr-only" id="search-status" role="status"></div>
+      <div id="search-results" class="search-res" hidden></div>
+    </div>
+
+    <div class="st-layout" id="layout">
+      <!-- /settings shows it as a list with the state of each row (menu-state.js); on computers it then
+           stays to the left of the subpage. -->
+      <nav class="st-nav" data-in="settings" aria-label="{{app.subsections}}" hidden>
+        <div class="st-nav__group">
+          <a class="st-sub__link" href="/settings/prayer"><span class="st-sub__name"><!--plugin prayer-->{{app.prayer}}<!--/plugin--><!--without prayer-->{{app.location}}<!--/plugin--></span><span class="st-sub__meta" id="menu-prayer">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+<!--plugin calendar-->          <a class="st-sub__link" href="/settings/calendars"><span class="st-sub__name">{{con.title}}</span><span class="st-sub__meta" id="menu-calendars">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+<!--/plugin-->          <a class="st-sub__link" href="/settings/speakers"><span class="st-sub__name">{{sync.speakers}}</span><span class="st-sub__meta" id="menu-speakers">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+          <a class="st-sub__link" href="/settings/screens"><span class="st-sub__name">{{prof.screens}}</span><span class="st-sub__meta" id="menu-screens">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+        </div>
+        <div class="st-nav__group">
+          <a class="st-sub__link" href="/settings/devices"><span class="st-sub__name"><span data-need="any">{{menu.devices}}</span><span data-without="any">{{add.open}}</span></span><span class="st-sub__meta" id="menu-devices">{{menu.devicesMeta}}<!--plugin displays-->{{menu.metaDisplays}}<!--/plugin--><!--plugin desk-->{{menu.metaDesk}}<!--/plugin--></span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+          <a class="st-sub__link" href="/settings/features"><span class="st-sub__name">{{features.title}}</span><span class="st-sub__meta" id="menu-features">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+        </div>
+        <div class="st-nav__group">
+          <a class="st-sub__link" href="/settings/appearance"><span class="st-sub__name">{{app.appearance}}</span><span class="st-sub__meta" id="menu-appearance">{{menu.appearanceMeta}}</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+          <a class="st-sub__link" href="/settings/account"><span class="st-sub__name">{{prof.account}}</span><span class="st-sub__meta" id="menu-account">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+          <a class="st-sub__link" href="/settings/system"><span class="st-sub__name">{{menu.system}}</span><span class="st-sub__meta" id="menu-system">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+          <a class="st-sub__link" href="/settings/help"><span class="st-sub__name">{{menu.help}}</span><span class="st-sub__meta" id="menu-help">{{menu.helpMeta}}</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+        </div>
+      </nav>
+      <div class="st-main">
+        <!-- One .st-page per address; the script below shows the right one, nav.js switches. -->
+        <section class="st-page" data-path="/home" data-title="{{app.home}}" hidden>
+          <div class="home">
+<!--plugin prayer-->            <div class="list home-card" id="next-prayer">
+            <div class="list__head"><span class="list__icon" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 8H17C17.3 8 17.6 8.1 17.8 8.1C17.9 7.8 18 7.4 18 7.1C18 5.8 17.4 4.6 16.3 3.9L12 1L7.7 3.8C6.7 4.6 6 5.8 6 7.1C6 7.5 6.1 7.8 6.2 8.1C6.4 8.1 6.7 8 7 8M24 7C24 5.9 22 4 22 4S20 5.9 20 7C20 7.7 20.4 8.4 21 8.7V13H19V11C19 9.9 18.1 9 17 9H7C5.9 9 5 9.9 5 11V13H3V8.7C3.6 8.4 4 7.7 4 7C4 5.9 2 4 2 4S0 5.9 0 7C0 7.7 .4 8.4 1 8.7V21H10V17C10 15.9 10.9 15 12 15S14 15.9 14 17V21H23V8.7C23.6 8.4 24 7.7 24 7Z"/></svg></span><h2 class="list__name">{{app.nextPrayer}}</h2></div>
+            <div class="desk-card__body"><span class="desk-card__big" id="next-time">–</span><span class="desk-card__sub" id="next-label">{{loading}}</span></div>
+          </div>
+<!--/plugin-->            <div class="home__main" id="home-main" data-loading>
+            <div class="player" id="player">
+              <div class="np">
+                <div class="np__thumb" id="np-thumb">
+                  <span class="pg"><svg viewBox="0 0 24 24"><path d="M8,5.14V19.14L19,12.14L8,5.14Z"/></svg></span>
+                </div>
+                <div class="np__meta">
+                  <span class="np__eyebrow" id="np-eyebrow">{{app.nowPlaying}}</span>
+                  <span class="np__title" id="np-title">–</span>
+                  <span class="np__sub" id="np-sub"></span>
+                  <span class="np__sleep" id="np-sleepinfo" aria-live="polite"></span>
+                </div>
+              </div>
+              <!-- Time slider: elapsed time, drag to seek. Same component as the volume sliders
+                   (.st-range). Off without a duration and for radio; invisible while loading, but it
+                   keeps its space. -->
+              <div class="np__seek" id="np-seekwrap" style="visibility:hidden">
+                <span class="np__time" id="np-cur">0:00</span>
+                <input type="range" class="st-range" id="np-seek" min="0" max="0" step="1" value="0" aria-label="{{app.position}}">
+                <span class="np__time np__time--end" id="np-dur">0:00</span>
+              </div>
+              <div class="ctrls">
+                <button class="tbtn" id="np-prev" type="button" title="{{app.previous}}" aria-label="{{app.previous}}"><svg viewBox="0 0 24 24"><path d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></button>
+                <button class="tbtn tbtn--primary" id="np-play" type="button" title="{{app.playPause}}" aria-label="{{app.playPause}}"><svg viewBox="0 0 24 24"><path d="M8,5.14V19.14L19,12.14L8,5.14Z"/></svg></button>
+                <button class="tbtn" id="np-stop" type="button" title="{{app.stop}}" aria-label="{{app.stop}}"><svg viewBox="0 0 24 24"><path d="M18,18H6V6H18V18Z"/></svg></button>
+                <button class="tbtn" id="np-next" type="button" title="{{app.next}}" aria-label="{{app.next}}"><svg viewBox="0 0 24 24"><path d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></button>
+                <div class="spacer"></div>
+                <button class="tbtn" id="np-shuffle" type="button" title="{{shuffle}}" aria-label="{{shuffle}}"><svg viewBox="0 0 24 24"><path d="M14.83,13.41L13.42,14.82L16.55,17.95L14.5,20H20V14.5L17.96,16.54L14.83,13.41M14.5,4L16.54,6.04L4,18.59L5.41,20L17.96,7.46L20,9.5V4M10.59,9.17L5.41,4L4,5.41L9.17,10.58L10.59,9.17Z"/></svg></button>
+                <button class="tbtn" id="np-loop" type="button" title="{{app.repeatPlaylist}}" aria-label="{{repeat}}"><svg viewBox="0 0 24 24"><path d="M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z"/></svg></button>
+                <!-- Sleep timer: a menu like the three dots of a playlist (.pl-menu). -->
+                <div class="pl-menu">
+                  <button class="tbtn" id="np-sleep" type="button" data-menu="sleep" title="{{sleep}}" aria-label="{{sleep}}" aria-haspopup="true" aria-expanded="false" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12A10 10 0 0 0 15 21.54A10 10 0 0 1 15 2.46A10 10 0 0 0 2 12Z"/></svg></button>
+                  <div class="pl-menu__pop" role="menu">
+                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="15">{{app.minutes n=15}}</button>
+                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="30">{{app.minutes n=30}}</button>
+                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="45">{{app.minutes n=45}}</button>
+                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="60">{{app.minutes n=60}}</button>
+                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="90">{{app.minutes n=90}}</button>
+                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="end">{{app.sleepEnd}}</button>
+                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="off">{{off}}</button>
+                  </div>
+                </div>
+                <button class="tbtn" id="np-queue-btn" type="button" title="{{queueShow}}" aria-label="{{queueShow}}" aria-expanded="false" aria-controls="np-queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15,6H3V8H15V6M15,10H3V12H15V10M3,16H11V14H3V16M17,6V14.18C16.69,14.07 16.35,14 16,14A3,3 0 0,0 13,17A3,3 0 0,0 16,20A3,3 0 0,0 19,17V8H22V6H17Z"/></svg></button>
+              </div>
+              <!-- "Up next": queue plus further tracks of the playlist (.trk rows). -->
+              <div class="np__queue" id="np-queue" hidden>
+                <div class="np__qhead">
+                  <span class="np__qtitle">{{app.upNext}}</span>
+                  <button type="button" class="btn btn--sm" id="np-queue-clear" hidden>{{app.clearQueue}}</button>
+                </div>
+                <div class="tracks np__qlist" id="np-queue-list" data-list="queue"></div>
+              </div>
+            </div>
+              <div class="st-section">
+                <h2 class="st-section__title">{{favorites}}</h2>
+                <div id="favs"><div class="st-note">{{loading}}</div></div>
+              </div>
+            </div>
+            <div class="home__side">
+<!--plugin calendar-->              <div id="home-events"></div>
+<!--/plugin-->              <!--plugin desk--><div data-desk data-need="desk"><div class="list desk-card"><div class="list__head"><span class="list__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 7H22V10H20L21 19H18.5L17.94 14H6.06L5.5 19H3L4 10H2V7M17.5 10H6.5L6.29 12H17.71L17.5 10Z"/></svg></span><span class="list__name">{{desk.title}}</span><div class="list__actions"><div class="pl-menu"><button type="button" class="btn btn--icon" data-menu="desk" aria-haspopup="true" aria-expanded="false" title="{{desk.options}}" aria-label="{{desk.options}}"><svg viewBox="0 0 24 24"><path d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/></svg></button><div class="pl-menu__pop" role="menu"><button type="button" class="pl-menu__item" role="menuitem" data-desk-act="skip">{{desk.skip}}</button><button type="button" class="pl-menu__item" role="menuitem" data-desk-act="1">{{desk.pauseFor h=1}}</button><button type="button" class="pl-menu__item" role="menuitem" data-desk-act="2">{{desk.pauseFor h=2}}</button><button type="button" class="pl-menu__item" role="menuitem" data-desk-act="4">{{desk.pauseFor h=4}}</button></div></div></div></div><div class="desk-card__body"><span class="desk-card__big">–</span><span class="desk-card__sub">{{loading}}</span></div></div></div><!--/plugin-->
+              <div id="home-lights" data-need="lights"></div>
+            </div>
+<!--plugin ikea-->            <div class="kpis" id="home-rooms" role="group" aria-label="{{app.climate}}" data-need="ikea"></div>
+<!--/plugin-->          </div>
+        </section>
+
+        <section class="st-page" data-path="/listen" data-title="{{app.listen}}" hidden>
+          <div class="st-section" id="lists" data-loading>
+            <h2 class="st-section__title">{{app.playlists}}<button type="button" class="btn btn--icon st-section__action" id="pl_add" title="{{createTitle}}" aria-label="{{createTitle}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/></svg></button></h2>
+            <div id="playlists"><div class="st-note">{{loading}}</div></div>
+          </div>
+          <div class="st-section">
+            <h2 class="st-section__title sr-only">{{stationsName}}</h2>
+            <div id="radio"><div class="st-note">{{loading}}</div></div>
+          </div>
+          <div class="st-section" id="tv">
+            <h2 class="st-section__title">{{liveTv}}</h2>
+            <div id="sunrise" data-need="sunrise"></div>
+            <div id="sr-channels" data-need="sunrise"></div>
+<!--plugin livetv-->            <div id="livetv"><div class="st-note" data-wait>{{loading}}</div></div>
+            <div id="ltv-stations"></div>
+<!--/plugin-->          </div>
+          <div class="st-section">
+            <h2 class="st-section__title sr-only">{{recent}}</h2>
+            <div id="recent"></div>
+          </div>
+        </section>
+
+        <section class="st-page" data-path="/devices" data-title="{{app.devices}}" hidden>
+          <div class="st-section" id="lamps-box" data-need="lights" data-loading>
+            <div id="lamps"><div class="st-note">{{loading}}</div></div>
+          </div>
+          <!--plugin desk--><div class="st-section" id="desk-box" data-need="desk">
+            <h2 class="st-section__title sr-only">{{app.desk}}</h2>
+            <div data-desk data-need="desk"><div class="list desk-card"><div class="list__head"><span class="list__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 7H22V10H20L21 19H18.5L17.94 14H6.06L5.5 19H3L4 10H2V7M17.5 10H6.5L6.29 12H17.71L17.5 10Z"/></svg></span><span class="list__name">{{desk.title}}</span><div class="list__actions"><div class="pl-menu"><button type="button" class="btn btn--icon" data-menu="desk" aria-haspopup="true" aria-expanded="false" title="{{desk.options}}" aria-label="{{desk.options}}"><svg viewBox="0 0 24 24"><path d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/></svg></button><div class="pl-menu__pop" role="menu"><button type="button" class="pl-menu__item" role="menuitem" data-desk-act="skip">{{desk.skip}}</button><button type="button" class="pl-menu__item" role="menuitem" data-desk-act="1">{{desk.pauseFor h=1}}</button><button type="button" class="pl-menu__item" role="menuitem" data-desk-act="2">{{desk.pauseFor h=2}}</button><button type="button" class="pl-menu__item" role="menuitem" data-desk-act="4">{{desk.pauseFor h=4}}</button></div></div></div></div><div class="desk-card__body"><span class="desk-card__big">–</span><span class="desk-card__sub">{{loading}}</span></div></div></div>
+            <div class="desk-move">
+              <button type="button" class="btn btn--accent" id="desk-move">{{desk.move}}</button>
+              <span id="desk-note" class="muted" role="status">{{desk.moveHint}}</span>
+            </div>
+            <details class="st-details">
+              <summary>{{desk.how}}</summary>
+            <div class="routine-body">
+              <p class="routine-text">{{desk.howText}}</p>
+              <ol class="steps">
+                  <li>{{desk.step1}}</li>
+                  <li>{{desk.step2}}</li>
+                  <li>{{desk.step3}}</li>
+                </ol>
+            </div>
+            </details>
+          </div><!--/plugin-->
+          <!--plugin displays--><div class="st-section" id="displays-box" data-need="displays">
+            <h2 class="st-section__title sr-only">{{app.displays}}</h2>
+            <div id="displays"><div class="st-note">{{loading}}</div></div>
+          </div><!--/plugin-->
+          <a class="btn" href="/settings/devices">{{menu.devices}}</a>
+        </section>
+
+        <!-- The list itself is the navigation above. -->
+        <section class="st-page" data-path="/settings" data-title="{{app.settings}}" hidden></section>
+
+        <section class="st-page" data-path="/settings/prayer" data-title="<!--plugin prayer-->{{app.prayer}}<!--/plugin--><!--without prayer-->{{app.location}}<!--/plugin-->" hidden>
+<!--plugin prayer-->          <div class="st-section">
+            <div class="list" id="prayer-list">
+              <div class="list__head">
+                <span class="list__icon" aria-hidden="true" id="prayer-list-icon"></span>
+                <h2 class="list__name">{{app.calls}}</h2>
+                <span class="list__badge" id="prayer-count"></span>
+              </div>
+              <div class="tracks" id="events"></div>
+            </div>
+          </div>
+<!--/plugin-->          <div class="st-section">
+<!--plugin prayer-->            <h2 class="st-section__title">{{app.location}}</h2>
+<!--/plugin-->            <p class="st-now"><strong id="place-now">–</strong> <span class="muted" id="place-zone"></span></p>
+            <div class="lib-search">
+              <span class="lib-search__ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></span>
+              <input class="gh-input" type="search" id="place-search" placeholder="{{app.place}}" aria-label="{{app.place}}" autocomplete="off" enterkeyhint="search">
+              <div class="search-res" id="place-results" aria-live="polite" hidden></div>
+            </div>
+          </div>
+          <div class="st-section">
+<!--plugin prayer-->            <h2 class="st-section__title">{{app.options}}</h2>
+            <div class="st-fields">
+              <div class="st-field"> <label class="gh-field-label" for="calculation">{{start.settings.method}}</label> <select class="gh-input" id="calculation"><option value="">{{start.calc.own}}</option></select> </div>
+              <div class="st-field"> <label class="gh-field-label" for="madhab">{{app.madhab}}</label> <select class="gh-input" id="madhab"><option value="shafi">Shafi</option><option value="hanafi">Hanafi</option></select> </div>
+              <div class="st-field"> <label class="gh-field-label" for="friday_morning_time">{{app.fridayMorning}}</label> <input class="gh-input" type="time" id="friday_morning_time"> </div>
+              <div class="st-field"> <label class="gh-field-label" for="friday_after_dhuhr_minutes">{{app.fridayPlaylist}}</label> <input class="gh-input" type="number" inputmode="numeric" id="friday_after_dhuhr_minutes"> </div>
+            </div>
+            <label class="checkrow" id="high-latitude-row" hidden><input type="checkbox" id="high_latitude"> <span>{{start.settings.high}}</span></label>
+            <p class="st-hint"><a href="/start?check=sound">{{start.calc.check}}</a></p>
+            <details class="st-details">
+              <summary>{{app.advanced}}</summary>
+              <h3 class="st-subhead">{{app.coordinates}}</h3>
+<!--/plugin--><!--without prayer-->            <details class="st-details">
+              <summary>{{app.advancedPlace}}</summary>
+<!--/plugin-->              <div class="st-fields">
+              <div class="st-field"><label class="gh-field-label" for="latitude">{{app.latitude}}</label><input class="gh-input" type="number" id="latitude" step="0.0001"></div>
+              <div class="st-field"><label class="gh-field-label" for="longitude">{{app.longitude}}</label><input class="gh-input" type="number" id="longitude" step="0.0001"></div>
+              <div class="st-field"><label class="gh-field-label" for="timezone">{{app.timezone}}</label><input class="gh-input" type="text" id="timezone" placeholder="Europe/Zurich"></div>
+              </div>
+<!--plugin prayer-->              <h3 class="st-subhead">{{app.angles}}</h3>
+              <div class="st-fields">
+              <div class="st-field"> <label class="gh-field-label" for="fajr_angle">{{app.fajrAngle}}</label> <input class="gh-input" type="number" id="fajr_angle" step="0.1"> </div>
+              <div class="st-field"> <label class="gh-field-label" for="isha_angle">{{app.ishaAngle}}</label> <input class="gh-input" type="number" id="isha_angle" step="0.1"> </div>
+              </div>
+              <h3 class="st-subhead">{{app.offsets}}</h3>
+              <div class="st-grid">
+              <div class="st-field"><label class="gh-field-label" for="adj_fajr">Fajr</label><input class="gh-input" type="number" id="adj_fajr"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_sunrise">{{app.sunrise}}</label><input class="gh-input" type="number" id="adj_sunrise"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_dhuhr">Dhuhr</label><input class="gh-input" type="number" id="adj_dhuhr"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_asr">Asr</label><input class="gh-input" type="number" id="adj_asr"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_maghrib">Maghrib</label><input class="gh-input" type="number" id="adj_maghrib"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_isha">Isha</label><input class="gh-input" type="number" id="adj_isha"></div>
+            </div>
+<!--/plugin-->            </details>
+          </div>
+        </section>
+
+<!--plugin calendar-->        <section class="st-page" data-path="/settings/calendars" data-title="{{con.title}}" hidden>
+          <div class="st-section" id="profile-connections" data-loading></div>
+        </section>
+<!--/plugin-->
+        <section class="st-page" data-path="/settings/speakers" data-title="{{sync.speakers}}" hidden>
+<!--plugin snapcast-->          <div class="st-section" id="sync-box" data-loading>
+            <div id="sync-clients"><div class="st-note">{{loading}}</div></div>
+            <details class="st-details">
+              <summary>{{app.details}}</summary>
+              <div id="sync-details"></div>
+              <p class="st-hint">{{app.driftHint}}</p>
+            </details>
+          </div>
+<!--/plugin-->          <div class="st-section">
+            <h2 class="st-section__title">{{app.sound}}</h2>
+            <label class="checkrow"><input type="checkbox" id="normalize"> {{app.normalize}}</label>
+            <p class="st-hint">{{app.normalizeHint}}</p>
+          </div>
+        </section>
+
+        <section class="st-page" data-path="/settings/screens" data-title="{{prof.screens}}" hidden>
+          <div class="st-section" id="profile-screens" data-loading></div>
+<!--plugin ikea-->          <div class="st-section" data-need="ikea">
+            <h2 class="st-section__title">{{app.climate}}</h2>
+            <p class="st-hint">{{app.climateHint}}</p>
+            <div id="climate"></div>
+          </div>
+<!--/plugin-->        </section>
+
+        <section class="st-page" data-path="/settings/devices" data-title="{{menu.devices}}" hidden>
+          <div class="st-section" id="devices"></div>
+        </section>
+
+        <section class="st-page" data-path="/settings/features" data-title="{{features.title}}" hidden>
+          <div class="st-section" id="features" data-loading></div>
+        </section>
+
+        <section class="st-page" data-path="/settings/appearance" data-title="{{app.appearance}}" hidden>
+          <div class="st-section" id="appearance-language" data-loading></div>
+          <div class="st-section" id="appearance-fonts" data-loading></div>
+        </section>
+
+        <section class="st-page" data-path="/settings/account" data-title="{{prof.account}}" hidden>
+          <!-- Placeholder in final size until profile.js has the values. -->
+          <div class="st-section" id="profile-me" data-loading>
+            <div class="list profile-me">
+              <div class="profile-me__who"><span class="profile-me__pic"></span>
+                <div class="profile-me__txt"><div class="profile-me__name">–</div></div></div>
+              <button type="button" class="btn">{{prof.changePassword}}</button>
+              <button type="button" class="btn">{{prof.signOut}}</button>
+            </div>
+          </div>
+          <div class="st-section" id="sys-login"></div>
+        </section>
+
+        <section class="st-page" data-path="/settings/system" data-title="{{menu.system}}" hidden>
+          <!-- Filled by update.js and backup.js. -->
+          <div class="st-section" id="sys-update" data-loading></div>
+          <div class="st-section" id="sys-backup"></div>
+          <div class="st-section">
+            <h2 class="st-section__title">{{app.playlistFile}}</h2>
+            <p class="st-hint">{{app.playlistFileHint}}</p>
+            <div class="cfg-io">
+              <a class="btn" href="/api/v1/library/export" download="pidash-playlists.txt">{{app.export}}</a>
+              <button type="button" class="btn" id="plf-import">{{app.import}}</button>
+              <input type="file" id="plf-file" accept="text/plain,.txt" aria-label="{{app.importFile}}" hidden>
+              <span id="plf-msg" class="st-hint" role="status"></span>
+            </div>
+          </div>
+        </section>
+
+        <section class="st-page" data-path="/settings/help" data-title="{{menu.help}}" hidden>
+          <div class="st-section">
+            <h2 class="st-section__title">{{menu.problems}}</h2>
+            <div class="help-problems" id="help-problems">{{status.allGood}}</div>
+          </div>
+          <div class="st-section">
+            <details class="st-details" id="history">
+              <summary>{{app.history}}</summary>
+              <div class="hist-filter">
+              <div class="st-field">
+                <label class="gh-field-label" for="hist_cat">{{histArea}}</label>
+                <select class="gh-input" id="hist_cat">
+                  <option value="">{{app.all}}</option>
+                  <option value="light" data-need="lights">{{hist.cat.light}}</option>
+                  <!--plugin desk--><option value="desk" data-need="desk">{{app.desk}}</option><!--/plugin-->
+                  <option value="sensor">{{hist.cat.sensor}}</option>
+                  <option value="audio">{{wall.audio}}</option>
+                  <option value="ambient">{{hist.cat.ambient}}</option>
+                  <option value="settings">{{app.settings}}</option>
+                  <option value="presence">{{hist.cat.presence}}</option>
+                  <!--plugin displays--><option value="display" data-need="displays">{{hist.cat.display}}</option><!--/plugin-->
+                  <option value="system">{{app.system}}</option>
+                </select>
+              </div>
+              <div class="st-field">
+                <label class="gh-field-label" for="hist_actor">{{histActor}}</label>
+                <select class="gh-input" id="hist_actor">
+                  <option value="">{{app.all}}</option>
+                  <option value="manual">{{hist.who.manual}}</option>
+                  <option value="automatic">{{hist.who.automatic}}</option>
+                  <option value="routine">{{hist.who.routine}}</option>
+                  <option value="external">{{hist.who.external}}</option>
+                  <option value="system">{{app.system}}</option>
+                </select>
+              </div>
+            </div>
+            <div id="hist" data-list="history"><div class="st-note">{{loading}}</div></div>
+              <p class="st-hint">{{app.historyHint}}</p>
+            </details>
+          </div>
+          <div class="st-section">
+            <h2 class="st-section__title">{{menu.device}}</h2>
+            <!-- Placeholder in final size until sysinfo.js has the values (checked in settings-html.test.ts). -->
+            <div id="sys-box"><div class="sys-grid">
+                <div class="sys-tile"><span class="sys-tile__label">{{sys.cpu}}</span><span class="sys-tile__value">–</span><div class="sys-bar"></div><span class="sys-tile__sub">{{sys.load}}</span></div>
+                <div class="sys-tile"><span class="sys-tile__label">{{sys.memory}}</span><span class="sys-tile__value">–</span><div class="sys-bar"></div><span class="sys-tile__sub">–</span></div>
+                <div class="sys-tile"><span class="sys-tile__label">{{sys.disk}}</span><span class="sys-tile__value">–</span><div class="sys-bar"></div><span class="sys-tile__sub">–</span></div>
+                <div class="sys-tile"><span class="sys-tile__label">{{sys.temperature}}</span><span class="sys-tile__value">–</span><div class="sys-bar"></div><span class="sys-tile__sub">{{sys.cpuSensor}}</span></div>
+            </div></div>
+            <details class="st-details">
+              <summary>{{app.details}}</summary>
+              <div id="sys-details"><dl class="sysdl">
+              <div class="sysdl__row"><dt>{{sys.pidash}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{sys.rollout}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{sys.os}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{sys.kernel}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{sys.cpu}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{sys.cores}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{sys.arch}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{sys.hostname}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{sys.ip}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{sys.uptime}}</dt><dd>–</dd></div>
+              <div class="sysdl__row"><dt>{{kpi.disk}}</dt><dd>–</dd></div>
+            </dl></div>
+            </details>
+          </div>
+          <div class="st-section">
+            <p class="st-hint"><a href="/start?again">{{start.again}}</a></p>
+            <p class="st-hint">{{start.againHint}}</p>
+          </div>
+        </section>
+
+        <div class="st-save" id="savebar" data-in="settings" hidden><span id="msg" aria-live="polite"></span></div>
+      </div>
+    </div>
+    </main>
+
+    <footer class="gh-footer">
+      <div class="gh-footer__inner">
+        <span class="wm">PiDash</span>
+        <a href="/?wall" class="muted">{{app.wall}}</a>
+        <span class="muted only-wide">{{app.keys}}</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Player bar on every page, with the one volume control (player.js, volume.js). -->
+  <section class="mp" aria-label="{{app.player}}">
+    <div class="mp__bar" aria-hidden="true"><i id="mp-fill"></i></div>
+    <a class="mp__now" href="/home" title="{{app.openPlayer}}">
+      <span class="mp__thumb" id="mp-thumb"></span>
+      <span class="mp__meta"><span class="mp__src" id="mp-src">PiDash</span><span class="mp__title" id="mp-title">–</span></span>
+    </a>
+    <span class="mp__time" id="mp-time"></span>
+    <div class="mp__ctrls">
+      <button class="tbtn" id="mp-prev" type="button" title="{{app.previous}}" aria-label="{{app.previous}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></button>
+      <button class="tbtn tbtn--primary" id="mp-play" type="button" title="{{play}}" aria-label="{{play}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8,5.14V19.14L19,12.14L8,5.14Z"/></svg></button>
+      <button class="tbtn" id="mp-next" type="button" title="{{app.next}}" aria-label="{{app.next}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></button>
+    </div>
+    <div class="mp__vol">
+      <button class="tbtn" id="vol-mute" type="button" title="{{mute}}" aria-label="{{mute}}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z"/></svg></button>
+      <input type="range" class="st-range" id="vol" min="0" max="100" step="1" value="0" aria-label="{{volume}}" disabled>
+      <span class="mp__volval" id="vol-val">–</span>
+    </div>
+  </section>
+
+<!-- Shows the page for the address before the first paint; nav.js calls the same function. -->
+<script>
+  function showPage(path){
+    var all=[].slice.call(document.querySelectorAll(".st-page")),page=all.filter(function(p){return p.dataset.path===path})[0]||all[0];
+    path=page.dataset.path;
+    var area=path.split("/")[1];
+    all.forEach(function(p){p.hidden=p!==page});
+    document.querySelectorAll("[data-in]").forEach(function(e){e.hidden=e.dataset.in!==area});
+    document.querySelectorAll(".gh-tab,.st-sub__link").forEach(function(a){
+      if((a.dataset.area||"")===area||a.getAttribute("href")===path)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+    document.getElementById("layout").hidden=false;   // search hides it
+    document.getElementById("layout").classList.toggle("st-layout--full",area!=="settings");
+    document.getElementById("layout").classList.toggle("st-layout--menu",path==="/settings");
+    document.getElementById("back").hidden=area!=="settings"||path==="/settings";
+    document.getElementById("page-title").textContent=page.dataset.title;
+    document.documentElement.dataset.shown="";
+    document.title=page.dataset.title+" – PiDash";
+    return path;
+  }
+  // Fetch the modules of the area now, otherwise pages/app.js waits for them file by file.
+  ({home:"pages/home desk lamps rooms home",
+    listen:"pages/listen playlists tracks radio livetv recent downloads audio-clicks search stations sunrise modal sortable",
+    devices:"pages/devices lamps desk displays modal",
+    settings:"pages/settings menu-state prayers settings-form place calculation sync appearance sysinfo history playlist-file language"
+  })[showPage(location.pathname).split("/")[1]].split(" ").forEach(function(m){
+    var l=document.createElement("link");l.rel="modulepreload";l.href="/settings/js/"+m+".js";document.head.appendChild(l)});
+</script>
+<script type="module" src="/settings/js/pages/app.js"></script>
+</body>
+</html>

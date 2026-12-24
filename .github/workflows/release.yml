@@ -1,0 +1,323 @@
+name: Release
+
+# A tag `vX.Y.Z` makes a release: tests, packages for aarch64 and x86_64, image for the Raspberry
+# Pi, signatures, metadata of the package source, GitHub release, project page. docs/release.md
+# describes what has to be set up once.
+#
+# Started by hand on a branch, it builds and checks everything except signatures and publishes
+# nothing: the rehearsal before a tag.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Stops before the long builds: version, public keys, and which Snapcast packages exist already.
+  prepare:
+    name: Version, keys, previous releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      snapcast: ${{ steps.snapcast.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Version (tag = Cargo.toml = spec = Cargo.lock)
+        id: version
+        run: |
+          set -euo pipefail
+          tag=""
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="${GITHUB_REF_NAME#v}"; fi
+          v="$(bash .github/scripts/check-version.sh "$tag")"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Public keys (packaging/keys)
+        if: github.ref_type == 'tag'
+        run: bash .github/scripts/signing-keys.sh check
+
+      - name: Packages of the previous releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/previous-releases.sh previous "$V"
+          # So that the artifact exists for the first release too: `collect` asks for it by name.
+          echo "Packages of the previous releases, one directory each." > previous/README.txt
+
+      # Every release carries Snapcast. It is built only when its version changes.
+      - name: Is Snapcast part of the previous release?
+        id: snapcast
+        run: |
+          set -euo pipefail
+          spec=packaging/rpm/snapcast/snapcast.spec
+          nvr="$(awk '/^Version:/ { print $2; exit }' "$spec")-$(awk '/^Release:/ { sub(/%.*/, "", $2); print $2; exit }' "$spec")"
+          last="$(find previous -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          build=false
+          for f in snapserver-"$nvr".*.aarch64.rpm snapserver-"$nvr".*.x86_64.rpm \
+                   snapclient-"$nvr".*.aarch64.rpm snapclient-"$nvr".*.x86_64.rpm snapcast-"$nvr".*.src.rpm; do
+            [ -n "$last" ] && compgen -G "$last/$f" >/dev/null || build=true
+          done
+          echo "Snapcast $nvr: build=$build"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: previous
+          path: previous
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  # The same checks as CI. skip-distro-release: the job `build` runs exactly that command
+  # (`cargo build --release --features audio --locked`) in %build of the spec.
+  test:
+    name: Tests (same as CI)
+    uses: ./.github/workflows/rust-checks.yml
+    with:
+      skip-distro-release: true
+
+  build:
+    name: PiDash
+    needs: prepare
+    uses: ./.github/workflows/rpm-build.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      upload-artifact: true
+
+  snapcast:
+    name: Snapcast
+    needs: prepare
+    if: needs.prepare.outputs.snapcast == 'true'
+    uses: ./.github/workflows/snapcast-rpm.yml
+
+  sources:
+    name: Source code of ffmpeg and yt-dlp
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash .github/scripts/third-party-sources.sh sources
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: third-party-sources
+          path: sources/*
+          if-no-files-found: error
+          compression-level: 0
+
+  # Puts the new packages next to those of the previous releases, as the package source lists them.
+  collect:
+    name: Collect packages
+    needs: [prepare, build, snapcast]
+    if: ${{ !cancelled() && needs.build.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.snapcast.result) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Each artifact by its exact name: whatever else a job of this run uploaded stays out.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: previous
+          path: artifacts/previous
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pidash-rpm-aarch64
+          path: artifacts/pidash-rpm-aarch64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pidash-rpm-x86_64
+          path: artifacts/pidash-rpm-x86_64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.snapcast.result == 'success'
+        with:
+          name: snapcast-rpm-aarch64
+          path: artifacts/snapcast-rpm-aarch64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.snapcast.result == 'success'
+        with:
+          name: snapcast-rpm-x86_64
+          path: artifacts/snapcast-rpm-x86_64
+      - name: Arrange
+        env:
+          SNAPCAST: ${{ needs.snapcast.result }}
+        run: |
+          set -euo pipefail
+          mkdir tree
+          cp -r artifacts/previous/. tree/
+          rm tree/README.txt
+          last="$(find tree -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          mkdir "tree/v$V"
+          # Packages without architecture come out of both builds; one of them is enough.
+          cp artifacts/pidash-rpm-aarch64/*.rpm artifacts/pidash-rpm-x86_64/*.x86_64.rpm "tree/v$V/"
+          if [ "$SNAPCAST" = success ]; then
+            cp artifacts/snapcast-rpm-aarch64/*.rpm artifacts/snapcast-rpm-x86_64/*.rpm "tree/v$V/"
+          else
+            cp "$last"/snap*.rpm "tree/v$V/"
+          fi
+          # Exactly the packages of packaging/rpm/packages.list; sign.sh checks again before it signs.
+          bash .github/scripts/el10.sh run -- bash .github/scripts/check-packages.sh "tree/v$V" "$V"
+          if [ -n "$last" ]; then
+            bash .github/scripts/el10.sh run -- bash .github/scripts/check-file-moves.sh "$last" "tree/v$V"
+          fi
+          ls -l "tree/v$V"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: tree
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  # The only job with the private key. It builds nothing and has no other rights. The
+  # environment `signing` allows only tags v* and asks for approval.
+  sign:
+    name: Sign packages and metadata
+    needs: [prepare, test, collect]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.test.result == 'success' && needs.collect.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: tree
+      - name: Tools
+        run: |
+          set -euo pipefail
+          bash .github/scripts/el10.sh start tools
+          bash .github/scripts/el10.sh exec 'bash .github/scripts/dnf.sh -y install rpm-sign createrepo_c gnupg2 >/dev/null'
+      - name: Sign
+        env:
+          PIDASH_SIGNING_KEY: ${{ secrets.PIDASH_SIGNING_KEY }}
+          PIDASH_SIGNING_PASSPHRASE: ${{ secrets.PIDASH_SIGNING_PASSPHRASE }}
+          PIDASH_RELEASES: https://github.com/${{ github.repository }}/releases/download/
+          V: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          EL10_EXEC_ENV="PIDASH_SIGNING_KEY PIDASH_SIGNING_PASSPHRASE PIDASH_RELEASES" \
+            bash .github/scripts/el10.sh exec "bash .github/scripts/sign.sh tree $V site"
+          mkdir signed
+          cp "tree/v$V"/*.rpm signed/
+          tar czf signed/pidash-repository.tar.gz -C site el10
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: signed
+          if-no-files-found: error
+          compression-level: 0
+
+  image:
+    name: Image for the Raspberry Pi
+    needs: [prepare, collect, sign]
+    if: ${{ !cancelled() && needs.collect.result == 'success' && (needs.sign.result == 'success' || github.ref_type != 'tag') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ github.ref_type == 'tag' && 'signed' || 'unsigned' }}
+          path: packages
+      - name: Build
+        run: |
+          set -euo pipefail
+          rpms=packages
+          if [ "$GITHUB_REF_TYPE" != tag ]; then rpms="packages/v$V"; fi
+          sudo PIDASH_IMAGE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/v$V" \
+            PIDASH_ICON_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/icon-192.png" \
+            packaging/image/image.sh "$rpms"
+          size="$(stat -c %s "pidash-pi-$V.img.xz")"
+          [ "$size" -lt 2147483648 ] || { echo "::error::the image has $size bytes, GitHub accepts less than 2 GiB"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: |
+            pidash-pi-*.img.xz
+            os_list.json
+          if-no-files-found: error
+          compression-level: 0
+
+  # Works with immutable releases: nothing can be added after publishing, so everything is
+  # attached to a draft first.
+  publish:
+    name: GitHub release
+    needs: [prepare, sign, image, sources]
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.sign.result == 'success' && needs.image.result == 'success' && needs.sources.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{signed,image,third-party-sources}"
+          merge-multiple: true
+          path: dist
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -- * >../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.rpm
+            dist/*.img.xz
+            dist/pidash-repository.tar.gz
+      - name: Draft, attach, publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          # A draft left over from an attempt that failed starts again; a published release stays.
+          state="$(gh release list --limit 100 --json tagName,isDraft | jq -r --arg tag "$tag" '.[] | select(.tagName == $tag) | .isDraft')"
+          case "$state" in
+            "") ;;
+            true) gh release delete "$tag" --yes ;;
+            *) echo "::error::$tag is published already. Raise the version."; exit 1 ;;
+          esac
+          gh release create "$tag" --draft --verify-tag --title "PiDash ${tag#v}" --generate-notes
+          gh release upload "$tag" dist/*
+          want="$(find dist -type f | wc -l)"
+          have="$(gh release view "$tag" --json assets --jq '.assets | length')"
+          [ "$want" = "$have" ] || { echo "::error::$have of $want files attached"; exit 1; }
+          gh release edit "$tag" --draft=false --latest
+
+  # Devices find the release through the package source on the project page.
+  site:
+    name: Update the project page
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"

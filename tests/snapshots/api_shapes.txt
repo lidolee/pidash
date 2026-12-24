@@ -1,0 +1,436 @@
+GET /api/appointments -> 200
+  array of object
+    all_day: bool
+    date_label: string
+    day: string
+    summary: string
+    time_label: string
+    until: null
+
+GET /api/audio -> 200
+  object
+    ambient: string
+    events: array of object
+      epoch: number
+      file: string
+      label: string
+    native_audio: bool
+    server_epoch: number
+
+GET /api/settings -> 200
+  object
+    language: string
+    screen_language: string
+    place: string
+    latitude: number
+    longitude: number
+    timezone: string
+    fajr_angle: number
+    isha_angle: number
+    madhab: string
+    calculation: string
+    high_latitude: bool
+    adj_fajr: number
+    adj_sunrise: number
+    adj_dhuhr: number
+    adj_asr: number
+    adj_maghrib: number
+    adj_isha: number
+    enable_fajr: bool
+    enable_dhuhr: bool
+    enable_asr: bool
+    enable_maghrib: bool
+    enable_isha: bool
+    enable_friday_morning: bool
+    enable_friday_after_dhuhr: bool
+    enable_salawat: bool
+    friday_morning_time: string
+    friday_after_dhuhr_minutes: number
+    friday_after_dhuhr_playlist: string
+    show_mecca_live: bool
+    mecca_url: string
+    mecca_friday_until: string
+    volume_percent: number
+    native_audio: bool
+
+GET /api/time -> 200
+  object
+    t: number
+
+GET /api/today -> 200
+  object
+    date: string
+    latitude: number
+    longitude: number
+    next: object
+      epoch: number
+      label: string
+      time: string
+    server_epoch: number
+    synced: bool
+    times: object
+      asr: string
+      dhuhr: string
+      fajr: string
+      isha: string
+      maghrib: string
+      sunrise: string
+    timezone: string
+    weekday: string
+
+GET /api/v1/ambient -> 200
+  object
+    local: bool
+    loop: bool
+    shuffle: bool
+    source: string
+
+GET /api/v1/appearance -> 200
+  object
+    app: string
+    screens: string
+    rleud: bool
+
+GET /api/v1/audio/normalize -> 200
+  object
+    enabled: bool
+
+GET /api/v1/audio/nowplaying -> 200
+  object
+    duration: number
+    event: null
+    event_test: bool
+    friday_playlist: bool
+    lang: string
+    livetv: null
+    mecca: null
+    paused: bool
+    position: number
+    queue_rev: number
+    source: string
+    stalled: bool
+    stop_after_current: bool
+    stream_title: null
+    title: string
+    ui_rev: string
+    user_paused: bool
+    yt_id: string
+
+GET /api/v1/audio/queue -> 200
+  object
+    items: array of object
+      duration: number
+      queue_index: number
+      queued: bool
+      title: string
+      yt_id: string
+    rev: number
+
+GET /api/v1/audio/recent -> 200
+  array of object
+    duration: number
+    played_at: number
+    source: string
+    title: string
+    yt_id: string
+
+GET /api/v1/audio/sleep -> 200
+  object
+    end_of_track: bool
+    remaining_secs: null or number (depends on the host)
+
+GET /api/v1/automations/desk/status -> 200
+  object
+    alive: bool
+    last_poll_age_s: null
+    next_in_s: null
+    pause_s: number
+    reason: null
+    skip_pending: bool
+    state: null
+
+GET /api/v1/automations/desk/trigger -> 200
+  object
+    pause_s: number
+    pending: bool
+    skip: bool
+
+GET /api/v1/backup -> 200
+  object
+    copy: null
+    daily_count: number
+    daily_latest: null
+    last_restore: null
+    safety_copy: null
+
+GET /api/v1/climate -> 200
+  array of object
+    room: string
+    temp_c: number
+    humidity: number
+
+GET /api/v1/climate/walls -> 200
+  object
+    rooms: array of string
+    walls: array of object
+      address: string
+      name: null
+      room: string
+      connected: bool
+      temp_c: number
+      humidity: number
+
+GET /api/v1/displays -> 200
+  array of object
+    alert: string
+    display_id: number
+    error: string
+    error_i18n: object
+      code: string
+      values: object
+        detail: string
+    host: string
+    id: string
+    name: string
+    port: number
+    recovering: bool
+    status: null
+
+GET /api/v1/displays/alerts -> 200
+  array of object
+    id: string
+    name: string
+    alert: string
+
+GET /api/v1/downloads -> 200
+  array of object
+    bytes: null
+    error: string
+    eta_secs: null
+    percent: null
+    phase: string
+    total_bytes: null
+    yt_id: string
+
+GET /api/v1/events -> 200
+  array of object
+    action: string
+    actor: string
+    category: string
+    detail: string
+    id: number
+    result: string
+    source: string
+    ts: number
+
+GET /api/v1/favorites -> 200
+  array of object
+    duration: number
+    file: string
+    playlist_id: string
+    thumb: string
+    title: string
+    yt_id: string
+
+GET /api/v1/library -> 200
+  object
+    playlists: array of object
+      id: string
+      name: string
+      tracks: array of object
+        yt_id: string
+        title: string
+        duration: number
+
+GET /api/v1/livetv -> 200
+  array of object
+    id: string
+    is_live: bool
+    station: bool
+    title: string
+    url: string
+
+GET /api/v1/livetv/stations -> 200
+  array of object
+    id: string
+    title: string
+    group: string
+
+GET /api/v1/login -> 200
+  object
+    first_start: bool
+    problem: null
+    setup: bool
+    signed_in: bool
+    username: string
+
+GET /api/v1/start -> 200
+  object
+    step: string
+    steps: array of string
+    paused: bool
+    have: object
+      place: bool
+      sound: bool
+      calendar: bool
+      screens: bool
+      devices: bool
+
+GET /api/v1/start/methods -> 200
+  array of object
+    key: string
+    fajr_angle: number
+    isha_angle: number
+    isha_minutes: number
+    corrections: array of number
+
+GET /api/v1/login/clients -> 200
+  object
+    clients: array of object
+      id: number
+      kind: string
+      name: string
+      created: number
+      last_used: number
+      current: bool
+      undecided: bool
+
+GET /api/v1/login/screen -> 200
+  object
+    state: string
+
+GET /api/v1/login/screens -> 200
+  object
+    waiting: number
+
+GET /api/v1/playlists -> 200
+  array of object
+    id: string
+    name: string
+    url: string
+    status: string
+    message: null
+    track_count: number
+    ready_count: number
+    bytes: number
+    last_sync: null
+    shuffle: bool
+    loop: bool
+
+GET /api/v1/playlists/{id}/tracks -> 200
+  array of object
+    bytes: number
+    duration: number
+    favorite: bool
+    file: string
+    thumb: string
+    title: string
+    yt_id: string
+
+GET /api/v1/plugins -> 200
+  object
+    plugins: array of object
+      id: string
+      missing: bool
+      needs: null
+      on: bool
+    restarting: bool
+
+GET /api/v1/problems -> 200
+  array of object
+    hint: string
+    id: string
+    level: string
+    text: string
+
+GET /api/v1/radio -> 200
+  array of object
+    favorite: bool
+    id: string
+    name: string
+
+GET /api/v1/status -> 200
+  object
+    ambient: object
+      shuffle: bool
+      source: string
+      tracks: number
+    media_disk: null or object (depends on the host)
+    volume_percent: number
+
+GET /api/v1/speakers -> 200
+  object
+    available: bool
+    speakers: array (empty)
+
+GET /api/v1/sunrise -> 200
+  object
+    open: null
+    screens: number
+    now: number
+    volume: number
+    rev: number
+    path: null
+    paused: bool
+    pos: null
+    at: number
+    failed: bool
+    playing: object
+      channel: null
+      name: null
+      title: null
+      start: null
+      end: null
+      time: null
+      live: bool
+
+GET /api/v1/sunrise/channels -> 200
+  array of object
+    id: string
+    name: string
+    number: number
+    now: string
+
+GET /api/v1/system -> 200
+  object
+    arch: string
+    cores: null or number (depends on the host)
+    cpu_model: null or string (depends on the host)
+    cpu_percent: null or number (depends on the host)
+    deployed_at: null or number (depends on the host)
+    disk_percent: null or number (depends on the host)
+    disk_total_gb: null or number (depends on the host)
+    disk_used_gb: null or number (depends on the host)
+    hostname: null or string (depends on the host)
+    ip: string
+    kernel: null or string (depends on the host)
+    mem_percent: null or number (depends on the host)
+    mem_total_mb: null or number (depends on the host)
+    mem_used_mb: null or number (depends on the host)
+    os: null or string (depends on the host)
+    temp_celsius: null or number (depends on the host)
+    uptime_s: null or number (depends on the host)
+    version: string
+
+GET /api/v1/update -> 200
+  object
+    blocked: null or string (depends on the host)
+    check: null
+    installed: string
+    last: null
+    running: null
+    supported: bool
+    system_check: null
+    system_last: null
+
+GET /api/weather -> 200
+  object
+    ok: bool
+
+GET /healthz -> 200
+  object
+    db: bool
+    engine: string
+    engine_age_s: null
+    status: string
+

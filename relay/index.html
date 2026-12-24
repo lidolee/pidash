@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ozNml6l1ApRbFpdZmG3EwdZQ4JQIowyJgi1lwTX1914='; style-src 'sha256-Rk1M255GDTbPH5udvt4cLpb9+F2CXxgG6U5xVL29q4E='; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="pidash-relay" content="locate">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google – PiDash</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 1.05rem/1.5 system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; }
+  main { box-sizing: border-box; width: min(100%, 34rem); padding: 1.5rem; text-align: center; }
+  #where { font-size: clamp(1.5rem, 6vw, 2.2rem); font-weight: 700; overflow-wrap: anywhere; margin: .5rem 0 1rem; }
+  button { font: inherit; font-weight: 600; min-height: 3rem; padding: .6rem 1.4rem; border: 0; border-radius: 4px; background: CanvasText; color: Canvas; cursor: pointer; }
+  button:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PiDash</h1>
+  <p id="text" role="status">…</p>
+  <p id="where" hidden></p>
+  <button type="button" id="go" hidden></button>
+  <noscript>This page needs JavaScript. · Diese Seite braucht JavaScript.</noscript>
+</main>
+<script>
+/* The way between PiDash on the home network and Google. Runs in the browser only: this page
+   sends nothing to its server and remembers only confirmed device addresses and, until Google
+   answers, a random value. The second way, the location, is described at `toPlace`.
+
+   There: PiDash -> #client_id&scope&state&nonce&seed -> Google
+   Back:  Google -> ?code&state -> http://<device>/login/google/callback
+   `state` is "<random>~<device>".
+
+   This page computes the PKCE proof for the address it will send the code to, the device for
+   its own address. If someone swaps the address, the proof does not match and Google gives out
+   nothing for the code. So that a ready-made Google address cannot bypass this, the page only
+   takes back what it started in the same tab (`TICKET`). */
+(async () => {
+  const GOOGLE = "https://accounts.google.com/o/oauth2/v2/auth";
+  const CALLBACK = "/login/google/callback";
+  const KNOWN = "pidash-devices", TICKET = "pidash-ticket", MAX_KNOWN = 20;
+
+  const given = new URLSearchParams(location.hash.slice(1) || location.search);
+  history.replaceState(null, "", location.pathname);
+
+  const $ = id => document.getElementById(id);
+  const say = text => { $("text").textContent = text; };
+  const TEXT = {
+    en: {
+      wait: "One moment…",
+      again: "Please open PiDash and connect Google again.",
+      button: "Continue to PiDash at ",
+      ask: "Is this your PiDash? Only continue if you just opened it at this address.",
+      far: "This link does not lead to a PiDash on your home network.",
+      tab: "This was not started in this tab.",
+      about: "This page connects PiDash on your home network with Google.",
+      blocked: "Your browser blocks what this page needs.",
+      askPlace: "Send your location to this PiDash? It uses it to calculate the prayer times. Only continue if you just opened PiDash at this address.",
+      send: "Send location to ",
+      locating: "Finding your location …",
+      openPlace: "Open PiDash and enter your place there.",
+    },
+    de: {
+      wait: "Einen Moment …",
+      again: "Öffne PiDash und verbinde Google nochmals.",
+      button: "Weiter zu PiDash unter ",
+      ask: "Ist das dein PiDash? Mach nur weiter, wenn du es gerade unter dieser Adresse geöffnet hast.",
+      far: "Dieser Link führt nicht zu einem PiDash in deinem Heimnetz.",
+      tab: "Das wurde nicht in diesem Tab begonnen.",
+      about: "Diese Seite verbindet PiDash in deinem Heimnetz mit Google.",
+      blocked: "Dein Browser blockiert, was diese Seite braucht.",
+      askPlace: "Deinen Standort an dieses PiDash senden? Es berechnet daraus die Gebetszeiten. Mach nur weiter, wenn du PiDash gerade unter dieser Adresse geöffnet hast.",
+      send: "Standort senden an ",
+      locating: "Dein Standort wird bestimmt …",
+      openPlace: "Öffne PiDash und gib deinen Ort dort ein.",
+    },
+  };
+  const lang = /^de\b/i.test(navigator.language) ? "de" : "en", t = TEXT[lang];
+  document.documentElement.lang = lang;
+  say(t.wait);
+
+  /** Private addresses, and names that do not exist on the internet. */
+  function local(host) {
+    let url;
+    try { url = new URL("http://" + host); } catch (_e) { return false; }
+    // Only spelled exactly as the browser understands it: no path, no "0x7f.1".
+    if (url.host !== host || url.username || url.password) return false;
+    const name = url.hostname;
+    if (name.startsWith("[")) return /^\[(::1\]|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/.test(name);
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(name))
+      return /^(10|127|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\./.test(name);
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*$/.test(name)) return false;
+    return !name.includes(".") || /\.(lan|local|home\.arpa|internal|home|localdomain|fritz\.box)$/.test(name);
+  }
+  const target = state => state.slice(state.lastIndexOf("~") + 1);
+
+  const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  const sha256 = async text => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+
+  function known() {
+    try {
+      const list = JSON.parse(localStorage.getItem(KNOWN));
+      return Array.isArray(list) ? list : [];
+    } catch (_e) { return []; }
+  }
+  /** Shows the address in large type and waits for a real click. */
+  function ask(host, text, button) {
+    $("where").textContent = host;
+    $("where").hidden = $("go").hidden = false;
+    $("go").textContent = button + host;
+    say(text);
+    return new Promise(done => $("go").addEventListener("click", e => { if (e.isTrusted) done(); }));
+  }
+  async function confirmed(host) {
+    if (known().includes(host)) return;
+    await ask(host, t.ask, t.button);
+    try { localStorage.setItem(KNOWN, JSON.stringify([host, ...known()].slice(0, MAX_KNOWN))); } catch (_e) { /* it just asks again */ }
+  }
+
+  async function toGoogle() {
+    const state = given.get("state"), host = target(state);
+    if (!state.includes("~") || !local(host)) return say(t.far);
+    await confirmed(host);
+    const ticket = hex(crypto.getRandomValues(new Uint8Array(16)));
+    sessionStorage.setItem(TICKET, ticket);
+    const verifier = hex(await sha256(given.get("seed") + "~" + host));
+    const challenge = btoa(String.fromCharCode(...await sha256(verifier)));
+    const q = new URLSearchParams({
+      client_id: given.get("client_id"),
+      redirect_uri: location.origin + location.pathname,
+      response_type: "code",
+      scope: given.get("scope"),
+      state: ticket + "." + state,
+      nonce: given.get("nonce"),
+      code_challenge: challenge.replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, ""),
+      code_challenge_method: "S256",
+      // The person picks the account. With `consent`, connecting a second time also grants
+      // offline access.
+      prompt: "select_account consent",
+      access_type: "offline",
+    });
+    location.replace(GOOGLE + "?" + q);
+  }
+
+  function toDevice() {
+    const ticket = sessionStorage.getItem(TICKET);
+    sessionStorage.removeItem(TICKET);
+    const [mine, ...rest] = given.get("state").split(".");
+    const state = rest.join("."), host = target(state);
+    if (!ticket || mine !== ticket) return say(t.tab + " " + t.again);
+    if (!local(host)) return say(t.again);
+    const q = new URLSearchParams({ state });
+    for (const k of ["code", "error", "iss"]) if (given.has(k)) q.set(k, given.get(k));
+    location.replace("http://" + host + CALLBACK + "?" + q);
+  }
+
+  /* PiDash -> #locate&state -> question -> http://<device>/start#place&state. Browsers give the
+     location only to https pages. It goes after `#`, so no server sees it, and is rounded to
+     three decimals (about 100 m). The page asks every time, even for known devices; PiDash checks
+     whether `state` belongs to a request of its own. */
+  async function toPlace() {
+    document.title = "PiDash";
+    const state = given.get("state") || "", host = target(state);
+    if (!/^[0-9a-f]{32}~/.test(state) || !local(host)) return say(t.far + " " + t.openPlace);
+    await ask(host, t.askPlace, t.send);
+    $("go").hidden = true;
+    say(t.locating);
+    const place = await new Promise(done => {
+      const none = () => done("none");   // denied or not found: PiDash asks for the place
+      if (!navigator.geolocation) return none();
+      navigator.geolocation.getCurrentPosition(
+        ({ coords: c }) => done(c.latitude.toFixed(3) + "," + c.longitude.toFixed(3)), none,
+        { timeout: 20000, maximumAge: 600000 });
+    });
+    location.replace("http://" + host + "/start#" + new URLSearchParams({ place, state }));
+  }
+
+  if (top !== self) return say(t.again);   // not inside another site's frame: the click must be real
+  try {
+    if (given.has("locate")) await toPlace();
+    else if (given.has("seed") && given.has("state")) await toGoogle();
+    else if (given.has("state")) toDevice();
+    else say(t.about + " " + t.again);
+  } catch (_e) { say(t.blocked + " " + t.again); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "PiDash TV",
+  "version": "1.4.3",
+  "description": "__MSG_description__",
+  "default_locale": "en",
+  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["https://www.sunrisetv.ch/*", "http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/", "http://*/?*"],
+      "js": ["local.js", "wall.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.sunrisetv.ch/*"],
+      "js": ["sync.js", "frame.js", "sunrise.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

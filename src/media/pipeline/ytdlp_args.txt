@@ -1,0 +1,24 @@
+# title
+[
+    "--no-warnings",
+    "--no-playlist",
+    "--skip-download",
+    "--socket-timeout",
+    "30",
+    "--print",
+    "%(id)s\t%(is_live)s\t%(title)s",
+    "--",
+    "https://www.youtube.com/watch?v=gCNeDWCI0vo",
+]
+# streams
+[
+    "--no-warnings",
+    "--no-playlist",
+    "--socket-timeout",
+    "30",
+    "-f",
+    "bestvideo[height<=1080][protocol^=m3u8][vcodec^=avc1]+bestaudio[protocol^=m3u8]/bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]/best[height<=1080][protocol^=m3u8][vcodec^=avc1][acodec^=mp4a]",
+    "-j",
+    "--",
+    "https://www.youtube.com/watch?v=gCNeDWCI0vo",
+]

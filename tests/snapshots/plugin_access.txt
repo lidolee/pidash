@@ -1,0 +1,66 @@
+DELETE /api/v1/devices/desk: owner
+DELETE /api/v1/devices/hue: owner
+DELETE /api/v1/devices/ikea: owner
+DELETE /api/v1/devices/sunrise: owner
+DELETE /api/v1/livetv/{id}: owner, API key
+DELETE /api/v1/profile/connections/{id}: owner after a recent password check
+DELETE /api/v1/profile/outlook: owner
+DELETE /api/v1/speakers/{id}: owner, API key
+GET /api/appointments: owner, API key, screen
+GET /api/today: owner, API key, screen
+GET /api/v1/audio/sync: owner, API key
+GET /api/v1/automations/desk/status: owner, API key
+GET /api/v1/automations/desk/trigger: owner, API key
+GET /api/v1/climate: owner, API key
+GET /api/v1/climate/walls: owner, API key
+GET /api/v1/displays: owner, API key
+GET /api/v1/displays/alerts: owner, API key, screen
+GET /api/v1/livetv: owner, API key
+GET /api/v1/livetv/stations: owner, API key
+GET /api/v1/motion: owner, API key
+GET /api/v1/profile/connections: owner
+GET /api/v1/profile/outlook: owner
+GET /api/v1/speakers: owner, API key
+GET /api/v1/start/methods: owner, API key
+GET /api/v1/start/sound: owner, API key
+GET /api/v1/start/times: owner, API key
+GET /api/v1/sunrise: owner, API key, screen
+GET /api/v1/sunrise/channels: owner, API key
+GET /api/v1/sunrise/programme: owner, API key
+GET /api/v1/youtube/search: owner, API key
+GET /api/weather: owner, API key, screen
+GET /livetv/hls/{file}: owner, API key, screen
+GET /livetv/mecca/{file}: owner, API key, screen
+GET /livetv/poster/{file}: owner, API key, screen
+GET /login/google/calendar: owner after a recent password check
+GET /login/google/callback: everyone
+GET /settings/calendars: owner, API key
+POST /api/test/{event}: owner, API key
+POST /api/v1/audio/calibrate: owner, API key
+POST /api/v1/audio/sync: owner, API key
+POST /api/v1/automations/desk/pause: owner, API key
+POST /api/v1/automations/desk/skip: owner, API key
+POST /api/v1/automations/desk/trigger: owner, API key
+POST /api/v1/devices/hue: owner
+POST /api/v1/devices/ikea: owner
+POST /api/v1/devices/sunrise: owner
+POST /api/v1/displays/search: owner, API key
+POST /api/v1/displays/{id}: owner, API key
+POST /api/v1/livetv: owner, API key
+POST /api/v1/livetv/stop: owner, API key
+POST /api/v1/livetv/trim: owner, API key
+POST /api/v1/livetv/{id}/play: owner, API key
+POST /api/v1/profile/connections: owner after a recent password check
+POST /api/v1/profile/outlook: owner after a recent password check
+POST /api/v1/speakers: owner, API key
+POST /api/v1/speakers/{id}/volume: owner, API key
+POST /api/v1/sunrise/channels: owner, API key, screen
+POST /api/v1/sunrise/close: owner, API key, screen
+POST /api/v1/sunrise/control: owner, API key
+POST /api/v1/sunrise/failed: owner, API key, screen
+POST /api/v1/sunrise/open: owner, API key
+POST /api/v1/sunrise/play: owner, API key
+POST /api/v1/sunrise/state: owner, API key, screen
+PUT /api/v1/climate/walls/{address}: owner, API key
+PUT /api/v1/displays: owner, API key
+PUT /api/v1/profile/connections/{id}: owner

@@ -1,0 +1,14 @@
+[Unit]
+Description=PiDash: security updates of the system install themselves
+# Enabled = the device installs them by itself; PiDash asks in its own night
+# (pidash-update-auto.service says what this timer adds).
+
+[Timer]
+# Once a day, in UTC on the image; not all devices at the same minute.
+OnCalendar=*-*-* 02:30
+RandomizedDelaySec=90min
+# A device that was off at that time catches up after the start.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
