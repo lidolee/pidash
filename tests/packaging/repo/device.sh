@@ -3,7 +3,9 @@
 #   fresh                 as in docs/install.md, broken version, GitHub not reachable
 #   keys                  with yt-dlp but without YouTube; change of the signing key
 #   old-with-youtube, old-without-youtube
-#                         from the older version by its own updater, first to a broken version
+#                         from the older version by its own updater, first to a broken version.
+#                         The older version is called 0.12.0 here whatever it is (test-repo.sh);
+#                         what it lacked is read from its packages
 #   snapcast              its units follow the switch, with fake audio tools (repo/fake-audio.sh)
 #   snapcast-reboot       the same device after a reboot while Snapcast is off; at the end the
 #                         real WirePlumber of the user pidash, for Bluetooth without a seat
@@ -317,7 +319,11 @@ old-*)
     dnf -q -y install "$@" >/tmp/log 2>&1 || tail /tmp/log
     systemctl start pidash pidash-update.path
     before=$(handled)
-    check "0.12.0: a home without the WirePlumber setting" "yes no" "$([ -d /home/pidash ] && echo yes) $([ -e $HEADLESS ] && echo yes || echo no)"
+    # The real 0.12.0 had neither the WirePlumber setting nor a package for yt-dlp. A newer
+    # version to update from has both, and must then have set them up itself.
+    if rpm -ql pidash | grep -qxF /usr/share/pidash/wireplumber/50-pidash-headless.conf; then headless "0.12.0"
+    else check "0.12.0: a home without the WirePlumber setting" "yes no" "$([ -d /home/pidash ] && echo yes) $([ -e $HEADLESS ] && echo yes || echo no)"; fi
+    old_ytdlp=$(version pidash-ytdlp)
     [ "$scenario" = old-with-youtube ] && radio "0.12.0"
     publish 0.12.9; request install
     check "broken version: rolled back by the old updater" "rolled_back 0.12.0 active" "$(get last result) $(version pidash) $(systemctl is-active pidash)"
@@ -338,7 +344,11 @@ old-*)
     check "own package source stays" "$(cat /tmp/own.repo)" "$(cat /etc/yum.repos.d/pidash.repo)"
     radio "after the update"
     if [ "$scenario" = old-with-youtube ]; then
-        check "yt-dlp came along with the broken version and stayed" "0.12.9 /usr/libexec/pidash/bin/yt-dlp" "$(version pidash-ytdlp) $(running_env PIDASH_YTDLP)"
+        if [ -z "$old_ytdlp" ]; then
+            check "yt-dlp came along with the broken version and stayed" "0.12.9 /usr/libexec/pidash/bin/yt-dlp" "$(version pidash-ytdlp) $(running_env PIDASH_YTDLP)"
+        else
+            check "yt-dlp of the older version is unchanged and was not downloaded again" "$old_ytdlp /usr/libexec/pidash/bin/yt-dlp" "$(version pidash-ytdlp) $(running_env PIDASH_YTDLP)"
+        fi
         dnf -q -y remove pidash-youtube >/dev/null 2>&1
         check "pidash-youtube removed" "" "$(version pidash-youtube)"
         check "service runs" active "$(systemctl is-active pidash)"

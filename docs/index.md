@@ -3,6 +3,8 @@
 PiDash shows prayer times and appointments on a wall display and plays the call to prayer and music in the home. It runs on one device in
 your home network.
 
+![The PiDash wall display: date, clock and weather on top, the song that is playing and the volume, below them the six prayer times of the day and the upcoming appointments](images/wall-display.png)
+
 ## Using PiDash
 
 - [Installation](install.md): Raspberry Pi image, packages, first steps, updates

@@ -1,7 +1,13 @@
 # A device as after installing AlmaLinux 10, with systemd.
 ARG IMAGE
 FROM ${IMAGE}
+# One difference to a device, the last line: root may read /etc/shadow and /etc/gshadow as their
+# owner. AlmaLinux has them without any permission, and PAM's unix_chkpwd reads them by its
+# capabilities. A host with AppArmor (Ubuntu 24.04, so the runners of GitHub) confines that program
+# by its path, in containers too, and denies the capabilities: no user manager would start there
+# ("Failed to set up PAM session", device.sh snapcast).
 RUN dnf -y -q install systemd python3 openssl dnf-plugins-core sudo procps-ng && dnf clean all \
  && systemctl mask systemd-logind.service getty.target console-getty.service systemd-resolved.service \
-    systemd-ask-password-console.path systemd-ask-password-wall.path systemd-userdbd.socket
+    systemd-ask-password-console.path systemd-ask-password-wall.path systemd-userdbd.socket \
+ && chmod 0400 /etc/shadow /etc/gshadow
 CMD ["/sbin/init"]

@@ -10,9 +10,7 @@ Prayer times, appointments and music for the home: a wall display and a sound sy
 PiDash calculates the prayer times on the device, plays the call to prayer on your speakers, and in between plays your music. You control it
 from the browser of any phone or computer in your home network. It needs no cloud account.
 
-<!-- Screenshot of the wall display. Save it as docs/images/wall-display.png and remove this comment:
-![Wall display with prayer times, clock and appointments](docs/images/wall-display.png)
--->
+![The PiDash wall display: date, clock and weather on top, the song that is playing and the volume, below them the six prayer times of the day and the upcoming appointments](docs/images/wall-display.png)
 
 ## Features
 
@@ -38,6 +36,14 @@ Some plugins need an optional package or a device; [the table in the plugin arch
 says which.
 
 The interface speaks English and German. An [HTTP API](docs/api.md) with keys serves other programs, for example a Stream Deck.
+
+<p>
+  <img src="docs/images/app-home.png" width="300" alt="The web app on a phone, start page: next prayer, the song that is playing with its controls, favorites and playlists">
+  &nbsp;
+  <img src="docs/images/app-listen.png" width="300" alt="The web app on a phone, player: search, playlists, radio stations and live TV">
+</p>
+
+The wall display also fits a screen that hangs upright: [the same display in portrait](docs/images/wall-portrait.png).
 
 ## Install
 

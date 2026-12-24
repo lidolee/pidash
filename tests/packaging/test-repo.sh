@@ -10,21 +10,45 @@
 # podman and network access: the AlmaLinux mirrors, and once ffmpeg from GitHub (kept in
 # ~/.cache/pidash).
 #
-# PIDASH_OLD_REF: commit to update from. Default: the one that set the version before the present
-# one, which is what devices have. Without such a commit (shallow clone) the present state.
+# The version to update from is the newest older one that this clone knows: the release tag of a
+# version below the present one, or the commit that set such a version, whichever is newer (the tag
+# when both are the same version). PIDASH_OLD_REF names another commit.
+#
+# A clone that knows no older version (the first public version, a shallow clone) updates from the
+# PRESENT STATE instead and says so at the start and at the end. That still proves what the
+# scenarios old-* are about (installed by hand, own package source, broken version, change of
+# key), but by the present updater: the way up from a version that is really older is then not
+# tested. What an older version lacked (0.12.0: the WirePlumber setting, the packages pidash-ytdlp,
+# pidash-ffmpeg and pidash-release, the root helper) device.sh reads from its packages.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 here="$root/tests/packaging/repo"
 image="${EL10_IMAGE:-quay.io/almalinuxorg/almalinux:10}"
 [ $# -gt 0 ] || set -- fresh keys old-with-youtube old-without-youtube snapcast
 
-old="${PIDASH_OLD_REF:-$(git -C "$root" log --format=%H -G'^Version:' -- packaging/rpm/pidash.spec | sed -n 2p)}"
-# A version that is not committed yet: the last commit that set one is the old version.
-if [ -z "${PIDASH_OLD_REF:-}" ] && ! git -C "$root" diff --quiet HEAD -G'^Version:' -- packaging/rpm/pidash.spec; then
-  old="$(git -C "$root" log -1 --format=%H -G'^Version:' -- packaging/rpm/pidash.spec)"
+spec=packaging/rpm/pidash.spec
+version_in() { sed -n 's/^Version:[[:space:]]*//p' | head -n 1; }
+# <a> <b>: version a is lower than b
+lower() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]; }
+present="$(version_in <"$root/$spec")"
+old="${PIDASH_OLD_REF:-}"
+if [ -z "$old" ]; then
+  old_version=
+  # Tags first: of a tag and a commit with the same version, the tag is what was released.
+  for ref in $(git -C "$root" tag --list 'v[0-9]*' --sort=-version:refname 2>/dev/null) \
+    $(git -C "$root" log --format=%H -G'^Version:' -- "$spec" 2>/dev/null); do
+    v="$(git -C "$root" show "$ref:$spec" 2>/dev/null | version_in || :)" # a tag from before this file
+    { [ -n "$v" ] && lower "$v" "$present"; } || continue
+    if [ -z "$old" ] || lower "$old_version" "$v"; then old=$ref; old_version=$v; fi
+  done
 fi
-[ -n "$old" ] || { echo "test-repo: NO OLDER VERSION in this clone, updating from the present state" >&2; old=HEAD; }
-echo "== old version: $(git -C "$root" log -1 --format='%h %s' "$old")"
+no_older="NO OLDER VERSION in this clone: old-* update from the present state ($present), not from a version before it"
+if [ -n "$old" ]; then
+  echo "== old version: $(git -C "$root" show "$old:$spec" | version_in), $(git -C "$root" log -1 --format='%h %s' "$old")"
+else
+  echo "== $no_older" >&2
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning title=Updates end to end::$no_older"
+fi
 
 ff="${XDG_CACHE_HOME:-$HOME/.cache}/pidash/third-party-$(uname -m)"
 bash "$root/.github/scripts/third-party-tools.sh" "$ff"
@@ -39,9 +63,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 mkdir -p "$W"/{old,new,out,log}
-git -C "$root" archive "$old" | tar x -C "$W/old"
 # The working tree, not only what is committed.
 (cd "$root" && git ls-files -z --cached --others --exclude-standard | tar c --null --ignore-failed-read -T - 2>/dev/null) | tar x -C "$W/new"
+if [ -n "$old" ]; then git -C "$root" archive "$old" | tar x -C "$W/old"; else cp -a "$W/new/." "$W/old/"; fi
 
 echo "== build and sign the releases"
 podman run --rm --name "$name-build" --security-opt label=disable -v "$W":/w -v "$ff":/ff:ro \
@@ -94,5 +118,6 @@ for scenario; do
   if [ "$(cat "$W/log/$scenario.rc")" = 0 ]; then echo "== $scenario: passed"; else echo "== $scenario: FAILED"; rc=1; fi
   cat "$W/log/$scenario"
 done
+[ -n "$old" ] || echo "== $no_older" >&2
 echo "== after $SECONDS s"
 exit $rc
