@@ -84,7 +84,10 @@ it anyway; see [SECURITY.md](../SECURITY.md).
 
 ### Good to know
 
-- To protect the card, logs, temporary files and the browser cache are kept in memory. After a restart, old logs are gone.
+- Logs and temporary files are kept in memory, to spare the drive. After a restart, old logs are gone.
+- The cache of the browser on the screen is kept in memory when the system runs from an SD card (a drive the system
+  calls `/dev/mmcblk…`), and on the drive when it runs from an SSD.
+- `README.txt` on the small partition of the drive says in short what the files there are for.
 - [Live TV and similar pages](#video-on-the-devices-own-screen) need one more step on the device's own screen.
 
 ## Existing AlmaLinux or Rocky Linux 10
@@ -350,6 +353,16 @@ The image enables `pidash-boot-access.service`, which takes keys and the account
 ([SSH](#ssh)); a package installation does not.
 
 The script downloads the AlmaLinux image for Raspberry Pi, checks its checksum and creates `pidash-pi-VERSION.img.xz`.
+It installs the updates of AlmaLinux of that day, kernel and firmware included, so two builds of the same version on
+different days differ in them; `pidash-pi-VERSION.packages.txt` next to the image and the output of the script list every
+package with its version.
+
+With signed packages, the script expects `pidash-repository.tar.gz` of the same release in the folder and stops without it:
+from it the device learns the list of versions it starts from, and refuses older ones. With unsigned packages and no such
+file the script goes on, says `REHEARSAL`, and the image accepts any signed list: fine for trying, not for handing out.
+
+`root` has no password in the image, not even a locked one, and no other account has one. A keyboard on the device or a
+cable on the serial port still reaches a login prompt, but there is no password that it would accept.
 
 To offer the image in Raspberry Pi Imager, set `PIDASH_IMAGE_URL` to the https address of a folder on your web server while building.
 Then upload the image, `os_list.json` and `icon-192.png` there and enter the address of `os_list.json` in Imager as in

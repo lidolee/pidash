@@ -77,7 +77,10 @@ Then start the workflow **Project page** by hand. It publishes the documentation
 ### Rehearsal
 
 Start the workflow **Release** by hand on `master`. It builds and checks everything including the image, but signs and publishes nothing.
-The image is available as an artifact of the run: write it to a card and try it on a real device.
+The image is available as an artifact of the run: write it to a card and try it on a real device. Its packages are not
+signed and it has no list of versions to start from (`/var/lib/pidash-update/revision`); the step **Build** says so in a
+line that starts with `image.sh: REHEARSAL`. In a release the same step stops if that list cannot be written. Both runs
+print every package of the image with its version, since the updates of AlmaLinux are those of the day of the build.
 
 ## For each version
 
@@ -172,7 +175,8 @@ The workflows take owner and name from GitHub (`github.repository`), so `.github
 - [ ] **Documentation pages.** `repo=` in `.github/scripts/build-docs.sh`; `git-repository-url` in `docs/site/book.toml`, and
       `site-url` there if the repository is not called `pidash`.
 - [ ] **Texts.** The addresses and `--repo lidolee/pidash` in `README.md` (also the badges), `CONTRIBUTING.md`, `SECURITY.md`,
-      `docs/install.md`, `docs/development.md` and this page, and the links in `.github/ISSUE_TEMPLATE/config.yml`.
+      `docs/install.md`, `docs/development.md`, `packaging/image/README.txt` and this page, and the links in
+      `.github/ISSUE_TEMPLATE/config.yml`.
 - [ ] **Relay page.** `PAGE` in `src/relay.rs` names the copy of `relay/` that this project's maintainer runs. Upload your own
       copy and enter its address there and in `SECURITY.md` and `docs/google-calendar.md`, or say that you rely on this one.
 - [ ] **GitHub.** The settings under [Settings on GitHub](#settings-on-github), then the [rehearsal](#rehearsal).
