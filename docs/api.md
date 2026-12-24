@@ -14,7 +14,7 @@ On this page:
 - [Music library](#music-library)
 - [Live TV](#live-tv)
 - [Live events](#live-events)
-- [Setup guide](#setup-guide)
+- [Setup](#setup)
 - [Devices](#devices)
 - [Calendars](#calendars)
 - [Event log](#event-log)
@@ -105,7 +105,7 @@ The running service picks up changes within two seconds.
 
 | Endpoint | Body → answer |
 |---|---|
-| `GET /api/v1/login` | → `{"setup","first_start","signed_in","username","problem"}`. `setup`: there is no account yet; `first_start`: the setup guide is not finished |
+| `GET /api/v1/login` | → `{"setup","first_start","signed_in","username","problem"}`. `setup`: there is no account yet; `first_start`: the setup is not finished |
 | `POST /api/v1/login` | `{"username","password"}` → 204 with cookie; 403 `wrong_login`, 429 |
 | `GET /api/v1/login/setup-code` | → `{"code","url","qr":{"size","path"}}`. Valid for 10 minutes; 409 if there is an account |
 | `POST /api/v1/login/setup` | `{"code","username","password"}` → 204 with cookie; 400, 403, 409, 429 |
@@ -265,7 +265,7 @@ How downloads work: [media-library.md](media-library.md).
 With `?wall=1` a wall display also gets `climate` (climate of its room, or `null`), `appointments` and `weather` (load
 again). `&room=<name>` sets the room and overrides the one chosen in the settings.
 
-## Setup guide
+## Setup
 
 | Endpoint | Description |
 |---|---|
@@ -290,7 +290,7 @@ All devices are optional. The interface only shows what has been set up.
 | Endpoint | Description |
 |---|---|
 | `GET /api/v1/devices` | `{"displays","desk","hue","ikea","speaker","sunrise"}`, each `true` or `false` |
-| `POST /api/v1/devices/{ikea\|hue\|sunrise}` | `{}` or `{"address":"192.168.1.20"}` → 204. Starts pairing a hub, or turns Sunrise TV on. Only private IPv4 addresses |
+| `POST /api/v1/devices/{ikea\|hue\|sunrise}` | `{}` or `{"address":"192.0.2.10"}` → 204. Starts pairing a hub, or turns Sunrise TV on. The address here is a placeholder: only private IPv4 addresses are accepted |
 | `GET /api/v1/devices/pairing` | `{"hub","state","error","left","address"}`; `state`: `idle`, `searching`, `press`, `done`, `failed`, `cancelled` |
 | `DELETE /api/v1/devices/pairing` | Cancels |
 | `DELETE /api/v1/devices/{ikea\|hue\|sunrise\|desk}` | Removes it here. The hub keeps its own entry |
@@ -356,11 +356,11 @@ the picture one minute before a call to prayer and opens it again afterwards.
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/v1/sunrise` | State of the player, its position and the current programme |
+| `GET /api/v1/sunrise` | State of the player, its position and the current program |
 | `POST /api/v1/sunrise/open`, `/close` | On all screens → 204; opening gives 409 around a call to prayer |
 | `GET /api/v1/sunrise/channels` | `[{"id","name","number","now"}]` |
-| `GET /api/v1/sunrise/programme?channel=&from=` | Programme of 24 hours from `from` (epoch seconds), up to now, at most eight days back |
-| `POST /api/v1/sunrise/play` | `{"channel","event"?}`: live, or a programme from the start |
+| `GET /api/v1/sunrise/programme?channel=&from=` | Program guide of 24 hours from `from` (epoch seconds), up to now, at most eight days back |
+| `POST /api/v1/sunrise/play` | `{"channel","event"?}`: live, or a program from the start |
 | `POST /api/v1/sunrise/control` | `"pause"`, `"play"`, `"start"`, `"live"`, `{"seek":seconds}` or `{"volume":0–100}` |
 | `POST /api/v1/sunrise/channels`, `/failed`, `/state` | Reports from the extension |
 
@@ -411,8 +411,8 @@ outside that period or more than 5 minutes ahead is replaced by the current time
 | Path | Content |
 |---|---|
 | `/` | Wall display. Phones are sent to `/home`; `/?wall` shows it on any device |
-| `/home`, `/listen`, `/devices`, `/settings`, `/settings/{prayer\|calendars\|speakers\|screens\|devices\|appearance\|account\|system\|help}` | App |
-| `/start`, `/login` | Setup guide, sign-in |
+| `/home`, `/listen`, `/devices`, `/settings`, `/settings/{prayer\|calendars\|speakers\|screens\|devices\|features\|appearance\|account\|system\|help}` | App |
+| `/start`, `/login` | Setup, sign-in |
 | `/fonts/…`, `/media/…` | Files from disk |
 | `/ext/pidash-tv/…` | Packed extension for Sunrise TV |
 

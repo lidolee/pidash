@@ -126,7 +126,7 @@ pub fn log_event_at(
 /// Volume change on the speaker. If it follows one by the same actor within 5 s, it replaces
 /// that one: dragging the slider is one action, not twenty.
 pub fn log_volume(db: &Db, actor: &str, detail: &str) {
-    const ACTION: &str = "bt_lautstärke";
+    const ACTION: &str = "bt_volume";
     let ts = now();
     // Update the same row instead of deleting and inserting: one commit.
     let changed = db.lock().execute(
@@ -259,6 +259,20 @@ mod tests {
 
         // The limit applies.
         assert_eq!(list_events(&db, 2, None, None).len(), 2);
+    }
+
+    #[test]
+    fn dragging_the_volume_is_one_entry_under_the_current_name() {
+        let db = mem();
+        log_volume(&db, "manual", "40%");
+        log_volume(&db, "manual", "45%");
+        log_volume(&db, "external", "50%");
+        let rows: Vec<_> = list_events(&db, 50, None, None)
+            .into_iter()
+            .map(|e| (e.action, e.actor, e.detail.unwrap()))
+            .collect();
+        let row = |actor: &str, detail: &str| ("bt_volume".into(), actor.into(), detail.into());
+        assert_eq!(rows, [row("external", "50%"), row("manual", "45%")]);
     }
 
     // ---------- Retention and index ----------

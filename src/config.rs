@@ -180,7 +180,7 @@ impl Default for Settings {
             longitude: 8.5417,
             timezone: "Europe/Zurich".to_string(),
 
-            // 16.2° matches the IVWP reference table best (every day within ±2 min).
+            // 16.2° is tuned to prayer tables used in Switzerland (every day within ±2 min).
             fajr_angle: 16.2,
             isha_angle: 16.2,
             madhab: "shafi".to_string(),

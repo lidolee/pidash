@@ -13,9 +13,10 @@ const HIST_ACTORS = ["manual","automatic","routine","external","system"];
 // "beobachtet" = observed on the snapserver; "gemeldet" = reported from outside (ingest). Makes
 // external rows, which can be forged, distinguishable from real PiDash actions.
 const srcText = s => s === "intern" ? "" : T.hist.src[s] || s;
-/* Older entries (kept for 90 days) still contain German results and details; here they become the
-   current ones. Details per action, so that names from user data (playlists, titles) are never
-   translated. */
+/* Older entries (kept for 90 days) still contain German actions, results and details; here they
+   become the current ones. Details per action, so that names from user data (playlists, titles)
+   are never translated. */
+const OLD_ACTION = { "bt_lautstärke": "bt_volume", gespeichert: "saved", quelle: "ambient_source", "kalibrier-klick": "calibration-click", blink_ende: "blink_end" };
 const OLD_RESULT = { fehler: "error", gestartet: "started", angefordert: "requested", Warnsignal: "warning signal" };
 const onOff = d => ({ an: T.on, on: T.on, aus: T.off, off: T.off })[d] || d;
 const DETAIL = {
@@ -24,7 +25,7 @@ const DETAIL = {
   test_trigger: d => / noch nie gesehen$/.test(d) ? T.server.log_never
     : d.replace(/^\S+-Poll vor (-?\d+)s$/, (_, n) => T.server.log_poll(n)),
   library_import: d => d.replace(/^(\d+) Playlists neu, (\d+) Tracks$/, (_, lists, links) => T.server.log_import({ lists, links })),
-  "bt_lautstärke": d => d.replace(/ · (?:stumm|muted)$/, () => " · " + T.muted),
+  bt_volume: d => d.replace(/ · (?:stumm|muted)$/, () => " · " + T.muted),
 };
 
 // An error is a state of its own with "Retry", neither "loading" nor "No events".
@@ -35,7 +36,8 @@ function histError(msg){
 function histRows(rows){
   const body = rows.map(e=>{
     const cl = T.hist.cat[e.category]||e.category;
-    const al = T.hist.act[e.category+":"+e.action]||T.hist.act[e.action]||e.action;
+    const action = OLD_ACTION[e.action] || e.action;
+    const al = T.hist.act[e.category+":"+action]||T.hist.act[action]||e.action;
     const wl = T.hist.who[e.actor]||e.actor;
     // Class only from a fixed allowlist (attribute context, never the raw server value).
     const wc = HIST_ACTORS.includes(e.actor) ? e.actor : "external";
@@ -43,7 +45,7 @@ function histRows(rows){
     // Checks the stored value: German (older entries) or English.
     const bad = e.result && /fehler|verfehlt|n\/a|error|fail|missed/i.test(e.result);
     const result = T.hist.result[OLD_RESULT[e.result] || e.result] || e.result || "";
-    const detail = said(e, "detail") !== e.detail ? said(e, "detail") : e.detail && DETAIL[e.action] ? DETAIL[e.action](e.detail) : e.detail;
+    const detail = said(e, "detail") !== e.detail ? said(e, "detail") : e.detail && DETAIL[action] ? DETAIL[action](e.detail) : e.detail;
     return '<tr>'+
       '<td class="hist-time">'+esc(fmtTs(e.ts))+'</td>'+
       '<td class="hist-cat">'+esc(cl)+'</td>'+

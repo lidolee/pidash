@@ -19,16 +19,16 @@ PiDash serves the packed extension itself: `/ext/pidash-tv/updates.xml` and
 ```json
 { "ExtensionSettings": { "liciokckgdihlfopejfabcnbdadcakaf": {
     "installation_mode": "force_installed",
-    "update_url": "http://192.168.1.20/ext/pidash-tv/updates.xml",
+    "update_url": "http://192.0.2.10/ext/pidash-tv/updates.xml",
     "override_update_url": true,
     "runtime_blocked_hosts": ["http://*"],
-    "runtime_allowed_hosts": ["http://192.168.1.20"] } },
+    "runtime_allowed_hosts": ["http://192.0.2.10"] } },
   "AutoplayAllowlist": ["https://www.sunrisetv.ch"],
   "InsecureContentAllowedForUrls": ["https://www.sunrisetv.ch"],
   "LocalNetworkAccessAllowedForUrls": ["https://www.sunrisetv.ch"] }
 ```
 
-`192.168.1.20` stands for your PiDash, by address or by name, exactly as the screen opens it. The
+`192.0.2.10` stands for your PiDash, by address or by name, exactly as the screen opens it. The
 extension has no fixed address of its own, so `override_update_url` is needed for updates. The two
 `runtime_…` lines are optional: they limit the extension to this one PiDash.
 

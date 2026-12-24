@@ -51,15 +51,6 @@ fn checked_after(base: DateTime<Tz>, minutes: i64) -> Option<DateTime<Tz>> {
 /// Label of the Friday morning sound (not a call to prayer).
 const FRIDAY_MORNING: &str = crate::announce::FRIDAY_MORNING[0];
 
-/// Display name of an event (internally, one of them is in German).
-pub fn label(l: &str) -> &str {
-    if l == FRIDAY_MORNING {
-        "Friday morning"
-    } else {
-        l
-    }
-}
-
 /// All sound events of a calendar day (without sunrise).
 fn events_for_date(date: NaiveDate, s: &Settings, tz: Tz, c: &Computed) -> Vec<Event> {
     let mut out = Vec::new();
@@ -250,7 +241,7 @@ fn prayer_near(s: &Settings, now: DateTime<Utc>, margin: i64) -> Option<String> 
     // Round up to full minutes, otherwise the minute named would still be blocked.
     Some(format!(
         "Too close to a prayer ({} at {}). Please try again after {}.",
-        label(&first.label),
+        first.label,
         hhmm(first.epoch),
         hhmm(free + 59)
     ))
@@ -315,9 +306,9 @@ mod tests {
         let evs = events_for_date(d, &s, TZ, &computed(d));
         assert_eq!(evs.len(), 6); // 5 prayers + Friday morning
         let labels: Vec<&str> = evs.iter().map(|e| e.label.as_str()).collect();
-        assert!(labels.contains(&"Freitag früh"));
+        assert!(labels.contains(&"Friday morning"));
         assert!(
-            !labels.contains(&"Freitag nach Dhuhr"),
+            !labels.contains(&"Friday after Dhuhr"),
             "a playlist, not a sound"
         );
     }
@@ -377,7 +368,7 @@ mod tests {
                 "1793894700 adhan.mp3 Maghrib",
                 "1793900220 adhan.mp3 Isha",
                 "1793940120 adhan_fajr.mp3 Fajr",
-                "1793941200 friday_morning.mp3 Freitag früh",
+                "1793941200 friday_morning.mp3 Friday morning",
                 "1793963520 adhan.mp3 Dhuhr",
                 "1793972340 adhan.mp3 Asr",
                 "1793981040 adhan.mp3 Maghrib",
@@ -582,7 +573,7 @@ mod tests {
         // Thu 2026-11-05 -> tomorrow is Friday, Nov 6.
         let evs = audio_events_at(&s, Utc.with_ymd_and_hms(2026, 11, 5, 12, 0, 0).unwrap());
         assert_eq!(evs.len(), 16); // 15 prayers + Friday morning (after Dhuhr = playlist)
-        let friday = evs.iter().find(|e| e.label == "Freitag früh").unwrap();
+        let friday = evs.iter().find(|e| e.label == "Friday morning").unwrap();
         assert_eq!(local_hour(friday).0, 6);
     }
 
@@ -696,7 +687,7 @@ mod tests {
         clock.advance(TimeDelta::days(1));
         let evs = audio_events_at(&s, clock.now_utc());
         assert_eq!(evs.len(), 16);
-        let friday = evs.iter().find(|e| e.label == "Freitag früh").unwrap();
+        let friday = evs.iter().find(|e| e.label == "Friday morning").unwrap();
         assert_eq!(zurich_hour(friday), (6, 1), "Friday, Mar 27 is still CET");
         // Sat Mar 28: yesterday was Friday -> still 16.
         clock.advance(TimeDelta::days(2));
@@ -704,6 +695,46 @@ mod tests {
         // Mon Mar 30 (after the change): window Sun/Mon/Tue -> 15 again.
         clock.advance(TimeDelta::days(2));
         assert_eq!(audio_events_at(&s, clock.now_utc()).len(), 15);
+    }
+
+    /// What the pages show as the next prayer is the second at which the engine plays it. Zurich,
+    /// 24 December 2026: Fajr is at 06:30, the day after at 06:31. After Isha "today's Fajr" and
+    /// "the next Fajr" therefore differ by a minute; a page that names the next prayer must show
+    /// `next_time`, not today's list.
+    #[test]
+    fn next_prayer_is_the_minute_the_call_plays_also_across_midnight() {
+        let s = zurich_settings();
+        let hhmm = |t: DateTime<Tz>| t.format("%d %H:%M:%S").to_string();
+        let played = |now, label: &str, epoch: i64| {
+            audio_events_at(&s, now)
+                .iter()
+                .any(|e| e.label == label && e.epoch == epoch)
+        };
+
+        // 23:42 on the 24th: the list is that of the 24th, the next call is on the 25th.
+        let evening = utc(2026, 12, 24, 22, 42, 0);
+        let v = today_view_at(&s, evening);
+        assert_eq!(hhmm(v.times.unwrap().fajr), "24 06:30:00");
+        let next = v.next_time.unwrap();
+        assert_eq!(
+            (v.next_label.as_deref(), hhmm(next).as_str()),
+            (Some("Fajr"), "25 06:31:00")
+        );
+        assert!(played(evening, "Fajr", next.timestamp()));
+
+        // 00:05 on the 25th: list, next prayer and engine name the same minute.
+        let night = utc(2026, 12, 24, 23, 5, 0);
+        let v = today_view_at(&s, night);
+        assert_eq!(v.times.unwrap().fajr, v.next_time.unwrap());
+        assert_eq!(v.next_time.unwrap(), next);
+        assert!(played(night, "Fajr", next.timestamp()));
+
+        // Every time of the day and every event is a whole minute: nothing to round on a page.
+        let t = v.times.unwrap();
+        for at in [t.fajr, t.sunrise, t.dhuhr, t.asr, t.maghrib, t.isha] {
+            assert_eq!(at.second(), 0, "{at}");
+        }
+        assert!(audio_events_at(&s, night).iter().all(|e| e.epoch % 60 == 0));
     }
 
     /// The wrappers with `SystemClock` run and return a plausible window (15 or 16 events,

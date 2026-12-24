@@ -1,15 +1,16 @@
 # Plugin architecture
 
-Status: built. The contract, the registry, the switches under Settings → Features and all twelve plugins
-are in the code: calendar, desk, displays, Philips Hue, IKEA, Live TV, Mecca, prayer times, Snapcast,
-Sunrise TV, weather and YouTube (`all()` in `src/plugins.rs`, one module each in `src/plugins/`).
+Every feature beyond clock, radio and local music is a plugin with a switch under Settings → Features.
+There are twelve: calendar, desk, displays, Philips Hue, IKEA, Live TV, Mecca, prayer times, Snapcast,
+Sunrise TV, weather and YouTube (`all()` in `src/plugins.rs`, one module each in `src/plugins/`). This
+page describes the contract between them and the core, what each needs on the device, and the rules.
 
 ## Goals
 
 - A feature lives in one place and can be switched off without touching the rest.
 - The core runs without any plugin and without any attached device.
 - A faulty plugin never stops another one, least of all the call to prayer.
-- An installed device keeps its settings, data, addresses and look across the change.
+- Switching a plugin off deletes nothing: its settings and data are there when it is switched on again.
 - One binary, no build step for the web interface, no new runtime.
 
 ## Decision
@@ -20,7 +21,7 @@ between two marks, and the server leaves them out when the plugin is off.
 
 | Alternative | Why not |
 |---|---|
-| One crate per plugin | Needs the same untangling first. Can follow later, mostly mechanically |
+| One crate per plugin | Gives no boundary that the private modules do not give already. Can follow later, mostly mechanically |
 | One process per plugin | A protocol, a unit and version skew for each. Kept for the lamp service, which holds its own secrets |
 | WebAssembly | Features need child processes, raw sockets and the database: nearly every call would be a host call |
 | Dynamic libraries | No stable Rust ABI, and a crash takes the whole program down |
@@ -29,13 +30,13 @@ between two marks, and the server leaves them out when the plugin is off.
 
 | Core, always on | Plugin with a switch |
 |---|---|
-| Clock, place and time zone | **Prayer times**: calculation, call to prayer, Friday programme |
+| Clock, place and time zone | **Prayer times**: calculation, call to prayer, Friday program |
 | Audio engine with one local output, radio, music library | **Snapcast**: the same sound in several rooms and in browsers |
 | Announcements: pause, play a sound, resume | **YouTube**: search, adding, downloading |
 | Media sources and tools (yt-dlp, ffmpeg) with their rate limit | **Live TV** |
 | Lamp service client, shared by the lamp plugins | **Mecca**: live picture with the call to prayer |
 | Sign-in, backup, updates, problems | **Sunrise TV** |
-| Setup wizard, appearance, history | **IKEA**: lights, motion, climate |
+| Setup, appearance, history | **IKEA**: lights, motion, climate |
 | | **Philips Hue**: lights |
 | | **Weather**, **Calendar**, **Samsung displays**, **Standing desk** |
 
@@ -68,7 +69,7 @@ The remaining couplings are resolved the same way:
   off, or without yt-dlp on the device, a new address is a 400, a sync and a retry are a 409, and an
   imported file keeps its playlists and songs: they are fetched once the plugin is on again, and a
   playlist that came with its address and has no song yet is synced once at that start. Radio, the
-  library, playlists, favourites and the queue do not notice. The progress of a download
+  library, playlists, favorites and the queue do not notice. The progress of a download
   (`dl_progress.rs`, `/api/v1/downloads`) stays in the core, because the track list shows it.
 - **IKEA and Philips Hue** share the lamp service process and its client in the core (`src/lights.rs`), and
   with them the lamp list, its addresses and its place on the pages: a room can hold lamps of both. Each
@@ -96,7 +97,7 @@ pub(crate) trait Plugin: std::any::Any + Send + Sync + 'static {
     fn forget_owner(self: Arc<Self>, at: Forget) -> std::io::Result<()> { Ok(()) }
     /// Tables that belong in the backup, and private keys that must never be in it.
     fn backup(&self) -> Backup { Backup::default() }
-    /// Is something set up? For the step of the setup wizard that has the name of the plugin.
+    /// Is something set up? For the step of the setup that has the name of the plugin.
     fn set_up(&self, state: &AppState) -> bool { false }
     /// Something the owner should know about, in the plugin's own words.
     fn problem(&self, state: &AppState) -> Option<Problem> { None }
@@ -163,7 +164,7 @@ The engine is started with the feeds and with the way to open its device; it rea
 
 ### A source with a feed
 
-**Live TV** (`src/plugins/livetv/`) owns the saved videos, the stations, the programme, the preview
+**Live TV** (`src/plugins/livetv/`) owns the saved videos, the stations, the program guide, the preview
 pictures, its routes and one pipeline. Its sources are called `livetv:<id>`. The plan and the engine
 choose a feed by that prefix (`AmbientPlan.feeds`, `Handles::feed`) and know no name. The pipeline asks
 `AppState.output.delay_ms()` for the delay the browsers apply to the picture; it knows no speaker.
@@ -196,9 +197,10 @@ that runs, because the plugin is off either way, is stored without a restart.
 
 ### What each plugin needs on the device
 
-Three plugins have `unavailable`, one has `needs`. For them the row under Settings → Features shows a
+Five plugins have `unavailable`, one has `needs`. For them the row under Settings → Features shows a
 fixed line and its switch cannot be moved; a missing package comes before a missing plugin. The others
-start without their package and say what is wrong where the owner uses them. The package names are
+start without their package and say what is wrong where the owner uses them. `unavailable` is asked
+once at start, so a package installed later counts after `systemctl restart pidash`. The package names are
 those of `packaging/rpm/pidash.spec`; the main package only recommends them, so a minimal installation
 can leave each of them out.
 
@@ -209,7 +211,7 @@ can leave each of them out.
 | YouTube (`youtube`) | yt-dlp: `pidash-ytdlp`, which `pidash-youtube` brings; otherwise `yt-dlp` on the search path or `PIDASH_YTDLP` | `unavailable` | “Its package is not installed” |
 | Mecca (`mecca`) | yt-dlp as above, and the plugin `prayer` | `unavailable`, `needs` | “Its package is not installed”. With yt-dlp but with prayer times off: `Turn on “Prayer Times” first` |
 | Live TV (`livetv`) | yt-dlp for videos from YouTube. Stations of the built-in list play from the broadcaster without it | none | Adding a video answers 503 with `yt-dlp: …` and the reason |
-| IKEA (`ikea`), Philips Hue (`hue`) | `pidash-lights`: the lamp service `dirigera-daemon`, which needs `python3` | none | Pairing a hub answers 503 “Lights are offline”. Lists stay empty as long as no hub was ever paired |
+| IKEA (`ikea`), Philips Hue (`hue`) | `pidash-lights`: the lamp service `dirigera-daemon`, which needs `python3` | `unavailable` | “Its package is not installed”. With the package, while the service does not answer, pairing a hub answers 503 “Lights are offline” |
 | Sunrise TV (`sunrise`) | No package. Each wall display needs the browser extension from `extensions/sunrise-tv` and an account | none | The row says “Not set up yet” while nothing of it is stored (`setup.rs`) |
 | Weather, Calendar, Samsung displays, Desk | No package | none | |
 
@@ -277,8 +279,7 @@ The devices of a plugin are fields of `setup.rs`, named like the plugin. That is
    the restart opens the routes again. Several switches in a row share one restart, and
    `GET /api/v1/plugins` answers `restarting: true` without waiting for it. State outside the service (a window on a wall display, a
    running systemd unit) does not disappear by itself: the plugin says how it ends.
-2. **Default.** A missing entry means on for the features that existed in 0.12. A new plugin states its
-   own default. Switching off keeps all data; deleting is a separate action.
+2. **Default.** A missing entry means on. Switching off keeps all data; deleting is a separate action.
 3. **Enabled and configured** are two questions. A lamp hub can be enabled but not paired yet.
 4. **Boundaries.** No plugin names another plugin. Core names no plugin: the
    compiler enforces that, a test enforces the first part.
@@ -295,20 +296,19 @@ The devices of a plugin are fields of `setup.rs`, named like the plugin. That is
    such as another title.
    What depends on several plugins at once is decided in `web/settings/js/plugins.js`: `ADDABLE`, the
    devices someone can add by hand, and `STEPS`, the steps the setup has. Without a plugin that
-   offers a device, the way to the devices page, its button and the step of the wizard are left out
+   offers a device, the way to the devices page, its button and the step of the setup are left out
    (`Setup::can_add` in `src/setup.rs` is the same rule for `src/start.rs`).
 7. **Sources.** If the selected audio source belongs to a disabled feature, start-up falls back to the
    previous one, paused. The engine is paused from its first plan for that, so nothing else is heard in
    between. Silence is never the result of a switch.
 8. **Addresses.** Existing `/api/v1` routes stay. Database changes only add. Where a plugin serves a
-   path with one method only, another method gets 405 instead of the former 404
-   (`POST /api/v1/devices/desk`).
-9. **Rollback.** A version without plugins ignores the switches and runs everything. A backup carries the
-   switches. Secrets of a plugin must be on the list of private keys that backups leave out.
+   path with one method only, another method gets 405 (`POST /api/v1/devices/desk`).
+9. **Backup.** A backup carries the switches. Secrets of a plugin must be on the list of private keys
+   that backups leave out.
 10. **Dependencies.** Mecca follows the call to prayer: with prayer times off it is off too, and the
     settings say so. No other feature depends on a plugin. A YouTube hit is played with picture through
     Live TV: with Live TV off the search shows no such button, and adding the hit to a playlist stays.
-11. **Packages.** A separate RPM needs a reason: hardware, licence, size, or a process with its own secrets.
+11. **Packages.** A separate RPM needs a reason: hardware, license, size, or a process with its own secrets.
 12. **No feature carries the core.** Whatever the core needs belongs to the main package or its
     dependencies, never to the package of a plugin. Radio plays without the YouTube package.
 
@@ -323,11 +323,11 @@ Dependencies point downwards only. What two parts need lies below both, never in
 | Core | Audio engine, local speaker, radio, library, clock and place, sign-in, settings, updates |
 | Base tools | ffmpeg (`pidash-ffmpeg`), curl, SQLite (compiled in): part of the main package or its hard dependencies |
 
-No place breaks the rule any more, and `tests/layering.rs` keeps it that way:
+`tests/layering.rs` holds the rule:
 
 | Rule | How it is held |
 |---|---|
-| The core names no plugin | The plugin modules are private to `plugins.rs`, so the compiler refuses it. `the_core_names_no_further_feature` also scans the core for the module names the features had before; its list of exceptions is empty |
+| The core names no plugin | The plugin modules are private to `plugins.rs`, so the compiler refuses it. `the_core_names_no_further_feature` also scans the core for the names of the feature modules; its list of exceptions is empty |
 | No plugin names another | `no_plugin_names_another` |
 | The lamp service client names no hub | `the_lamp_client_names_no_hub` |
 | ffmpeg is a base tool | It has a package of its own, `pidash-ffmpeg`, which `pidash` requires. Radio plays without any optional package |
@@ -391,13 +391,13 @@ The two packages can differ for a while during an update:
 | Service | PiDash | What happens |
 |---|---|---|
 | older | newer | It does not know `hubs`, so PiDash repeats the bare command. PiDash hides the devices of a disabled hub itself, but the service still talks to that hub until it restarts |
-| newer | older | A bare command means every hub, as before the switches |
+| newer | older | A bare command means every hub |
 
 With both off PiDash never connects to the service.
 
 ## Third-party plugins
 
-Not in the first public version. Other programs can use `/api/v1` with an API key. If the need arises, a
+There are none. Other programs can use `/api/v1` with an API key. If the need arises, a
 third-party plugin is a service of its own, with its own user, that returns data which PiDash renders.
 It never runs inside the PiDash process and never delivers scripts to the page.
 
@@ -406,21 +406,9 @@ It never runs inside the PiDash process and never delivers scripts to the page.
 - **Core alone:** every plugin off, no display, no speaker, no hub. The program starts, reports healthy,
   plays music, and every page opens without an error.
 - **One off at a time:** everything else behaves as before.
-- **Everything on:** pages, routes and stored data are the same as in 0.12.
-- **No way back:** `tests/layering.rs` lists every core file that still names a feature. The list is empty and stays so.
+- **Everything on:** the routes, who may call the route of a plugin, and the shape of the answers are
+  compared with the snapshots in `tests/snapshots/`.
+- **Boundaries:** `tests/layering.rs`, see [Layers](#layers).
 
-## Order
-
-The plugins were moved out of the core in this order:
-
-1. Safety net: snapshots of the served pages, pictures of the wall, stricter boundary test.
-2. Contract and registry with an empty list.
-3. Weather and Sunrise TV as proof: one trivial, one with state, events and a sleep timer. Review.
-4. Displays, desk, IKEA, Philips Hue, calendar.
-5. Core services for announcements, `busy_until` and the time zone; then prayer times.
-6. The media source interface; then YouTube, Live TV and Mecca.
-7. The output interface; then Snapcast.
-8. The settings list only plugins of the registry, so each appears there with its own step.
-
-Steps 5 to 7 changed the audio path. The tests of the repository cannot hear: a change there needs a
-listening test on a device before a release.
+The tests of the repository cannot hear. A change to the audio path (announcements, a media source, an
+output) needs a listening test on a device before a release.

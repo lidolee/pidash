@@ -13,8 +13,16 @@ side by side. You need a computer and a Google Account.
 
 After you agree, Google only sends you back to an address on the internet, not to a device at
 home. So you need a small page that passes you on to your PiDash. It is ready: the folder
-[`relay/`](../relay). It runs only in your browser and sends no data to its server.
-The same page also finds your location if you choose “Use my location” in the setup guide.
+[`relay/`](../relay). It runs in your browser and sends nothing to its server itself. Google's
+answer arrives at the page as part of its address, so the service that hosts the page receives
+the one-time code in it; [SECURITY.md](../SECURITY.md#the-relay-page) says why the code alone is
+of no use.
+
+PiDash learns the address of your page from the file you download in step 2: it takes the first
+https address under `redirect_uris`. There is no other setting for it. From then on the same page
+also serves “Use my location” in the setup, in place of
+`https://pidash-connect.pages.dev/`, the copy that the maintainer of PiDash runs and that a device
+without the file uses for the location.
 
 Choose a free place:
 
@@ -71,7 +79,7 @@ Then delete the file on your computer too.
 
 ## 4. Connect
 
-1. In PiDash, **Settings → Calendars → Google** (or the “calendar” step of the setup guide). Enter your PiDash password if it asks.
+1. In PiDash, **Settings → Calendars → Google** (or the “calendar” step of the setup). Enter your PiDash password if it asks.
 2. The relay page shows the address of your PiDash. If it is right, click **Continue to
    PiDash**. It asks only once per browser and address.
 3. Choose your Google Account. Google warns that it hasn’t verified this app. That is correct
@@ -99,6 +107,11 @@ For a second account, click **Google** again.
   `journalctl -u pidash | grep -i google`.
 - **`redirect_uri_mismatch`:** The address at Google is not exactly the one of the page; often
   just the `/` at the end is missing.
+- **Several redirect URIs in the client?** PiDash uses the first one that starts with `https://`
+  and has neither `?` nor `#`. Without such an address it does not offer Google and logs
+  “the Google client file lacks the https address of the relay page”.
+- **Another place for the file:** the environment variable
+  [`PIDASH_GOOGLE_CLIENT`](configuration.md#environment-variables).
 
 ## Permissions
 

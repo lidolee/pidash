@@ -25,7 +25,7 @@ jobs:
   # Vulnerability: fails. Unmaintained/yanked: visible warning (exact semantics:
   # .github/scripts/cargo-audit.sh).
   audit:
-    name: cargo-audit (Dependency-CVEs)
+    name: cargo-audit (dependency CVEs)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

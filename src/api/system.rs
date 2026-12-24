@@ -75,7 +75,7 @@ async fn api_post_settings(
             &state.db,
             declared_actor(&ap),
             "settings",
-            "gespeichert",
+            "saved",
             None,
             Some("ok"),
             "intern",

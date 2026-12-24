@@ -1,6 +1,6 @@
 # Summary
 
-[PiDash](index.md)
+[Introduction](index.md)
 
 # Using PiDash
 

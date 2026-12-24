@@ -369,7 +369,7 @@ async fn blink(
 
     // Remaining cycles and the final state. The intermediate steps (`let _ =`) are best effort:
     // the caller already has its 202, and a lost command only changes the blink pattern. A
-    // failure at the end does matter and goes to the audit log (`blink_ende`).
+    // failure at the end does matter and goes to the audit log (`blink_end`).
     let g = group.clone();
     let st = state.clone();
     tokio::spawn(async move {
@@ -413,7 +413,7 @@ fn log_blink_end(db: &db::Db, actor: &str, group: &str, ok: bool) {
             db,
             actor,
             "light",
-            "blink_ende",
+            "blink_end",
             Some(group),
             Some("error"),
             "intern",

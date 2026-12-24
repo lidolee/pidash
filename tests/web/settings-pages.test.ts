@@ -277,6 +277,22 @@ Deno.test("home: the next prayer counts down with the device's clock and then fe
   eq($("#next-label").textContent, "Maghrib · in 1 min", "the next one");
 });
 
+Deno.test("calls: the row of the next prayer names the minute the home page names", async () => {
+  // After Isha on 24 December in Zurich: today's Fajr was at 06:30, the next call is at 06:31.
+  const times = { fajr: "06:30", sunrise: "08:11", dhuhr: "12:30", asr: "14:11", maghrib: "16:42", isha: "18:20" };
+  const next = { epoch: 1000 + 6 * 3600, label: "Fajr", time: "06:31" };
+  const { loadPrayerTimes } = await import(JS + "prayers.js");
+  initPrayers();
+  const shown = async (server_epoch: number) => {
+    answer = () => ({ server_epoch, times, next });
+    await loadPrayer();
+    await loadPrayerTimes();
+    return [$("#next-time").textContent, $("#time-fajr").textContent, $("#time-dhuhr").textContent];
+  };
+  eq(await shown(1000), ["06:31", "06:31", "12:30"]);
+  eq(await shown(next.epoch), ["–", "06:30", "12:30"], "an answer from after the call names no next prayer");
+});
+
 Deno.test("lights: one switch per room; an outage is explained in plain words", async () => {
   loadApp(doc, "/home");
   const lamp = (id: string, room: string, on: boolean) => ({ id, name: id, room, kind: "light", on });

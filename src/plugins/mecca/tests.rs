@@ -171,7 +171,7 @@ fn without_salawat_it_ends_with_the_adhan() {
 fn friday_morning_is_not_a_call_to_prayer() {
     let (state, _rx) = test_state();
     playing(&state);
-    for label in ["Freitag früh", "friday_morning"] {
+    for label in ["Friday morning", "friday_morning"] {
         event(&state, Some(label));
         step(&state, at(ZH, THU, 20, 0, 0), || true);
         assert!(!wants(&state), "{label}");

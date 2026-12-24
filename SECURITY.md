@@ -14,7 +14,7 @@ Fixes are made for the latest release.
 PiDash is built for a **home network**. It assumes that the router keeps the internet out and that most devices in the network are
 harmless, but not that every one of them is.
 
-**Do not make PiDash reachable from the internet**, neither by a port forwarding nor through a tunnel or public proxy. For access on the way, use
+**Do not make PiDash reachable from the internet**, neither by a port forwarding nor through a tunnel or public proxy. For access away from home, use
 a VPN into your home network.
 
 ### What is protected
@@ -54,7 +54,7 @@ barrier: the service reaches the user session it needs for audio and could start
 - **Access to the device.** Whoever is root on it, or holds its drive, has all data. Nothing is encrypted there.
 - **The boot partition of the Raspberry Pi image.** At every start the device takes SSH keys for `root` from a file
   `authorized_keys` on it and removes the account if there is a file `reset-login` (`pidash-boot-access.service`). This is
-  the way back in for an owner who is locked out, and it gives away nothing new: whoever can write that partition holds
+  how an owner who is locked out gets back in, and it gives away nothing new: whoever can write that partition holds
   the drive. The files are parsed, never executed, and only the type and the key of a line are kept. To turn it off:
   `systemctl disable pidash-boot-access`.
 - **Backup files** contain the history and links from `calendars.txt`. Anyone with such a link can read the calendar.
@@ -123,9 +123,35 @@ PiDash sends no usage data. It contacts the following services, most of them onl
 | YouTube | Music, search, Live TV, live picture from Mecca |
 | Google, Microsoft or the server of an iCal link | Connected calendars |
 | Radio stations and TV channels | The station you play |
-| Relay page (`relay/`) | Finding your position in the setup guide and connecting a Google account. PiDash checks that the page exists; the phone or computer opens it. It runs in the browser and passes the result on without sending it to its server |
-| Sunrise TV | Programme guide, if turned on |
+| Relay page | "Use my location" in the setup and connecting a Google account, see below |
+| Sunrise TV | Program guide, if turned on |
 | The package sources of the system | Search for updates |
+
+### The relay page
+
+Browsers give the location only to pages served over https, and Google sends a browser back only to a public https address.
+PiDash in a home network is neither. For these two things the browser of your phone or computer therefore passes through a
+small page on the internet, the relay page. Its source is the folder `relay/` of the repository.
+
+- **Which page.** Unless you say otherwise it is `https://pidash-connect.pages.dev/`, a copy of `relay/` that the maintainer
+  of PiDash runs at Cloudflare Pages. If the device has a Google client file (`/etc/pidash/google.json`), PiDash uses the
+  first https redirect URI in that file instead, for both purposes. Connecting a Google account always needs such a file, so
+  it goes through the page that the file names; [google-calendar.md](docs/google-calendar.md) describes how to upload your
+  own copy.
+- **"Use my location".** When you choose it in the setup, the device first fetches the page to see whether it offers this,
+  and sends nothing along. Then your browser opens the page. It asks whether to send the location to the address of your
+  PiDash, asks the browser for the location, rounds it to three decimals (about 100 m) and sends you back to PiDash. The
+  address of your PiDash and the location travel behind the `#` of the addresses, which browsers do not send to a server.
+- **Google.** What PiDash hands to the page is also behind the `#`. Google's answer is not: Google sends the browser back
+  to the page with a one-time code and the address or name of your PiDash in your home network in the query, so the server
+  of the page receives both. The code alone gives no access: Google only accepts it together with the client secret, which
+  stays on the device, and with a proof that the device and the page compute for the address of the device.
+- **What its server sees.** Like every web server, the IP address and the browser of whoever loads the page, including the
+  device's check. The page itself sends nothing to its server and loads nothing from elsewhere. For Google it remembers,
+  in the browser, the addresses of the devices you confirmed, so that it asks only once; for the location it asks every time.
+- **What you trust.** Whoever can change the page could change what it does with your location or with Google's answer.
+  If you do not want to rely on a page that someone else runs, upload your own copy and name it in `google.json`, or
+  enter your place by hand: the setup does not need the location of the phone.
 
 ## If something was lost
 

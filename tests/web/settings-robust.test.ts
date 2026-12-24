@@ -205,6 +205,14 @@ Deno.test("history: old German and new English values appear in English, errors 
     row("shuffle", "an", "ok"),
     row("play", "an", "ok"),
     row("bt_lautstärke", "40% · stumm", ""),
+    // The current names, and what versions before 0.13 stored.
+    row("blink_end", "wand", "error"),
+    row("calibration-click", null, "started"),
+    row("bt_volume", "40% · muted", ""),
+    row("saved", null, "ok"),
+    row("gespeichert", null, "ok"),
+    row("ambient_source", "radio:srf1", "ok"),
+    row("quelle", "radio:srf1", "ok"),
   ];
   setGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify(rows))));
   await loadHistory();
@@ -219,6 +227,13 @@ Deno.test("history: old German and new English values appear in English, errors 
     ["Shuffle", "On", "ok", false],
     ["Song played", "an", "ok", false], // the detail is user data: it stays
     ["Volume", "40% · Muted", "", false],
+    ["Warning blink ended", "wand", "error", true],
+    ["Calibration click", "", "started", false],
+    ["Volume", "40% · Muted", "", false],
+    ["Settings saved", "", "ok", false],
+    ["Settings saved", "", "ok", false],
+    ["Ambient source", "radio:srf1", "ok", false],
+    ["Ambient source", "radio:srf1", "ok", false],
   ], "rows");
   if (!/\d+ Nov \d\d:/.test(boxes.hist.innerHTML)) throw new Error("the date is not English");
 });

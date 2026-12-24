@@ -1,0 +1,53 @@
+# Changelog
+
+What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
+(`%changelog` in `packaging/rpm/pidash.spec`).
+
+## 0.13.0
+
+The first public version.
+
+PiDash turns a Raspberry Pi 5, or a computer with AlmaLinux or Rocky Linux 10, into a wall display and a sound system
+for the home. It calculates the prayer times on the device, plays the call to prayer on your speakers, and plays your
+music in between. You control it from the browser of any phone or computer in your home network. It needs no cloud
+account.
+
+### What it does
+
+- **Clock, radio and your own music** are the core. Everything else is a feature with a switch under
+  Settings → Features; what is off starts nothing and keeps its settings and data.
+- **Prayer times:** calculated on the device, with a choice of calculation methods, the call to prayer with the supplied
+  recordings or your own, and a Friday program.
+- **Sound in several rooms:** the same sound in sync on several speakers and in the browsers of the wall displays, through
+  Snapcast. Bluetooth, HDMI, USB and sound cards work as speakers.
+- **YouTube:** search, and playlists that are downloaded to the device.
+- **Live TV:** television stations and YouTube videos on the wall displays, with the sound on your speakers; the live
+  picture from Mecca during a call to prayer and on Friday mornings; Sunrise TV with your own subscription.
+- **Home:** IKEA lights, motion sensors and climate through a DIRIGERA hub, Philips Hue lights, Samsung displays that
+  switch on and off, and the next move of a standing desk.
+- **Weather and calendars:** the forecast for your place, and appointments from Google, Outlook, Apple and other iCal
+  sources, read-only.
+- **Wall displays:** the device's own screen and any tablet or computer you pair, in landscape or portrait.
+- **English and German** in the whole interface.
+- **An HTTP API** with keys for other programs, for example a Stream Deck.
+
+### Installing and keeping it up to date
+
+- A ready-made image for the Raspberry Pi 5, offered through Raspberry Pi Imager, and packages for AlmaLinux 10 and Rocky
+  Linux 10 on aarch64 and x86_64.
+- A setup that starts with a code only the device shows, then asks for your place, plays a test sound and offers
+  calendars, screens and devices.
+- Signed packages from a signed package source. PiDash looks for a new version once a day and installs it when you say
+  so; a version that does not run properly is rolled back by the device.
+- Security updates of the system install themselves on a device set up from the image.
+- Backup and restore of settings, playlists and history from the interface.
+- On the image, an owner who is locked out gets back in with a file on the boot partition: an SSH key, or a reset of
+  the account.
+
+### Good to know
+
+- PiDash is made for the home network and speaks plain http. Do not make it reachable from the internet; see
+  [SECURITY.md](SECURITY.md).
+- The default calculation of the prayer times is tuned to tables used in Switzerland. Elsewhere, choose your method in
+  the settings; see [configuration](docs/configuration.md#settings).
+- The image is tested on the Raspberry Pi 5. It also contains what a Raspberry Pi 4 needs, but was not tested there.

@@ -196,6 +196,10 @@ Deno.test("push: title, adhan, radio song and volume without a single request", 
   eq(shown(), ["Radio", "Radio · Band - Track"], "song");
   push({ title: "X", source: "radio:1", event: "Fajr" });
   eq(shown(), ["Adhan", "Al Fajr"], "adhan");
+  push({ title: "X", source: "radio:1", event: "Friday morning" });
+  eq(shown(), ["Barakat", "Friday Barakat"], "Friday morning");
+  push({ title: "X", source: "radio:1", event: "Freitag früh" });
+  eq(shown(), ["Barakat", "Friday Barakat"], "the label of a server before 0.13");
   sse().send("message", { bt_ok: true, bt_percent: 35, bt_muted: false });
   eq(dom.get("vol-val").textContent, "35%", "volume");
   sse().send("message", { bt_ok: true, bt_percent: 35, bt_muted: true });
@@ -545,6 +549,28 @@ Deno.test("clock, date and bar follow the configured place, not the browser", as
   // Polar day: no times, but the clock keeps running.
   eq((await show("2026-12-24T12:05:00Z", "Europe/Oslo", { fajr: "--:--", isha: "--:--" }))[0], "13:05");
   await show(new Date(T0 + clock.now).toISOString(), undefined, {});
+});
+
+Deno.test("prayer times: the row of the next prayer shows the minute its call plays, also across midnight", async () => {
+  // Zurich, 24 December 2026: Fajr at 06:30, on the 25th at 06:31 (the server's numbers, pinned in schedule.rs).
+  const next = { label: "Fajr", time: "06:31", epoch: Date.parse("2026-12-25T05:31:00Z") / 1000 };
+  const show = async (iso: string, fajr: string) => {
+    calls.length = 0;
+    clockJs.syncClock.fresh(1);
+    prayers.loadToday.fresh();
+    await clock.advance(0);
+    await open("/api/time")[0].reply({ t: Date.parse(iso) });
+    await open("/api/today")[0].reply({ times: { ...TODAY.times, fajr }, next, synced: true, timezone: "Europe/Zurich" });
+    prayers.tick();
+    return ["fajr", "dhuhr", "isha"].map((k) => dom.rows[k].querySelector(".time").textContent).join(" ") +
+      " next " + Object.keys(dom.rows).filter((k) => dom.rows[k].classes.has("active"));
+  };
+  eq(await show("2026-12-24T22:42:00Z", "06:30"), "06:31 12:30 18:20 next fajr", "23:42: tomorrow's Fajr, the rest is today's");
+  // The Pi stays silent past the call: the row is the known list again, the next one follows from it.
+  await clock.advance(8 * 3600_000);
+  prayers.tick();
+  eq(["fajr", "dhuhr"].map((k) => dom.rows[k].querySelector(".time").textContent + dom.rows[k].classes.has("active")), ["06:30false", "12:30true"]);
+  eq(await show("2026-12-24T23:05:00Z", "06:31"), "06:31 12:30 18:20 next fajr", "00:05: the new day agrees");
 });
 
 Deno.test("appointments: one dropout stays invisible, the second one is reported", async () => {

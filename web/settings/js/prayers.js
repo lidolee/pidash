@@ -34,12 +34,15 @@ const SILENT = new Set(["friday_after_dhuhr","mecca"]);
 /** Entries with a time in /api/today. */
 const TIMED = new Set(["fajr","dhuhr","asr","maghrib","isha"]);
 
-/** Writes today's times into the rows. */
+/** Writes today's times into the rows. The next prayer shows when its call plays, as on the home
+ *  page: after Isha that is tomorrow's Fajr, a minute off today's on many days. */
 export async function loadPrayerTimes(){
   if (isOff("prayer")) return;
   let d;
   try { d = await api.getLatest("today", "/api/today"); } catch(_e){ return; }
-  for (const k of TIMED) $("time-" + k).textContent = (d && d.times && d.times[k]) || "";
+  const next = d && d.next && d.next.epoch > d.server_epoch ? d.next : null;
+  for (const k of TIMED)
+    $("time-" + k).textContent = (next && next.label.toLowerCase() === k && next.time) || (d && d.times && d.times[k]) || "";
 }
 
 /** Sets a button to "running" (Stop) or "ready" (Test): icon, color and name. */

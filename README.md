@@ -19,7 +19,7 @@ following is a plugin inside the same program, with a switch under **Settings 鈫
 
 | Plugin | What it does |
 |---|---|
-| Prayer times | Calculates the times on the device and plays the call to prayer, with your own recordings if you like; Friday programme |
+| Prayer times | Calculates the times on the device and plays the call to prayer, with your own recordings if you like; Friday program |
 | Snapcast | The same sound [in sync](https://github.com/badaix/snapcast) on several speakers and in the browsers of the wall displays |
 | YouTube | Search, and playlists that are downloaded to the device |
 | Live TV | Television stations and YouTube videos on the wall displays, with the sound on your speakers |
@@ -48,16 +48,28 @@ The wall display also fits a screen that hangs upright: [the same display in por
 ## Install
 
 **Raspberry Pi 5:** write the ready-made image to an SSD or card with [Raspberry Pi Imager](https://www.raspberrypi.com/software/), connect
-network, screen and power, and scan the QR code that appears. In Imager, the image is available through the content repository
-`https://lidolee.github.io/pidash/os_list.json` or as a file from the [releases page](https://github.com/lidolee/pidash/releases).
+network, screen and power, and scan the QR code that appears. Imager finds the image through the custom content repository
+`https://lidolee.github.io/pidash/os_list.json`, or takes it as a file from the
+[releases page](https://github.com/lidolee/pidash/releases).
 
 **AlmaLinux or Rocky Linux 10:**
 
 ```sh
+sudo hostnamectl set-hostname pidash    # optional: the device then answers at http://pidash.local/
 sudo dnf install https://lidolee.github.io/pidash/pidash-release.rpm
 sudo dnf install pidash snapserver snapclient avahi
 sudo systemctl enable --now pidash snapserver avahi-daemon
 ```
+
+If a firewall is running, open it for the home network, and nothing on your router:
+
+```sh
+sudo firewall-cmd --permanent --add-service={http,mdns} --add-port={1704,1780}/tcp
+sudo firewall-cmd --reload
+```
+
+Then open `http://pidash.local/` in a browser on the same network, or `http://` and the IP address of the device, and
+create your account with the code that `sudo pidash setup-code` shows.
 
 The [installation guide](https://lidolee.github.io/pidash/install.html) lists what you need and explains each step.
 
@@ -75,6 +87,7 @@ cd pidash
 
 - [Installation](docs/install.md) 路 [Configuration](docs/configuration.md) 路 [Security](SECURITY.md)
 - [Architecture](docs/architecture/overview.md) 路 [HTTP API](docs/api.md) 路 [Development](docs/development.md)
+- [Changelog](CHANGELOG.md)
 
 PiDash is made for the home network. It has a sign-in, but it speaks plain http: do not make it reachable from the internet.
 

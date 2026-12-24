@@ -24,6 +24,10 @@ calendars, lights, downloads, displays, the database and the sign-in may all fai
 | `pidash-plugins.path` / `.service` | root | Starts and stops the units of plugins, restarts PiDash, deletes the keys of the lamp hubs, each on request |
 | `pidash-screen.service` | user `pidash-screen` | Shows the wall display in Chromium on the device's own screen (package `pidash-screen`) |
 
+Some names do not say PiDash: the units `geb-*`, the Snapcast client `geb-bt`, the PipeWire node `geb-snapfeed`, the
+database file `broker.db`, and `dirigera-daemon`, which also serves Philips Hue. They are names kept from earlier versions
+so that updates keep working.
+
 The main service never becomes root. To start an update it creates an empty file in `/run/pidash`; the
 root unit reacts to it. The file carries no parameters, so package names and versions are decided by
 `packaging/libexec/pidash-update.sh` alone. The same holds for the other things only root can do, see
@@ -98,7 +102,7 @@ See [SECURITY.md](../../SECURITY.md) for the reasoning and [api.md](../api.md) f
 - `db` uses nothing but itself, `env_config` and `files`.
 - Environment variables are read in `env_config.rs`. The one exception, `audio/plan.rs`, is listed in the test.
 - No plugin names another plugin. The core cannot name one: the plugin modules are private to
-  `plugins.rs`. The list of core files that still name a former feature module is empty.
+  `plugins.rs`. A test also scans the core files for the names of the feature modules.
 - The lamp service client names no hub; the plugins bring theirs.
 
 ## Web interface
@@ -111,7 +115,7 @@ compiled into the binary. The part of a page that belongs to a plugin stands bet
 |---|---|
 | `web/index.html`, `web/pages/dashboard/` | Wall display (`/`) |
 | `web/settings/` | The app: `/home`, `/listen`, `/devices`, `/settings/…` share `app.html` |
-| `web/start.html`, `web/pages/start/` | Setup guide |
+| `web/start.html`, `web/pages/start/` | Setup |
 | `web/login.html`, `web/pages/login/` | Sign-in and pairing of screens |
 | `web/fonts/` | Fonts and the base stylesheet |
 

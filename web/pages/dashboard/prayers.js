@@ -23,15 +23,15 @@ const rowOf=k=>document.querySelector('.p-row[data-k="'+k+'"]');
 const epochOf=k=>epochAt(today.times[k]);
 /* The server names the next prayer. If that has passed without an answer from the server (Pi
    gone), the next one follows from the known times. */
+const fromServer=()=>piNow()<today.next.epoch;
 function nextKey(){
   if(!today||!today.next) return "";
+  if(fromServer()) return today.next.label.toLowerCase();
   const now=piNow();
-  if(now<today.next.epoch) return today.next.label.toLowerCase();
   return PRAYERS.find(k=>epochOf(k)>now)||"fajr";
 }
 function renderPrayers(){
   if(!today)return;
-  for(const k of ROWS){ const row=rowOf(k); if(row) setText(row.querySelector(".time"),today.times[k]); }
   renderNext();
   setWarn(T.wall.clockWarn,!today.synced);
 }
@@ -58,10 +58,14 @@ function progressWidth(){
   if(!isFinite(start)||!isFinite(end)||end<=start) return "0%";
   return (Math.min(1,Math.max(0,(now-start)/(end-start)))*100).toFixed(2)+"%";
 }
+/* The rows are today's list. The row of the next prayer shows when its call plays: after Isha
+   that is tomorrow's Fajr, a minute off today's on many days. */
 function renderNext(){
-  const next=nextKey(), width=progressWidth();
+  if(!today) return;
+  const next=nextKey(), width=progressWidth(), playsAt=next&&fromServer()&&today.next.time;
   for(const k of ROWS){
     const row=rowOf(k); if(!row) continue;
+    setText(row.querySelector(".time"),k===next&&playsAt||today.times[k]);
     row.classList.toggle("active",k===next);
     setWidth(row.querySelector(".p-prog"),k===next?width:"0%");
   }

@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as the documentation says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. Please do not report security problems here: use the private form named in SECURITY.md.
+        Remove addresses, names, calendar links and keys from everything you paste.
+  - type: input
+    id: version
+    attributes:
+      label: Version of PiDash
+      description: Settings → Help shows it, or `rpm -q pidash` on the device.
+      placeholder: 0.13.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: The computer PiDash runs on, and the speaker or screen if they matter.
+      placeholder: Raspberry Pi 5 with an SSD, Bluetooth speaker
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation
+      options:
+        - Raspberry Pi image
+        - Packages on AlmaLinux 10
+        - Packages on Rocky Linux 10
+        - Built from source
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Say whether it happens every time.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: >-
+        The file from "Collecting logs" on the troubleshooting page
+        (https://lidolee.github.io/pidash/troubleshooting.html#collecting-logs), or the lines of it that belong to the
+        problem. On the image, collect it before you restart the device: the logs are gone afterwards. Read it before you
+        paste it.
+      render: text
+    validations:
+      required: false

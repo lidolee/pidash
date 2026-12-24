@@ -31,17 +31,29 @@ There are two ways:
 
 ### 1. Write the image
 
-In [Raspberry Pi Imager](https://www.raspberrypi.com/software/):
+In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), version 2 or later:
 
-1. Choose your device.
-2. Open **App Options → Content Repository → Use custom URL** and enter `https://lidolee.github.io/pidash/os_list.json`. PiDash then appears
-   among the operating systems. Or download `pidash-pi-VERSION.img.xz` from the
-   [releases page](https://github.com/lidolee/pidash/releases) and choose **Use custom**.
+1. Tell Imager where PiDash is. Either
+   - select **App Options**, then **Edit** next to **Content Repository**, choose **Use custom URL**, enter
+     `https://lidolee.github.io/pidash/os_list.json` and select **Apply & Restart**. Imager starts over and offers the
+     systems of this list in place of its usual ones; to get those back later, choose **Raspberry Pi (default)** in the
+     same place. Or
+   - download `pidash-pi-VERSION.img.xz` from the [releases page](https://github.com/lidolee/pidash/releases) and choose
+     **Use custom** among the operating systems.
+2. Choose **Raspberry Pi 5** as the device, if Imager asks, and PiDash as the operating system.
 3. Choose the SSD or card. **Everything on it will be erased.**
 4. Skip the settings that Imager offers. They do not apply to this image.
+5. If you will need a terminal on the device, put your SSH key on the drive now: copy your public key to the small
+   partition of the drive under the name `authorized_keys`, as described under [SSH](#ssh). If your computer no longer
+   shows the drive after writing, unplug it and plug it in again. You can also do this later.
 
-The system has no password and shows the dashboard instead of a login. Pairing a Bluetooth speaker and a few other things
-need a terminal on the device, so now is a good moment to put your [SSH key](#ssh) on the drive. You can also do it later.
+The system has no password and shows the dashboard instead of a login, so the key is the only way to a terminal. You need
+one to pair a Bluetooth speaker, to connect a Google account and to read logs; not for prayer times, music, calendars by
+link, screens or lights.
+
+What the custom URL does is described in the
+[documentation of Raspberry Pi Imager](https://www.raspberrypi.com/documentation/computers/imager.html), read in December
+2026. We have not checked which devices Imager offers while this list is in use, hence "if Imager asks".
 
 ### 2. Start
 
@@ -60,12 +72,13 @@ lines and enter name and password of your network. The file is only read at the 
 
 The system has no password, so nobody can sign in, neither over the network nor at the device. To allow it for yourself,
 connect the drive to another computer and copy your public key (for example `~/.ssh/id_ed25519.pub`) to the small partition
-under the name `authorized_keys`. One key per line; a line starts with its type, such as `ssh-ed25519 AAAA…`. At its next
-start the device adds the keys to those of `root`, deletes the file and notes in `pidash-access.txt` next to it what it
-did. Then sign in with `ssh root@pidash.local`.
+under the name `authorized_keys`; `authorized_keys.txt` also counts, because some editors add that ending. One key per
+line; a line starts with its type, such as `ssh-ed25519 AAAA…`. At its next start the device adds the keys to those of
+`root`, deletes the file and notes in `pidash-access.txt` next to it what it did. Then sign in with
+`ssh root@pidash.local`.
 
 This works at every start, also on a device that has been running for months: switch it off, take the drive out, put
-the file on it. An empty file named `reset-login` on the same partition removes the account, like
+the file on it. An empty file named `reset-login` (or `reset-login.txt`) on the same partition removes the account, like
 [`pidash login-reset`](#create-your-account). Whoever can do this holds the drive and could read and change everything on
 it anyway; see [SECURITY.md](../SECURITY.md).
 
@@ -167,8 +180,8 @@ else on your network can take it over first:
 The code is valid for ten minutes; then a new one appears. The password travels through your network unencrypted, so use
 one that you use nowhere else.
 
-A guide then asks for your place, plays a test sound and offers calendars, screens and devices. You can skip each step,
-continue on another phone, and open the guide again under **Settings → Help**.
+The setup then asks for your place, plays a test sound and offers calendars, screens and devices. You can skip each step,
+continue on another phone, and open the setup again under **Settings → Help**.
 
 Forgot the password? `sudo pidash login-reset` on the device removes the account, all paired screens, keys and connected
 calendars. Then create a new account. Settings and music remain. On the Raspberry Pi image this also works
@@ -176,17 +189,42 @@ calendars. Then create a new account. Settings and music remain. On the Raspberr
 
 ## Add things
 
-**Bluetooth speaker.** The image has everything for it. On a system you installed yourself, first
-[install the Bluetooth service](troubleshooting.md#bluetooth-on-a-system-you-installed-yourself). Then pair the speaker once in a
-terminal on the device (on the Raspberry Pi image: over [SSH](#ssh)) with `bluetoothctl`:
+**Bluetooth speaker.** It is paired once, in a terminal on the device. On the Raspberry Pi image that means over SSH, so
+your key must be on the drive ([step 1](#1-write-the-image), point 5); there you are `root` and can leave out `sudo`. The image
+has everything else. On a system you installed yourself, first
+[install the Bluetooth service](troubleshooting.md#bluetooth-on-a-system-you-installed-yourself).
 
-```
-scan on
-pair 02:00:00:00:00:01
-trust 02:00:00:00:00:01
-```
+1. Put the speaker into pairing mode. Most have a Bluetooth button to hold until a light blinks; its manual says how.
+2. Start `sudo bluetoothctl` and type the commands after the prompt. `02:00:00:00:00:01` stands for the address of your
+   speaker:
 
-Enter its address as `PIDASH_BT_MAC=` in `/etc/pidash/audio.conf` and restart the device.
+   ```
+   scan on
+   ```
+
+   After some seconds a line such as `[NEW] Device 02:00:00:00:00:01 Name of your speaker` appears. That is the address.
+
+   ```
+   scan off
+   pair 02:00:00:00:00:01
+   trust 02:00:00:00:00:01
+   connect 02:00:00:00:00:01
+   quit
+   ```
+
+3. Tell PiDash which speaker it is, and restart the device:
+
+   ```sh
+   echo PIDASH_BT_MAC=02:00:00:00:00:01 | sudo tee -a /etc/pidash/audio.conf
+   sudo reboot
+   ```
+
+From then on `pidash-bt-autoconnect.timer` connects the speaker again whenever it is not connected, at start and every
+30 seconds. Without the line in [`audio.conf`](configuration.md#audio) PiDash plays on any Bluetooth speaker that happens
+to be connected, but does not connect one by itself.
+
+We have not run this transcript on a device for this page; the commands are those of `bluetoothctl`, and the last two
+steps are what `packaging/libexec/bt-autoconnect.sh` reads and does.
 
 **Your own call to prayer.** Copy `adhan.mp3`, `adhan_fajr.mp3`, `friday_morning.mp3` or `salawat.mp3` to
 `/var/lib/pidash/assets/`. If a file is damaged, PiDash plays the supplied recording and shows a notice.
@@ -201,6 +239,30 @@ under **Settings → Screens**. It also plays sound. If it stands in the same ro
 account instead of a link, see [google-calendar.md](google-calendar.md).
 
 **No screen on the device?** `sudo systemctl disable --now pidash-screen`.
+
+### Features
+
+Every feature beyond clock, radio and your own music has a switch under **Settings → Features**. PiDash restarts briefly
+when you switch something; settings and data of a feature that is off stay.
+
+Some rows show a line and a switch that cannot be moved:
+
+- **“Its package is not installed.”** The feature needs a package that this device lacks. The image has all of them; on a
+  system you installed yourself this happens if you left out the recommended packages. Install the package, then run
+  `sudo systemctl restart pidash`, because PiDash looks for it only when it starts:
+
+  | Feature | Install |
+  |---|---|
+  | Snapcast | `sudo dnf install snapserver snapclient` (both are needed), then `sudo systemctl enable --now snapserver` |
+  | YouTube | `sudo dnf install pidash-youtube` |
+  | Mecca | `sudo dnf install pidash-ytdlp` |
+  | IKEA, Philips Hue | `sudo dnf install pidash-lights` |
+
+- **“Turn on “Prayer Times” first.”** The live picture from Mecca follows the call to prayer.
+
+Other features start without their package and say what is missing where you use them: the call to prayer needs
+`pidash-sounds` or [your own recordings](#add-things), videos from YouTube in Live TV need `pidash-ytdlp`, and the picture
+on the device's own screen needs [`pidash-screen` and Chrome](#video-on-the-devices-own-screen).
 
 ### Video on the device's own screen
 
@@ -237,7 +299,7 @@ sudo mv /etc/yum.repos.d/pidash.repo.rpmnew /etc/yum.repos.d/pidash.repo
 ### System
 
 These are the updates of AlmaLinux: kernel, libraries, programs. If they need a restart, the device restarts by itself, but not close to
-a prayer. **There is no automatic way back.** Save a backup first.
+a prayer. **They cannot be rolled back automatically.** Save a backup first.
 
 **Security updates install themselves** on a device set up from the image. PiDash asks for them once a night, between 02:00 and 05:00
 in the time zone of its settings, at a moment when nothing plays and no prayer is near. The device then installs the updates that
@@ -256,7 +318,7 @@ sudo systemctl disable --now pidash-update-auto.timer   # turn it off
 sudo systemctl enable --now pidash-update-auto.timer    # turn it on, also on a system you installed yourself
 ```
 
-In a terminal, `sudo dnf upgrade` installs both kinds, without the check and the way back for PiDash. To return to an earlier version of
+In a terminal, `sudo dnf upgrade` installs both kinds, without the check and the rollback for PiDash. To return to an earlier version of
 PiDash by hand: `sudo dnf downgrade pidash`. The last versions stay available.
 
 ## If something does not work
@@ -264,7 +326,7 @@ PiDash by hand: `sudo dnf downgrade pidash`. The last versions stay available.
 | Problem | What to do |
 |---|---|
 | Something is wrong | PiDash lists known problems with advice behind the status at the top of the page |
-| No sound | The test sound in the setup guide explains what is missing |
+| No sound | The test sound in the setup explains what is missing |
 | Page does not open | Use the IP address. Is the phone in the guest network? |
 | No way to sign in on the Raspberry Pi image | Put your key on the drive as [`authorized_keys`](#ssh). If `ssh` still refuses, read `pidash-access.txt` on the same partition |
 | Password forgotten and no terminal | Put an empty file `reset-login` on the same partition and start the device |
@@ -290,5 +352,5 @@ The image enables `pidash-boot-access.service`, which takes keys and the account
 The script downloads the AlmaLinux image for Raspberry Pi, checks its checksum and creates `pidash-pi-VERSION.img.xz`.
 
 To offer the image in Raspberry Pi Imager, set `PIDASH_IMAGE_URL` to the https address of a folder on your web server while building.
-Then upload the image, `os_list.json` and `icon-192.png` there and enter the address of `os_list.json` in Imager under **App
-Options → Content Repository → Use custom URL**.
+Then upload the image, `os_list.json` and `icon-192.png` there and enter the address of `os_list.json` in Imager as in
+[step 1](#1-write-the-image).

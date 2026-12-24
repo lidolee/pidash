@@ -42,9 +42,19 @@ version, or by the defaults if there is none. `/usr/share/pidash/pidash.toml.exa
 | `volume_percent` | `80` | Volume of PiDash's own output |
 | `native_audio` | `false` | Browsers stay silent because the screens run their own `snapclient`, see [audio](architecture/audio.md#browsers) |
 
-A new device starts without a place: coordinates 0/0, time zone UTC and `high_latitude` on. The setup guide asks for the
-place. The calculation is PiDash's own on every device until you choose another one; it does not depend on the
-country. The available methods and their sources are in `src/calculation.rs`.
+A new device starts without a place: coordinates 0/0, time zone UTC and `high_latitude` on. The setup asks for the
+place.
+
+**The default calculation is made for Switzerland.** Until you choose another one, every device calculates with PiDash's
+own method, wherever it stands: the sun 16.2° below the horizon for Fajr and for Isha, Asr by the earlier rule (`shafi`),
+and the corrections of the table above: sunrise 1 minute earlier, Dhuhr and Asr 3 minutes later, Maghrib 2 minutes later,
+Fajr and Isha unchanged. Angle and minutes were chosen to match prayer tables used in Switzerland. They are not the
+method of any authority, and PiDash does not pick a method by country.
+
+If you live elsewhere, or follow another table, choose your method under **Settings → Prayer Times → Fajr and Isha
+calculation**, or in the setup with **Change** next to the calculation. A method brings its own angles and corrections and
+replaces those above; "Your own angles" lets you enter them yourself. Compare the result with the table of your mosque.
+The available methods and their sources are in `src/calculation.rs`.
 
 ## Audio
 

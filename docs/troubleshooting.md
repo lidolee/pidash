@@ -19,7 +19,7 @@ Updates are installed by `pidash-update.service`, a root service of its own. It 
 | `system-check.json` | Number of waiting system updates, and whether a restart of the device is due |
 | `system-last.json` | Result of the last system update: `ok`, `failed`, `interrupted` or `restart` |
 | `pending` | Exists only while PiDash is being installed. If the power fails then, the service finds the file at the next start and finishes or undoes the update by itself. Do not delete it |
-| `rpms/` | The packages of the installed version, kept for the way back. Readable by root only |
+| `rpms/` | The packages of the installed version, kept for a rollback. Readable by root only |
 
 ```sh
 cat /var/lib/pidash-update/*.json
@@ -34,7 +34,7 @@ journalctl -b -u pidash-update
 | `rolled_back` | The new version was installed, did not run properly or did not install completely, and the previous version is running again | Nothing is broken. Collect the [logs](#collecting-logs) before the next restart and open an issue. Starting the update again installs the same version again |
 | `rollback_failed` | The new version did not work, and going back failed too. The state of the device is unclear, so the service has kept every package in `rpms/` | See below |
 
-For system updates there is no way back. `failed` and `interrupted` mean: start them again. `restart` means: restart the device
+System updates cannot be rolled back. `failed` and `interrupted` mean: start them again. `restart` means: restart the device
 when it suits you.
 
 ### After `rollback_failed`
@@ -99,7 +99,7 @@ What comes back, and what you set up again:
 | Comes back | Set up again |
 |---|---|
 | Settings, including the place and the prayer times | Account, paired screens and API keys |
-| Playlists, favourites, history | Connected Google and Outlook calendars |
+| Playlists, favorites, history | Connected Google and Outlook calendars |
 | Calendar links | IKEA and Philips Hue hubs: pair them again |
 | Which features are switched on | Bluetooth speaker: pair it again and enter it in `/etc/pidash/audio.conf` |
 | | Your own prayer sounds in `/var/lib/pidash/assets` |

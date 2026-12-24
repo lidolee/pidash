@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/lidolee/pidash/security/advisories/new
+    about: Please report vulnerabilities privately, not as an issue.
+  - name: Question about installing or using PiDash
+    url: https://lidolee.github.io/pidash/
+    about: The documentation, with search. "When something goes wrong" covers failed updates, backups and logs.

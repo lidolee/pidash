@@ -462,17 +462,12 @@ fi
 if [ ! -e /home/pidash/.config/wireplumber/wireplumber.conf.d/50-pidash-headless.conf ]; then
     : > "$st/headless-new" 2>/dev/null || :
 fi
-# Dropped subpackage pidash-whatsapp (see Obsoletes): its scriptlets do nothing on removal
-# (only %%postun with %%systemd_user_postun_with_restart, no %%preun), so the user service
-# wa-baileys would keep running until the next reboot and its enable link would be orphaned.
-# So do here what %%systemd_user_preun does on removal, as long as the unit file of the old
-# package is still there: stop and disable. Data in ~pidash/wa-baileys is left alone.
+# Units of versions before 0.13: stop and disable them as long as their unit files are still
+# there.
 if [ -e %{_userunitdir}/wa-baileys.service ] \
    && [ -x /usr/lib/systemd/systemd-update-helper ]; then
     /usr/lib/systemd/systemd-update-helper remove-user-units wa-baileys.service >/dev/null 2>&1 || :
 fi
-# The same for the Cloudflare tunnel (dropped in 0.11.0): stop and disable it as long as the
-# unit file of the old package is still there.
 if [ -e %{_userunitdir}/cloudflared.service ] \
    && [ -x /usr/lib/systemd/systemd-update-helper ]; then
     /usr/lib/systemd/systemd-update-helper remove-user-units cloudflared.service >/dev/null 2>&1 || :

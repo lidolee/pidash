@@ -492,7 +492,7 @@
 # radio, Mecca loaded during the Friday programme
 {
   "duration": null,
-  "event": "Freitag früh",
+  "event": "Friday morning",
   "event_test": false,
   "friday_playlist": false,
   "lang": "en",

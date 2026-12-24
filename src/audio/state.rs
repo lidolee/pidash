@@ -36,7 +36,7 @@ pub struct AmbientPlan {
 #[derive(Clone, Default)]
 pub struct NowPlaying {
     /// Label of the active prayer sound (`Fajr`…`Isha`, `Salawat`,
-    /// `Freitag früh`; for a test the name of the test).
+    /// `Friday morning`; for a test the name of the test).
     pub event: Option<String>,
     /// `event` is the test adhan (not a real prayer).
     pub event_test: bool,

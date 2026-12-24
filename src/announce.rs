@@ -16,7 +16,7 @@ pub const FAJR: &str = "Fajr";
 /// Label of what plays after a call to prayer.
 pub const SALAWAT: &str = "Salawat";
 /// Labels of the Friday morning sound, scheduled and as a test: not a call to prayer.
-pub const FRIDAY_MORNING: [&str; 2] = ["Freitag früh", "friday_morning"];
+pub const FRIDAY_MORNING: [&str; 2] = ["Friday morning", "friday_morning"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Announcement {

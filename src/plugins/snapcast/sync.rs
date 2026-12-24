@@ -56,7 +56,7 @@ pub(super) async fn api_calibrate(
         &state.db,
         declared_actor(&ap),
         "audio",
-        "kalibrier-klick",
+        "calibration-click",
         None,
         Some("started"),
         "intern",

@@ -3,8 +3,8 @@
 
 use chrono::{DateTime, TimeZone, Utc};
 
-use super::schedule::{audio_events_at, label, SOUNDS};
-use crate::announce::{playable, sound_there, Announcement};
+use super::schedule::{audio_events_at, SOUNDS};
+use crate::announce::{playable, sound_there, Announcement, FRIDAY_MORNING};
 use crate::audio::{Fault, Outcome, Record};
 use crate::problems::{Level, Problem, Report, LEAD};
 use crate::{clock_trust, db, AppState};
@@ -43,7 +43,7 @@ pub(super) fn report(state: &AppState, last: Option<Record>, now: DateTime<Utc>)
     let place = (!s.has_place()).then(no_place);
     let files = bad_files(&evs, t, ok, &damaged);
     Report {
-        unheard: soon.map(|e| unheard(label(&e.label), &hhmm(e.epoch))),
+        unheard: soon.map(|e| unheard(&e.label, &hhmm(e.epoch))),
         causes: place
             .into_iter()
             .chain(files.into_iter().map(file))
@@ -115,7 +115,7 @@ fn missed(r: &Record, time: &str, now: i64) -> Option<Problem> {
         level: Level::Error,
         text: format!(
             "The last call to prayer ({}, {time}) was not played properly: {why}.",
-            label(&r.label)
+            r.label
         ),
         hint: Some("This message disappears after the next call to prayer has been played."),
     })
@@ -174,9 +174,16 @@ fn bad_files(
     out
 }
 
+/// Label of the Friday morning sound in results stored by versions before 0.13.
+const FORMER_FRIDAY_MORNING: &str = "Freitag früh";
+
 /// The last result from before a restart.
 pub(super) fn stored(db: &db::Db) -> Option<Record> {
-    db::kv_get(db, KV_LAST).and_then(|js| serde_json::from_str(&js).ok())
+    let mut r: Record = db::kv_get(db, KV_LAST).and_then(|js| serde_json::from_str(&js).ok())?;
+    if r.label == FORMER_FRIDAY_MORNING {
+        r.label = FRIDAY_MORNING[0].into();
+    }
+    Some(r)
 }
 
 /// Remembers the result of the last prayer and writes the event log.
@@ -192,13 +199,12 @@ pub(super) fn record(db: &db::Db, last: &mut Option<Record>, r: Record) {
         Outcome::Failed(_) => Some(("prayer audio not played", "failed")),
     };
     if let Some((action, result)) = done {
-        let name = label(&r.label);
         db::log_event(
             db,
             "automatic",
             "audio",
             action,
-            Some(name),
+            Some(&r.label),
             Some(result),
             "engine",
         );
@@ -300,6 +306,19 @@ mod tests {
             bad_files(&evs, NOW, |_| true, &damaged),
             [Supplied("adhan_fajr.mp3")]
         );
+    }
+
+    /// A device upgraded from 0.12 may have stored its last result under the label of that time.
+    #[test]
+    fn a_stored_result_with_the_former_friday_label_is_read() {
+        let db = db::open_in_memory();
+        let mut friday = rec(NOW, Outcome::Failed(Fault::File));
+        friday.label = "Freitag früh".into();
+        db::kv_set(&db, KV_LAST, &serde_json::to_string(&friday).unwrap());
+        friday.label = "Friday morning".into();
+        assert_eq!(stored(&db), Some(friday.clone()));
+        let text = missed(&friday, "06:00", NOW).unwrap().text;
+        assert!(text.contains("(Friday morning, 06:00)"), "{text}");
     }
 
     #[test]

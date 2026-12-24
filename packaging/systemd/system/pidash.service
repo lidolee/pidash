@@ -111,7 +111,8 @@ Environment=XDG_CACHE_HOME=/var/cache/pidash
 # and ALSA client libraries may read configuration from it (~/.config/pipewire).
 ProtectHome=read-only
 # Keys of the neighboring services of the same user (IKEA and Hue hubs): the web service
-# never needs them, but a compromised process would find them in the home directory.
+# never needs them, but a compromised process would find them in the home directory. The last
+# path holds keys of versions before 0.13.
 # tmpfiles (pidash-home.conf) creates the directories beforehand, otherwise the protection
 # would only take effect after a restart.
 # KNOWN GAP: through /run/user/<uid>/bus the process can still start others without this

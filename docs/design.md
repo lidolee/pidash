@@ -1,6 +1,6 @@
 # Design guide
 
-The look of the app (`/home`, `/listen`, `/devices`, `/settings`), the setup guide and the sign-in page. The binding source is
+The look of the app (`/home`, `/listen`, `/devices`, `/settings`), the setup and the sign-in page. The binding source is
 `web/settings/settings.css`; its tokens are at the top of the file. It builds on `web/fonts/base.css`. The wall display has its own
 stylesheet, `web/pages/dashboard/dashboard.css`.
 
@@ -21,7 +21,7 @@ stylesheet, `web/pages/dashboard/dashboard.css`.
 | `--accent-ink` | Text in the accent color |
 | `--focus` | Focus ring |
 | `--radius`, `--radius-pill` | 4 px, fully round |
-| `--ctrl-h` | Height of buttons and fields: 32 px; 36 px on touch screens, in the setup guide and at sign-in |
+| `--ctrl-h` | Height of buttons and fields: 32 px; 36 px on touch screens, in the setup and at sign-in |
 | `--chip-h` | Height of chips: 20 px |
 | `--fs-xs` … `--fs-2xl` | 12, 14, 16, 18, 24, 30 px |
 | `--sp-1` … `--sp-7` | 4, 8, 12, 16, 24, 32, 48 px |

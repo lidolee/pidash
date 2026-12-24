@@ -11,8 +11,9 @@ struct Migration {
     statements: &'static [&'static str],
 }
 
-/// All versions in ascending order. Rule: **additive only** (new tables, columns, indexes), so
-/// that an older binary can still read and write a newer DB after a rollback. The CREATEs use
+/// All versions in ascending order. Rule: the schema is **additive only** (new tables, columns,
+/// indexes), so that an older binary can still read and write a newer DB after a rollback. Stored
+/// values change only where an older binary copes with the new one. The CREATEs use
 /// `IF NOT EXISTS` so that a DB left half-created by the earlier non-transactional migration
 /// continues cleanly.
 const MIGRATIONS: &[Migration] = &[
@@ -57,7 +58,7 @@ const MIGRATIONS: &[Migration] = &[
                 category TEXT NOT NULL,        -- light|desk|sensor|audio|ambient|settings|presence|voice|system
                 action   TEXT NOT NULL,        -- short identifier (on|off|blink|test_trigger …)
                 detail   TEXT,                 -- free text (group, target, percent …); may be NULL
-                result   TEXT,                 -- ok|fehler|state; NULL = n/a
+                result   TEXT,                 -- ok|error|state; NULL = n/a
                 source   TEXT NOT NULL         -- origin: intern|snapserver|ingest
             )",
             "CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)",
@@ -143,6 +144,23 @@ const MIGRATIONS: &[Migration] = &[
                 created_at INTEGER NOT NULL
             )"],
     },
+    // English names for the actions PiDash logs itself. Events reported by other programs
+    // (`ingest`) keep their words. An older binary shows the new names as they are.
+    Migration {
+        version: 11,
+        statements: &[
+            "UPDATE events SET action='bt_volume'
+                WHERE action='bt_lautstärke' AND source IN ('intern','snapserver')",
+            "UPDATE events SET action='saved'
+                WHERE action='gespeichert' AND source IN ('intern','snapserver')",
+            "UPDATE events SET action='ambient_source'
+                WHERE action='quelle' AND source IN ('intern','snapserver')",
+            "UPDATE events SET action='calibration-click'
+                WHERE action='kalibrier-klick' AND source IN ('intern','snapserver')",
+            "UPDATE events SET action='blink_end'
+                WHERE action='blink_ende' AND source IN ('intern','snapserver')",
+        ],
+    },
 ];
 
 /// "duplicate column name": the column already exists (e.g. because an earlier version added
@@ -210,14 +228,14 @@ mod tests {
         let v: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 10);
+        assert_eq!(v, 11);
     }
 
     #[test]
     fn migration_v10_adds_the_livetv_table_to_an_existing_db() {
         let conn = legacy_conn(5);
         migrate(&conn).unwrap();
-        assert_eq!(user_version(&conn), 10);
+        assert_eq!(user_version(&conn), 11);
         let cols = columns(&conn, "livetv_channels");
         for c in ["id", "url", "title", "is_live", "position", "created_at"] {
             assert!(cols.contains(&c.to_string()), "livetv_channels.{c}");
@@ -231,7 +249,7 @@ mod tests {
         let v: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 10);
+        assert_eq!(v, 11);
     }
 
     /// Historical schemas, verbatim as old releases created them (deliberately not derived
@@ -307,7 +325,7 @@ mod tests {
         for from in 1..=5usize {
             let conn = legacy_conn(from);
             migrate(&conn).unwrap();
-            assert_eq!(user_version(&conn), 10, "from v{from}");
+            assert_eq!(user_version(&conn), 11, "from v{from}");
             for (table, col) in [
                 ("tracks", "position"),
                 ("tracks", "last_played"),
@@ -332,7 +350,7 @@ mod tests {
             assert_eq!(idx, 3, "v{from}: indexes");
             // Idempotent: a second run changes nothing and does not fail.
             migrate(&conn).unwrap();
-            assert_eq!(user_version(&conn), 10);
+            assert_eq!(user_version(&conn), 11);
 
             // Existing data is readable through the API (defaults for new columns).
             let db: Db = Arc::new(Mutex::new(conn));
@@ -348,13 +366,71 @@ mod tests {
         }
     }
 
+    /// A device that ran release schema 10 has rows with the identifiers of that time. Version 11
+    /// renames what PiDash wrote itself and nothing else.
+    #[test]
+    fn migration_v11_renames_the_stored_actions() {
+        let conn = legacy_conn(5);
+        for m in MIGRATIONS.iter().filter(|m| (6..=10).contains(&m.version)) {
+            apply_migration(&conn, m).unwrap();
+        }
+        assert_eq!(user_version(&conn), 10);
+        let add = |action: &str, source: &str| {
+            conn.execute(
+                "INSERT INTO events(ts,actor,category,action,detail,result,source) \
+                 VALUES(7,'manual','audio',?1,'quelle','ok',?2)",
+                [action, source],
+            )
+            .unwrap();
+        };
+        let old = [
+            "bt_lautstärke",
+            "gespeichert",
+            "quelle",
+            "kalibrier-klick",
+            "blink_ende",
+        ];
+        for action in old {
+            add(action, "intern");
+        }
+        add("bt_lautstärke", "snapserver");
+        add("quelle", "ingest"); // reported by another program: its own word
+        add("shuffle", "intern");
+        let actions = |conn: &Connection| -> Vec<String> {
+            let mut stmt = conn
+                .prepare("SELECT action || ' ' || detail FROM events WHERE ts=7 ORDER BY id")
+                .unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<Result<_, _>>().unwrap()
+        };
+
+        migrate(&conn).unwrap();
+        assert_eq!(user_version(&conn), 11);
+        let new = [
+            "bt_volume quelle",
+            "saved quelle",
+            "ambient_source quelle",
+            "calibration-click quelle",
+            "blink_end quelle",
+            "bt_volume quelle",
+            "quelle quelle",
+            "shuffle quelle",
+        ];
+        assert_eq!(actions(&conn), new);
+
+        // An older program writes the old word again; a second run leaves it, readers know both.
+        add("quelle", "intern");
+        migrate(&conn).unwrap();
+        assert_eq!(actions(&conn).last().unwrap(), "quelle quelle");
+    }
+
     #[test]
     fn migration_tolerates_an_existing_column() {
         // Columns already there (v5 schema), but user_version is still 3.
         let conn = legacy_conn(5);
         conn.pragma_update(None, "user_version", 3).unwrap();
         migrate(&conn).unwrap();
-        assert_eq!(user_version(&conn), 10);
+        assert_eq!(user_version(&conn), 11);
     }
 
     #[test]

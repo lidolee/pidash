@@ -37,13 +37,14 @@ Run these before a pull request:
 
 ```sh
 cargo fmt --check
-cargo clippy --no-default-features --all-targets -- -D warnings
-cargo test --no-default-features
+cargo clippy --no-default-features --all-targets --locked -- -D warnings
+cargo test --no-default-features --locked
 ./scripts/check-js.sh
 ```
 
 `check-js.sh` needs [Deno](https://deno.com) and Python 3. It lints all JavaScript and runs the tests of the interface, the extensions and the
-relay page. If you change the audio engine, also run clippy and the tests without `--no-default-features`.
+relay page. If you change the audio engine, also run clippy and the tests with `--features audio` instead of
+`--no-default-features`. [CONTRIBUTING.md](../CONTRIBUTING.md#checks) lists every check that CI requires, with its command.
 
 | Tests | What they check |
 |---|---|
@@ -52,8 +53,24 @@ relay page. If you change the audio engine, also run clippy and the tests withou
 | `tests/packaging_spec.rs` | The RPM spec against the files in the repository |
 | `tests/snapshots/` | List of routes and shape of the answers. A difference means the API changed |
 | `tests/web/` | Interface, with Deno |
-| `tests/packaging/` | Scripts and services: `sh test-audio-conf.sh`, `sh test-snapclient-run.sh`, `bash test-update.sh`, `bash test-boot-access.sh`, `bash test-screen-policy.sh`, `python3 test-dirigera-daemon.py` |
-| `tests/lighthouse/` | Speed, accessibility and best practices of the pages |
+| `tests/packaging/` | Scripts and services, see below |
+| `tests/lighthouse/` | Accessibility, best practices, SEO, layout shifts and transfer size of the pages |
+
+The tests in `tests/packaging/` need no build. Which of them CI runs is decided in `.github/workflows/ci.yml`:
+
+| Test | What it checks | In CI |
+|---|---|---|
+| `sh test-audio-conf.sh` | The parser of `/etc/pidash/audio.conf` | yes |
+| `sh test-snapclient-run.sh` | Which output the first speaker gets | yes |
+| `bash test-boot-access.sh` | SSH keys and the account reset from the boot partition of the image | yes |
+| `bash test-update.sh` | The update script | yes |
+| `bash test-site-packages.sh` | The script that fills the project page | yes |
+| `bash test-image-setup.sh` | The setup of the image | yes |
+| `bash test-screen-policy.sh` | The browser policy on the device's own screen | yes |
+| `python3 test-dirigera-daemon.py` | The lamp service | yes |
+| `sh test-geb-route.sh` | Where the sound goes when the Snapcast chain starts and stops | no, run it by hand |
+| `bash test-plugins-helper.sh` | The root helper that starts and stops the units of plugins | no, run it by hand |
+| `bash test-repo.sh` | Installation and updates end to end, see [Packages](#packages) | yes, when packaging changed |
 
 Lighthouse needs Node.js and Chrome:
 
@@ -62,7 +79,7 @@ npm ci --prefix tests/lighthouse --ignore-scripts
 node tests/lighthouse/guard.mjs
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of them, plus shellcheck, actionlint and an audit of the dependencies.
+CI (`.github/workflows/ci.yml`) runs them as marked above, plus shellcheck, actionlint, the build of these pages with a check of their links, a search for secrets and an audit of the dependencies.
 
 ## Conventions
 
@@ -106,7 +123,7 @@ The scripts use Docker. For podman see the start of `.github/scripts/el10.sh`. T
 | `pidash-youtube` | No files; requires `pidash-ytdlp` |
 | `pidash-lights`, `pidash-sounds`, `pidash-screen` | [Optional](install.md#existing-almalinux-or-rocky-linux-10) |
 
-If a file moves from one package to another, the new package needs `Conflicts: OLD_PACKAGE < VERSION`. Otherwise the way back to the previous
+If a file moves from one package to another, the new package needs `Conflicts: OLD_PACKAGE < VERSION`. Otherwise the rollback to the previous
 version fails. `check-file-moves.sh` compares each release with the one before.
 
 `tests/packaging/test-repo.sh` plays a device from the installation on: signed packages, update, a broken version, a change of the

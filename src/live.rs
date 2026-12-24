@@ -624,7 +624,7 @@ mod tests {
         tv(None);
         state.now_playing.write().source = "radio:srf1".into();
         text += &answer("radio, Mecca shown");
-        call(Some("Freitag früh"));
+        call(Some("Friday morning"));
         text += &answer("radio, Mecca loaded during the Friday programme");
         call(None);
         text += &answer("radio, Mecca loaded");

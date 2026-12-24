@@ -24,14 +24,14 @@ function srcLabel(id){
   if(id==="favorites") return T.favorites;
   return srcNames[id]||(id.indexOf("radio:")===0?"Radio":T.wall.music);
 }
-/* Label and name for the prayer audio that is playing (labels from src/plugins/prayer/schedule.rs, Salawat
-   from src/audio.rs). */
+/* Label and name for the prayer audio that is playing (labels from src/plugins/prayer/schedule.rs
+   and src/announce.rs; "Freitag früh" is what a server before 0.13 calls the Friday morning). */
 const EVENT_NAMES={Fajr:"Al Fajr",Dhuhr:"Al Dhuhr",Asr:"Al Asr",Maghrib:"Al Maghrib",Isha:"Al Isha"};
 function eventView(label,test){
   if(test) return {label:"Test", name:"Adhan"};
   if(EVENT_NAMES[label]) return {label:"Adhan", name:EVENT_NAMES[label]};
   if(label==="Salawat") return {label:"Salawat", name:"Salawat"};
-  if(label==="Freitag früh") return {label:"Barakat", name:T.wall.fridayBarakat};
+  if(label==="Friday morning"||label==="Freitag früh") return {label:"Barakat", name:T.wall.fridayBarakat};
   return {label:T.wall.prayer, name:label};
 }
 /* ---------- Live TV: video instead of the prayer times ----------

@@ -121,7 +121,7 @@ Do this every few years, or at once if the key could be in the wrong hands.
 1. Create a third key, as above.
 2. In `packaging/keys/`, move the key in use to `retired/` (any file name), the key `-next` becomes the one in use, and the third becomes
    `-next`. If the old key could be in the wrong hands, delete it instead: the releases signed with it then disappear from the package
-   source, and a device that still runs one of them cannot save it for the way back before its next update.
+   source, and a device that still runs one of them cannot save it for a rollback before its next update.
 3. Replace both secrets of the environment `signing` with the key that is now in use.
 4. Release a version.
 
@@ -147,6 +147,38 @@ sudo dnf install https://lidolee.github.io/pidash/pidash-release.rpm       # the
 ```
 
 A package source written by hand (`gpgkey=` pointing elsewhere) is the owner's business: dnf imports what that line names.
+
+## Forks
+
+A fork that only changes code needs none of this: its pull requests and its CI work as they are. A fork that releases for
+itself has its own package source, project page and signing keys, and must replace the address of this project wherever it
+is written down. `OWNER/REPO` stands for the fork on GitHub; `grep -rn lidolee .` finds every place.
+
+The workflows take owner and name from GitHub (`github.repository`), so `.github/workflows/` needs no change.
+
+- [ ] **Signing keys.** Create your own two keys and replace the files in `packaging/keys/` ([Signing keys](#signing-keys)).
+      The keys here belong to this project: nobody else can sign with them.
+- [ ] **Fingerprints.** Replace both in the table of `docs/install.md`; `bash .github/scripts/signing-keys.sh check` prints
+      them and fails until they match.
+- [ ] **Package source of the devices.** `packaging/rpm/pidash.repo`: `baseurl=https://OWNER.github.io/REPO/el10/$basearch/`.
+      The test `tests/packaging_spec.rs` holds the same line.
+- [ ] **Address of the releases** when the metadata are built outside the workflow: the default of `PIDASH_RELEASES` in
+      `.github/scripts/repo-metadata.sh`.
+- [ ] **Package and program.** `URL:` in `packaging/rpm/pidash.spec`, `repository` in `Cargo.toml`, and `Documentation=` in
+      `packaging/systemd/system/pidash.service`, `pidash-boot-access.service` and `pidash-plugins.service`.
+- [ ] **Test of updates.** It plays GitHub under the real names: `tests/packaging/test-repo.sh` (`--add-host`),
+      `tests/packaging/repo/device.sh` (two addresses), `tests/packaging/repo/github.py` (path and host) and
+      `tests/packaging/repo/build.sh` (names in the certificate).
+- [ ] **Documentation pages.** `repo=` in `.github/scripts/build-docs.sh`; `git-repository-url` in `docs/site/book.toml`, and
+      `site-url` there if the repository is not called `pidash`.
+- [ ] **Texts.** The addresses and `--repo lidolee/pidash` in `README.md` (also the badges), `CONTRIBUTING.md`, `SECURITY.md`,
+      `docs/install.md`, `docs/development.md` and this page, and the links in `.github/ISSUE_TEMPLATE/config.yml`.
+- [ ] **Relay page.** `PAGE` in `src/relay.rs` names the copy of `relay/` that this project's maintainer runs. Upload your own
+      copy and enter its address there and in `SECURITY.md` and `docs/google-calendar.md`, or say that you rely on this one.
+- [ ] **GitHub.** The settings under [Settings on GitHub](#settings-on-github), then the [rehearsal](#rehearsal).
+
+Devices follow the package source they were installed from. A device set up from this project does not move to a fork
+by itself: it needs the fork's `pidash-release` package, whose keys it does not know yet, installed by hand.
 
 ## Programs of others
 
