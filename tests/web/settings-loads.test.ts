@@ -103,7 +103,8 @@ Deno.test("loads: every load that reveals a section is one of these", () => {
   eq(calls, CALLS.map(([f, call]) => f + " " + call.match(/"([\w-]+)"/)![1]), "a new one: does its load say when it failed?");
   for (const [f, call] of CALLS) eq(src(f).includes(call), true, call);
   // The loads behind `loaded`, `done` and `also`.
-  eq(src("pages/devices.js").includes('Promise.all([has("lights") ? loadLamps() : null, has("desk") ? loadDesk() : null, has("displays") ? loadDisplays() : null])'), true, "devices: a device nobody has is no failure");
+  eq(src("pages/devices.js").includes('Promise.all([has("lights") ? load.lamps() : null, has("desk") ? load.desk() : null, has("displays") ? load.displays() : null])'), true, "devices: a device nobody has is no failure");
+  eq(src("pages/devices.js").includes("loadLamps().then(r => { tabs.set(deviceTabs()); return r; })"), true, "devices: the tabs pass on how the load ended");
   eq(src("pages/listen.js").includes("const loaded = Promise.all([load(), loadRecent()]);") && src("pages/listen.js").includes("return Promise.all([loadPlaylists(), loadRadio(), loadLiveTv()]);"), true, "listen");
   eq(src("profile.js").includes("const done = load(path);"), true, "profile");
   eq(src("pages/settings.js").includes('profile(path, first("login", () => import("../login.js")))'), true, "account: the devices below it");

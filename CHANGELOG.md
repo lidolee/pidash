@@ -3,6 +3,12 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.13.2
+
+- **Devices:** a tab for each kind you have: lamps, plugs, sensors, remotes, desk and displays.
+- **Player:** playlists, radio, Live TV and the songs played last are tabs below the player.
+- **Home:** the favorites stand two side by side.
+
 ## 0.13.1
 
 ### New

@@ -93,7 +93,7 @@
      Only :focus-visible, nothing changes with the mouse. Elements that fill their frame or would be
      clipped get the ring inside. */
   :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .gh-tab:focus-visible,.st-sub__link:focus-visible,.pl-menu__item:focus-visible,.list-more:focus-visible,
+  .gh-tab:focus-visible,.tabs__tab:focus-visible,.st-sub__link:focus-visible,.pl-menu__item:focus-visible,.list-more:focus-visible,
   .trk :is(.trk__title,.trk__fav,.trk__yt,.trk__q,.trk__x):focus-visible{outline-offset:-2px}
   /* Only for screen readers, also as a section title that repeats the page or card title. */
   .sr-only,.st-section__title.sr-only{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -246,6 +246,21 @@
     color:var(--fg-muted);font-size:var(--fs-sm);margin:var(--sp-6) 0 var(--sp-4)}
   .st-subhead:first-child{margin-top:0}   /* first subheading of a page, e.g. "Lamps" */
   .st-subhead::after{content:"";flex:1;height:1px;background:var(--border-muted)}
+
+  /* ---- Tabs (tabs.js) ---- */
+  /* One line on every width: what does not fit is reached by scrolling the row, the cut-off tab at
+     the edge shows that there is more. */
+  .tabs{display:flex;gap:var(--sp-1);margin:0 0 var(--sp-5);overflow-x:auto;scrollbar-width:none;
+    box-shadow:inset 0 -1px 0 var(--border-default)}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs[hidden]{display:none}
+  .tabs__tab{flex:none;display:inline-flex;align-items:center;gap:var(--sp-2);min-height:44px;padding:0 var(--sp-3);
+    border:0;border-bottom:2px solid transparent;background:none;color:var(--fg-muted);
+    font:600 var(--fs-md)/1.35 var(--font-sans);white-space:nowrap;cursor:pointer}
+  .tabs__tab:hover{color:var(--fg-default)}
+  .tabs__tab[aria-selected=true]{color:var(--fg-default);font-weight:700;border-bottom-color:var(--accent-emphasis)}
+  .tabs ~ .st-section,.tabs ~ .st-section > [id]{scroll-margin-top:84px}   /* a link to a panel shows its tab too */
+  .tabs:has(~ [data-loading]){visibility:hidden}  /* which tabs there are comes with the first list */
 
   /* ---- While a page loads ---- */
   /* While the first list is loading, whatever it is about to push down stays hidden (nav.js,
@@ -623,7 +638,7 @@
   .home__main .player{margin-bottom:var(--sp-5)}
   .home__main .st-section{margin-bottom:var(--sp-5)}
   .home-room{cursor:pointer;min-height:var(--ctrl-h)}
-  .favs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--sp-3)}
+  .favs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-3)}
   .fav{display:flex;align-items:center;gap:var(--sp-3);min-width:0;min-height:56px;padding:var(--sp-2);text-align:left;font:inherit;cursor:pointer;
     border:1px solid var(--border-default);border-radius:var(--radius);background:var(--canvas-default);color:var(--fg-default)}
   .fav:hover{background:var(--canvas-subtle);border-color:var(--accent)}
@@ -708,6 +723,7 @@
 
   /* ---- Playlists ---- */
   #playlists{border:none;background:none;overflow:visible;border-radius:0}
+  #pl_add{margin-top:var(--sp-4)}
   /* Built-in lists have no menu: its button is disabled and dimmed. */
   .pl-dots--off{opacity:.3;cursor:default}
   .list__head--clickable .pl-dots--off{pointer-events:none}

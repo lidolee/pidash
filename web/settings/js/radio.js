@@ -1,4 +1,4 @@
-/* radio.js – card of radio stations (SRF 1 and the 90s90s channels) in the playlist accordion. */
+/* radio.js – card of radio stations (SRF 1 and the 90s90s channels). */
 import { T } from "./i18n.js";
 import { $, esc } from "./dom.js";
 import { api } from "./api.js";
@@ -9,7 +9,7 @@ import { showLoadError } from "./load-error.js";
 import { match } from "./text.js";
 import { fetchRadio, radioLogo } from "./sources.js";
 import { sourceButton } from "./player.js";
-import { STAR_SVG, STAR_OUTLINE_SVG, CHEVRON_SVG, EQ_HTML, LI, listIcon } from "./icons.js";
+import { STAR_SVG, STAR_OUTLINE_SVG, EQ_HTML, LI, listIcon } from "./icons.js";
 
 // A station plays the same way as a playlist (data-play-src sets the source). The star puts it on
 // Home.
@@ -56,19 +56,17 @@ export function renderRadio(){
     return;
   }
   const rows = state.radioStations.map(radioRow).join("");
-  // A card like a playlist: collapsible (click on the head).
   const n = state.radioStations.length;
   const anyPlaying = state.radioStations.some(s => state.amb.source === s.id) && !(state.np && state.np.paused);
   const html =
-    '<div class="list'+(state.radioOpen?'':' collapsed')+(anyPlaying?' list--playing':'')+'">'+
-      // The head can be operated by keyboard and screen reader.
-      '<div class="list__head list__head--clickable" data-radio-toggle title="'+(state.radioOpen?T.collapseStations:T.expandStations)+'">'+
+    '<div class="list'+(anyPlaying?' list--playing':'')+'">'+
+      '<div class="list__head">'+
         listIcon(LI.radio)+
-        '<span class="list__name" role="button" tabindex="0" data-tog aria-expanded="'+state.radioOpen+'">'+esc(T.stationsName)+'</span>'+
+        '<span class="list__name">'+esc(T.stationsName)+'</span>'+
         '<span class="list__badge" title="'+esc(T.stations(n))+'">'+n+'</span>'+
-        (anyPlaying ? EQ_HTML : '')+CHEVRON_SVG+
+        (anyPlaying ? EQ_HTML : '')+
       '</div>'+
-      '<div class="tracks" data-list="radio"'+(state.radioOpen?'':' hidden')+'>'+rows+'</div>'+
+      '<div class="tracks" data-list="radio">'+rows+'</div>'+
     '</div>';
   setListHtml(box, html);
 }

@@ -1,4 +1,4 @@
-/* recent.js – "Recently played" (GET /api/v1/audio/recent, newest first) as an expandable card in
+/* recent.js – "Recently played" (GET /api/v1/audio/recent, newest first) as a card in
    the style of the radio card. A click on a row plays the song again in its source (playlist or
    favorites). */
 import { T } from "./i18n.js";
@@ -6,13 +6,12 @@ import { $, esc } from "./dom.js";
 import { ago, songThumb } from "./format.js";
 import { api } from "./api.js";
 import { srcName } from "./ambient.js";
-import { CHEVRON_SVG, LI, listIcon } from "./icons.js";
+import { LI, listIcon } from "./icons.js";
 import { songMenuHtml } from "./queue.js";
 import { setListHtml } from "./limit.js";
 import { showLoadError } from "./load-error.js";
 import { markPlayingTracks } from "./tracks.js";
 
-let open = false;
 let items = [];
 let loaded = false;
 
@@ -44,16 +43,14 @@ function renderRecent(){
     '</div>';
   }).join("");
   const html =
-    '<div class="list'+(open?'':' collapsed')+'">'+
-      '<div class="list__head list__head--clickable" data-recent-toggle title="'+esc(open?T.collapseSongs:T.expandSongs)+'">'+
+    '<div class="list">'+
+      '<div class="list__head">'+
         listIcon(LI.history)+
-        '<span class="list__name" role="button" tabindex="0" data-tog aria-expanded="'+open+'">'+esc(T.recent)+'</span>'+
-        '<span class="list__badge">'+items.length+'</span>'+CHEVRON_SVG+
+        '<span class="list__name">'+esc(T.recent)+'</span>'+
+        '<span class="list__badge">'+items.length+'</span>'+
       '</div>'+
-      '<div class="tracks" data-list="recent"'+(open?'':' hidden')+'>'+(rows || '<div class="tracks__empty">'+esc(T.recentEmpty)+'</div>')+'</div>'+
+      '<div class="tracks" data-list="recent">'+(rows || '<div class="tracks__empty">'+esc(T.recentEmpty)+'</div>')+'</div>'+
     '</div>';
   setListHtml(wrap, html);
   markPlayingTracks();
 }
-
-export function toggleRecent(){ open = !open; renderRecent(); if (open) loadRecent(); }

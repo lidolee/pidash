@@ -330,11 +330,11 @@ Deno.test("html: heights are used again where the layout is the same, and only t
     root.lang = "en";
     root.removeAttribute("data-off");
     // Only a few layouts are kept: the ones seen last.
-    for (const w of [300, 310, 320, 330, 340, 350]) {
+    for (const w of [300, 305, 310, 315, 320, 325, 330, 335, 340, 350]) {
       at(w, w + 32);
       await learn(w);
     }
-    eq(JSON.parse(store["pd-heights"]).a.length, 4, "kept");
+    eq(JSON.parse(store["pd-heights"]).a.length, 8, "kept");
     at(540, 901);
     eq(first(), true, "the oldest is forgotten");
     at(350, 382);

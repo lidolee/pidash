@@ -46,7 +46,7 @@ const { loadFavs, renderFavs, loadPrayer, paintPrayer } = await import(JS + "hom
 const { initPrayers } = await import(JS + "prayers.js");
 const { initSettingsForm, loadSettings } = await import(JS + "settings-form.js");
 const { initDesk, loadDesk } = await import(JS + "desk.js");
-const { initLamps, loadLamps } = await import(JS + "lamps.js");
+const { initLamps, lampKinds, loadLamps, showLamps } = await import(JS + "lamps.js");
 const { initProblems } = await import(JS + "problems.js");
 const { connectLists } = await import(JS + "lists.js");
 const { initSunrise, onSunrise } = await import(JS + "sunrise.js");
@@ -350,9 +350,14 @@ Deno.test("lights: a device without a connection is offline, does not count as o
     { id: "x3", name: "Window", room: "Bath", kind: "sensor", sensor: "door", open: false, offline: true },
   ];
   await loadLamps();
-  eq(texts("#lamps .trk__meta").map((t) => t.split(" · ")[0]), ["Offline", "On", "Offline"]);
+  eq(texts("#lamps .trk__meta").map((t) => t.split(" · ")[0]), ["Offline", "On"], "lamps first");
   eq(doc.querySelectorAll('[data-dev="x1"] input').length, 0, "no sliders");
   eq(texts("#lamps .list__state")[0], "1 on");
+  eq(lampKinds().map((k: { id: string; count: number }) => [k.id, k.count]), [["lights", 2], ["sensors", 1]], "only the kinds there are");
+  showLamps("sensors");
+  eq(texts("#lamps .trk__meta").map((t) => t.split(" · ")[0]), ["Offline"]);
+  showLamps("plugs");
+  eq(texts("#lamps .trk__title"), ["Away", "Near"], "a kind that is gone gives way to the first");
 });
 
 /* ---- Devices: desk ---- */

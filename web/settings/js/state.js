@@ -11,8 +11,6 @@ export const state = {
   np: { paused: false, title: "–" },
   /** Radio stations (loaded once, then cached); null = not loaded yet. */
   radioStations: null,
-  /** Radio card expanded (part of the same accordion as the playlists). */
-  radioOpen: false,
   /** Live TV sources (GET /api/v1/livetv); null = not loaded yet. */
   liveTv: null,
   /** Live TV card expanded (independent, open by default). */
