@@ -1,9 +1,9 @@
 //! Playlists: reading, creating, renaming, modes, order, status.
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::{is_unique_violation, now, Db, DbResult};
+use super::{is_unique_violation, now, slug, Db, DbResult, FAVORITES_SOURCE, LOCAL_SOURCE};
 
 // ----------------------------- Playlists -----------------------------
 
@@ -49,7 +49,7 @@ fn row_to_playlist(r: &rusqlite::Row) -> rusqlite::Result<Playlist> {
 
 /// Live counts for reading playlists: all rows, and those that are playable (file exists).
 /// Correlated subqueries on `tracks`, so the count reflects a new placeholder immediately,
-/// independent of [`try_update_stats`].
+/// independent of [`try_refresh_stats`].
 const PLAYLIST_SELECT: &str = "SELECT p.id,p.name,p.url,p.status,p.message,\
      (SELECT COUNT(*) FROM tracks t WHERE t.playlist_id=p.id) AS track_count,\
      (SELECT COUNT(*) FROM tracks t WHERE t.playlist_id=p.id AND t.file<>'') AS ready_count,\
@@ -89,6 +89,58 @@ pub fn try_insert_playlist(db: &Db, id: &str, name: &str, url: &str) -> DbResult
         Err(e) if is_unique_violation(&e) => Ok(false),
         Err(e) => Err(e),
     }
+}
+
+/// Creates a playlist under an id made from its name and returns the id. One that is taken gets
+/// a number, and so do the names of the built-in sources: a playlist with such an id could never
+/// be chosen as the music source.
+pub fn try_create_playlist(db: &Db, name: &str, url: &str) -> DbResult<String> {
+    let base = slug(name);
+    for id in id_candidates(&base) {
+        if try_insert_playlist(db, &id, name, url)? {
+            return Ok(id);
+        }
+    }
+    unreachable!("the candidates never end")
+}
+
+/// `base`, `base-2`, `base-3` … without the names of the built-in sources.
+fn id_candidates(base: &str) -> impl Iterator<Item = String> + '_ {
+    let numbered = (2..).map(move |n| format!("{base}-{n}"));
+    std::iter::once(base.to_string())
+        .chain(numbered)
+        .filter(|id| !RESERVED_IDS.contains(&id.as_str()))
+}
+
+const RESERVED_IDS: [&str; 2] = [LOCAL_SOURCE, FAVORITES_SOURCE];
+
+/// Gives playlists from before the ids were reserved a free one. Repeatable: afterwards there is
+/// nothing left to rename.
+pub(super) fn free_reserved_ids(conn: &Connection) -> DbResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    // The tracks follow their playlist within the transaction.
+    tx.pragma_update(None, "defer_foreign_keys", "ON")?;
+    for old in RESERVED_IDS {
+        let taken = |id: &str| {
+            tx.prepare_cached("SELECT 1 FROM playlists WHERE id=?1")?
+                .exists([id])
+        };
+        if !taken(old)? {
+            continue;
+        }
+        for new in id_candidates(old) {
+            if taken(&new)? {
+                continue;
+            }
+            tx.execute("UPDATE playlists SET id=?2 WHERE id=?1", [old, &new])?;
+            tx.execute(
+                "UPDATE tracks SET playlist_id=?2 WHERE playlist_id=?1",
+                [old, &new],
+            )?;
+            break;
+        }
+    }
+    tx.commit()
 }
 
 /// Short form of [`try_insert_playlist`] for tests: `false` for "already exists", panics on
@@ -180,21 +232,40 @@ pub fn try_set_status(db: &Db, id: &str, status: &str, message: Option<&str>) ->
     Ok(())
 }
 
-/// Writes the stored statistics (count, bytes, last sync).
-pub fn try_update_stats(
-    db: &Db,
-    id: &str,
-    track_count: i64,
-    bytes: i64,
-    last_sync: i64,
-) -> DbResult<()> {
+/// Brings the stored size, status and message in line with the track rows: `syncing` while
+/// downloads are waiting, otherwise `ready`, or `error` if none of the songs has a file.
+/// `synced_at` is the time of a download or sync; `None` leaves the stored one.
+pub fn try_refresh_stats(db: &Db, id: &str, synced_at: Option<i64>) -> DbResult<()> {
     let conn = db.lock();
+    let (count, ready, pending, bytes): (i64, i64, i64, i64) = conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(file<>''),0), \
+           COALESCE(SUM(file='' AND dl_error IS NULL),0), COALESCE(SUM(bytes),0) \
+         FROM tracks WHERE playlist_id=?1",
+        params![id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    let (status, message) = summary(count, ready, pending);
     conn.execute(
-        "UPDATE playlists SET track_count=?2, bytes=?3, last_sync=?4 WHERE id=?1 \
-         AND (track_count IS NOT ?2 OR bytes IS NOT ?3 OR last_sync IS NOT ?4)",
-        params![id, track_count, bytes, last_sync],
+        "UPDATE playlists SET track_count=?2, bytes=?3, last_sync=COALESCE(?4,last_sync), \
+           status=?5, message=?6 \
+         WHERE id=?1 AND (track_count IS NOT ?2 OR bytes IS NOT ?3 \
+           OR last_sync IS NOT COALESCE(?4,last_sync) OR status IS NOT ?5 OR message IS NOT ?6)",
+        params![id, count, bytes, synced_at, status, message],
     )?;
     Ok(())
+}
+
+/// Status and message for `count` songs, of which `ready` have a file and `pending` wait for it.
+fn summary(count: i64, ready: i64, pending: i64) -> (&'static str, String) {
+    if pending > 0 {
+        ("syncing", format!("downloading {ready}/{count} …"))
+    } else if ready == count {
+        ("ready", format!("{count} songs"))
+    } else if ready > 0 {
+        ("ready", format!("{ready} of {count} songs"))
+    } else {
+        ("error", "no songs downloaded".into())
+    }
 }
 
 #[cfg(test)]
@@ -232,6 +303,86 @@ mod tests {
         assert!(!try_delete_track(&db, "p", "a").unwrap());
         assert!(try_delete_playlist(&db, "p").unwrap());
         assert!(!try_delete_playlist(&db, "p").unwrap());
+    }
+
+    #[test]
+    fn new_playlists_get_an_id_of_their_own() {
+        let db = mem();
+        let create = |name| try_create_playlist(&db, name, "").unwrap();
+        assert_eq!(create("Jazz"), "jazz");
+        assert_eq!(
+            (create("Jazz"), create("jazz!")),
+            ("jazz-2".into(), "jazz-3".into())
+        );
+        assert_eq!(
+            (create("Favorites"), create("Local")),
+            ("favorites-2".into(), "local-2".into())
+        );
+    }
+
+    #[test]
+    fn a_playlist_under_a_reserved_id_moves_with_its_songs() {
+        let db = mem();
+        for id in ["favorites", "favorites-2", "p"] {
+            insert_playlist(&db, id, id, "u");
+            upsert_track(&db, id, "a", None, "a.mp3", 1, None);
+        }
+        // The second round finds nothing to do.
+        for _ in 0..2 {
+            free_reserved_ids(&db.lock()).unwrap();
+            let ids: Vec<_> = list_playlists(&db)
+                .into_iter()
+                .map(|p| (p.id, p.name))
+                .collect();
+            let own = |id: &str, name: &str| (id.to_string(), name.to_string());
+            assert_eq!(
+                ids,
+                [
+                    own("favorites-3", "favorites"),
+                    own("favorites-2", "favorites-2"),
+                    own("p", "p")
+                ]
+            );
+            assert_eq!(try_tracks_for(&db, "favorites-3").unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn stats_follow_the_songs() {
+        let db = mem();
+        insert_playlist(&db, "p", "P", "");
+        let now_is = |db: &Db| {
+            let p = get_playlist(db, "p").unwrap();
+            (
+                p.status,
+                p.message.unwrap_or_default(),
+                p.bytes,
+                p.last_sync,
+            )
+        };
+        let is = |status: &str, message: &str, bytes| {
+            (status.to_string(), message.to_string(), bytes, Some(5))
+        };
+        upsert_track(&db, "p", "a", None, "a.mp3", 3, None);
+        upsert_track(&db, "p", "b", None, "b.mp3", 4, None);
+        upsert_track(&db, "p", "c", None, "", 0, None);
+        try_refresh_stats(&db, "p", Some(5)).unwrap();
+        assert_eq!(now_is(&db), is("syncing", "downloading 2/3 …", 7));
+        for _ in 0..crate::db::MAX_DOWNLOAD_ATTEMPTS {
+            crate::db::try_record_download_failure(&db, "c", "broken").unwrap();
+        }
+        for (gone, want) in [
+            (None, is("ready", "2 of 3 songs", 7)),
+            (Some("a"), is("ready", "1 of 2 songs", 4)),
+            (Some("b"), is("error", "no songs downloaded", 0)),
+            (Some("c"), is("ready", "0 songs", 0)),
+        ] {
+            if let Some(yt) = gone {
+                assert!(try_delete_track(&db, "p", yt).unwrap());
+            }
+            try_refresh_stats(&db, "p", None).unwrap();
+            assert_eq!(now_is(&db), want, "without {gone:?}");
+        }
     }
 
     #[test]

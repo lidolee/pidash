@@ -90,6 +90,10 @@ impl Plugin for Snapcast {
         local::start_from_guess(&state.db, loudness::to_local(loudness::UNKNOWN));
     }
 
+    fn uses_speaker(&self, state: &AppState, address: &str) -> bool {
+        speakers::uses(&state.db, address, speakers::available())
+    }
+
     fn routes(self: Arc<Self>, _state: &Arc<AppState>) -> Router<Arc<AppState>> {
         Router::new()
             .route(

@@ -9,15 +9,15 @@ use crate::media::SAMPLE_RATE;
 ///
 /// - `anchor.wall_ms − (p0_ms + head/48)`: measured distance from the PDT of the frame at the
 ///   mixer until now (includes the lead of channel, sink and pipeline);
-/// - `+ snap_buffer_ms`: the delay of the output ([`crate::output::Output::delay_ms`]). Snapcast
+/// - `+ output_ms`: the delay of the output ([`crate::output::Output::delay_ms`]). Snapcast
 ///   plays a sample `buffer` ms after reading it from the FIFO; the client latency in Snapcast
 ///   only compensates for the device latency (positive = the client plays earlier), so it does
 ///   not move the target time;
 /// - `+ trim_ms`: fine-tuning for the unmeasured path rodio → PipeWire → pw-record → FIFO
 ///   (adjustable while playing, default 0).
-pub fn delay_ms(anchor: &Anchor, p0_ms: i64, snap_buffer_ms: i64, trim_ms: i64) -> i64 {
+pub fn delay_ms(anchor: &Anchor, p0_ms: i64, output_ms: i64, trim_ms: i64) -> i64 {
     let head_pdt = p0_ms + (anchor.head_frames as i64 * 1000) / SAMPLE_RATE as i64;
-    anchor.wall_ms - head_pdt + snap_buffer_ms + trim_ms
+    anchor.wall_ms - head_pdt + output_ms + trim_ms
 }
 
 #[cfg(test)]

@@ -3,18 +3,19 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Query, State},
     http::StatusCode,
     response::IntoResponse,
     Json,
 };
 
 use super::extract::{
-    cached_track_path, is_active, rebuild, require_playlist, unknown_track, PlaylistPath, TrackPath,
+    cached_track_path, rebuild, rebuild_for, require_playlist, unknown_track, PlaylistPath,
+    TrackPath, VideoPath,
 };
 use super::ApiResult;
 use crate::api::shared::{declared_actor, ActorParam, JsonBody};
-use crate::db::{self, YtId};
+use crate::db;
 use crate::error::AppError;
 use crate::i18n;
 use crate::{audio, AppState};
@@ -86,7 +87,7 @@ pub(super) async fn api_playlist_add_url(
     State(state): State<Arc<AppState>>,
     PlaylistPath(id): PlaylistPath,
     Query(ap): Query<ActorParam>,
-    Json(b): Json<AddUrlReq>,
+    JsonBody(b): JsonBody<AddUrlReq>,
 ) -> ApiResult {
     require_playlist(&state, &id)?;
     let fetcher = state.plugins.fetcher(&b.url)?;
@@ -114,13 +115,11 @@ pub(super) struct OrderReq {
 pub(super) async fn api_playlist_reorder(
     State(state): State<Arc<AppState>>,
     PlaylistPath(id): PlaylistPath,
-    Json(b): Json<OrderReq>,
+    JsonBody(b): JsonBody<OrderReq>,
 ) -> ApiResult {
     require_playlist(&state, &id)?;
     db::try_set_track_order(&state.db, id.as_str(), &b.order)?;
-    if is_active(&state, &id)? {
-        rebuild(&state)?;
-    }
+    rebuild_for(&state, &id)?;
     state.notify_playlists_changed("order");
     Ok((StatusCode::OK, "ok").into_response())
 }
@@ -131,18 +130,22 @@ pub(super) async fn api_track_delete(
     State(state): State<Arc<AppState>>,
     TrackPath(id, yt): TrackPath,
 ) -> ApiResult {
-    require_playlist(&state, &id)?;
-    db::try_get_track(&state.db, id.as_str(), yt.as_str())?.ok_or_else(unknown_track)?;
-    db::try_delete_track(&state.db, id.as_str(), yt.as_str())?;
-    // Only delete the file if no other playlist uses the same video.
-    crate::library::release(&state.db, &audio::media_dir(), &[yt.as_str().to_string()])?;
+    let playlist = require_playlist(&state, &id)?;
+    if !db::try_delete_track(&state.db, id.as_str(), yt.as_str())? {
+        return Err(unknown_track());
+    }
+    // "new": nothing was ever fetched for it, so nothing is downloading or ready either.
+    if playlist.status != "new" {
+        db::try_refresh_stats(&state.db, id.as_str(), None)?;
+    }
     if !db::try_yt_referenced(&state.db, yt.as_str())? {
         state.infra.downloads.forget(yt.as_str());
     }
-    if is_active(&state, &id)? {
-        rebuild(&state)?;
-    }
+    rebuild_for(&state, &id)?;
     state.notify_playlists_changed("track_deleted");
+    // Only delete the file if no other playlist uses the same video.
+    let gone = vec![yt.as_str().to_string()];
+    crate::library::release_all(&state.db, audio::media_dir(), gone).await?;
     Ok((StatusCode::OK, "deleted").into_response())
 }
 
@@ -268,10 +271,9 @@ pub(super) async fn api_favorites(State(state): State<Arc<AppState>>) -> ApiResu
 /// Starts the source "favorites" and jumps to this track.
 pub(super) async fn api_favorite_play(
     State(state): State<Arc<AppState>>,
-    Path(yt): Path<String>,
+    VideoPath(yt): VideoPath,
     Query(ap): Query<ActorParam>,
 ) -> ApiResult {
-    let yt = YtId::parse(&yt).map_err(|_| AppError::BadRequest("invalid video id".into()))?;
     let is_fav = db::try_favorite_tracks(&state.db)?
         .iter()
         .any(|(_, t)| t.yt_id == yt.as_str());
@@ -400,6 +402,32 @@ mod tests {
         assert_eq!(s, StatusCode::OK, "{b}");
         let (_, list) = request(&app.router, Method::GET, "/api/v1/playlists/t/tracks", None).await;
         assert!(list[0].get("dl_error").is_none(), "{list}");
+    }
+
+    /// Without the last waiting song nothing is downloading any more, and the size shrinks with
+    /// every song. A playlist that nothing was ever fetched for stays "new".
+    #[tokio::test]
+    async fn deleting_a_song_updates_the_state_of_its_playlist() {
+        let app = TestApp::new();
+        let db = &app.state.db;
+        for (id, status) in [("p", "syncing"), ("n", "new")] {
+            db::try_insert_playlist(db, id, id, "").unwrap();
+            for (yt, file, bytes) in [("a", "a.mp3", 3), ("b", "b.mp3", 4), ("c", "", 0)] {
+                db::try_upsert_track(db, id, yt, None, file, bytes, None).unwrap();
+            }
+            db::try_set_status(db, id, status, None).unwrap();
+        }
+        let delete = |uri: &'static str| request(&app.router, Method::DELETE, uri, None);
+        let state = |id: &str| {
+            let p = db::try_get_playlist(db, id).unwrap().unwrap();
+            (p.status, p.message, p.bytes)
+        };
+        delete("/api/v1/playlists/p/tracks/c").await;
+        assert_eq!(state("p"), ("ready".into(), Some("2 songs".into()), 7));
+        delete("/api/v1/playlists/p/tracks/a").await;
+        assert_eq!(state("p"), ("ready".into(), Some("1 songs".into()), 4));
+        delete("/api/v1/playlists/n/tracks/c").await;
+        assert_eq!(state("n"), ("new".into(), None, 0));
     }
 
     // ----------------- HTTP: favorites -----------------

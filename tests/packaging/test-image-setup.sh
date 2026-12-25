@@ -1,6 +1,6 @@
 #!/bin/bash
 # Test for the parts of packaging/image/setup.sh and image.sh that can run without an image:
-# /boot only for root (the partition is FAT, has no owners, and holds user-data with the Wi-Fi
+# /boot only for root (the partition is FAT, has no owners, and holds wifi.txt with the Wi-Fi
 # password), kernel and initramfs on /boot after the update of the system, no account with a
 # password, nothing left from the making of the AlmaLinux image, the list of versions a new
 # device starts from, and the note on the small partition.
@@ -202,7 +202,7 @@ check "the firewall is closed for cockpit" yes "$(grep -q '^firewall-offline-cmd
 readme=packaging/image/README.txt
 check "README.txt for the small partition exists" yes "$([ -s "$readme" ] && echo yes)"
 check "README.txt names no account of AlmaLinux" "" "$(grep -i -o 'almalinux' "$readme" 2>/dev/null | head -n1)"
-for word in authorized_keys reset-login user-data pidash-access.txt 'root@pidash.local' 'https://lidolee.github.io/pidash/install.html'; do
+for word in authorized_keys reset-login wifi.txt pidash-access.txt 'root@pidash.local' 'https://lidolee.github.io/pidash/install.html'; do
     check "README.txt names $word" yes "$(grep -q -F -- "$word" "$readme" 2>/dev/null && echo yes)"
 done
 check "README.txt fits a simple editor: ASCII, short lines" "" "$(LC_ALL=C grep -n -E '[^ -~]|.{81}' "$readme" 2>/dev/null | head -n1)"

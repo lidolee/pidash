@@ -6,6 +6,7 @@ import { api } from "./api.js";
 import { onClick } from "./clicks.js";
 import { pageVisible } from "./nav.js";
 import { setListHtml } from "./limit.js";
+import { showThenSend } from "./optimistic.js";
 
 /* ---- All devices of the hub ---------------------------------------------------
    GET /api/v1/lights/devices: lights, plugs, sensors, remotes with room, capabilities and state.
@@ -31,6 +32,13 @@ let shown = null;   // id of the kind on the page; none chosen or none there: th
 const PENDING_MS = 15000;
 const pending = new Map();   // id -> { at, fields }
 
+/** The pending fields of a device, for a new change. */
+function pendingOf(id){
+  const p = { at: Date.now(), fields: (pending.get(id) || {}).fields || {} };
+  pending.set(id, p);
+  return p.fields;
+}
+
 function bodyFields(d, body){
   const f = {};
   if (body.action) f.on = body.action === "on";
@@ -40,18 +48,32 @@ function bodyFields(d, body){
   if (body.hue != null){ f.hue = body.hue; f.sat = body.sat; f.mode = "color"; }
   return f;
 }
+/** How far a number may be off and still be the one that was set: the hub rounds (saturation to 1/254).
+ *  Always less than one step of the slider: 0.01 for saturation, at least 1 for everything else. */
+const CLOSE = { sat: 0.006 };
+const same = (k, a, b) => a === b || (typeof a === "number" && typeof b === "number" && Math.abs(a - b) < (CLOSE[k] || 1));
 /** Overlay a freshly loaded list with pending values; confirmed or expired entries are dropped. */
 function mergePending(list){
   const now = Date.now();
   for (const d of list){
     const p = pending.get(d.id);
     if (!p) continue;
-    const confirmed = Object.keys(p.fields).every(k => k === "mode" || d[k] === p.fields[k]
-      || (typeof d[k] === "number" && typeof p.fields[k] === "number" && Math.abs(d[k] - p.fields[k]) < 1));
+    const confirmed = Object.keys(p.fields).every(k => k === "mode" || same(k, d[k], p.fields[k]));
     if (confirmed || now - p.at > PENDING_MS) pending.delete(d.id);
     else Object.assign(d, p.fields);
   }
   return list;
+}
+/** Puts a loaded list into the objects of the devices already known: a command still running takes
+ *  back there what it changed. */
+function keepObjects(list){
+  const known = new Map(devs.map(d => [d.id, d]));
+  return list.map(d => {
+    const old = known.get(d.id);
+    if (!old) return d;
+    for (const k in old) delete old[k];
+    return Object.assign(old, d);
+  });
 }
 
 function iconFor(d){
@@ -79,25 +101,26 @@ function metaFor(d){
     if (d.sensor === "motion"){ p.push(d.detected ? T.dev.motion : T.dev.noMotion); if (Number.isFinite(d.lux)) p.push(d.lux + " lx"); }
     else if (d.sensor === "door") p.push(d.open ? T.dev.open : T.dev.closed);
     else if (d.sensor === "water") p.push(d.leak ? T.dev.leak : T.dev.dry);
-    else if (d.sensor === "climate"){ if (Number.isFinite(d.temp_c)) p.push(d.temp_c + " °C"); if (Number.isFinite(d.humidity)) p.push(d.humidity + " %"); }
+    else if (d.sensor === "climate"){ if (Number.isFinite(d.temp_c)) p.push(d.temp_c + " °C"); if (Number.isFinite(d.humidity)) p.push(T.percent(d.humidity)); }
   }
   if (Number.isFinite(d.battery)) p.push(T.dev.battery(d.battery));
   p.push(d.source === "hue" ? "Philips Hue" : "IKEA");
   return p.join(" · ");
 }
-function slider(label, cls, id, attr, min, max, step, val, unit, extraStyle){
+function slider(d, label, cls, attr, min, max, step, val, extraStyle){
+  const id = d.id;
   const v = Number.isFinite(val) ? val : min;
   const style = extraStyle || "--fill:" + (v - min) / (max - min) * 100 + "%";
   return '<label class="dev-sl">'+
     '<span class="dev-sl__lbl">'+esc(label)+'</span>'+
-    '<input type="range" id="'+esc(cls+"-"+id)+'" class="st-range dev-range '+cls+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'" '+attr+'="'+esc(id)+'" style="'+style+'" aria-label="'+esc(label)+'">'+
-    '<span class="dev-sl__val" data-val-for="'+esc(id)+':'+cls+'">'+esc(fmtVal(cls, v, unit))+'</span>'+
+    '<input type="range" id="'+esc(cls+"-"+id)+'" class="st-range dev-range '+cls+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'" '+attr+'="'+esc(id)+'" style="'+style+'" aria-label="'+esc(label+", "+(d.name || d.model || id))+'" aria-valuetext="'+esc(fmtVal(cls, v))+'">'+
+    '<span class="dev-sl__val" data-val-for="'+esc(id)+':'+cls+'">'+esc(fmtVal(cls, v))+'</span>'+
   '</label>';
 }
-function fmtVal(cls, v, unit){
+function fmtVal(cls, v){
   if (cls === "dev-range--hue") return Math.round(v) + "°";
-  if (cls === "dev-range--sat") return Math.round(v * 100) + "%";
-  return Math.round(v) + (unit || "");
+  if (cls === "dev-range--temp") return Math.round(v) + " K";
+  return T.percent(Math.round(cls === "dev-range--sat" ? v * 100 : v));
 }
 /* Group (hub set or daemon group) as one controllable row: on if any member is on; sliders only if
    all members support them; values from the first member that is on (otherwise the first). */
@@ -128,13 +151,13 @@ function rowHtml(d, extraCls){
   const sw = rgbCss(d);
   let controls = "";
   if (d.kind === "light" && on && !d.offline){
-    if (d.can_level) controls += slider(T.dev.brightness, "dev-range--level", d.id, "data-dev-level", 1, 100, 1, d.level, "%");
+    if (d.can_level) controls += slider(d, T.dev.brightness, "dev-range--level", "data-dev-level", 1, 100, 1, d.level);
     if (d.can_temp && Array.isArray(d.temp_range))
-      controls += slider(T.dev.temp, "dev-range--temp", d.id, "data-dev-temp", d.temp_range[0], d.temp_range[1], 50, d.temp, " K");
+      controls += slider(d, T.dev.temp, "dev-range--temp", "data-dev-temp", d.temp_range[0], d.temp_range[1], 50, d.temp);
     if (d.can_color){
       const h = Number.isFinite(d.hue) ? d.hue : 0;
-      controls += slider(T.dev.color, "dev-range--hue", d.id, "data-dev-hue", 0, 359, 1, h, "");
-      controls += slider(T.dev.saturation, "dev-range--sat", d.id, "data-dev-sat", 0, 1, 0.01, Number.isFinite(d.sat) ? d.sat : 1, "", "--h:" + Math.round(h));
+      controls += slider(d, T.dev.color, "dev-range--hue", "data-dev-hue", 0, 359, 1, h);
+      controls += slider(d, T.dev.saturation, "dev-range--sat", "data-dev-sat", 0, 1, 0.01, Number.isFinite(d.sat) ? d.sat : 1, "--h:" + Math.round(h));
     }
   }
   return '<div class="trk dev-row'+(d.isGroup ? ' dev-row--group' : '')+(extraCls ? ' '+extraCls : '')+'" data-dev="'+esc(d.id)+'">'+
@@ -175,7 +198,7 @@ function renderRooms(){
     homeCard('<div class="tracks">'+roomsOf(lights).map(r => {
       const inRoom = lights.filter(d => (d.room || T.dev.noRoom) === r), on = inRoom.filter(d => d.on).length, off = inRoom.every(d => d.offline);
       return '<label class="trk home-room" data-row="'+esc(r)+'"><span class="trk__body"><span class="trk__title">'+esc(r)+'</span>'+
-        '<span class="trk__meta">'+esc(off ? T.dev.offline : (on ? T.dev.onOf({ on, all: inRoom.length }) : T.dev.allOff))+'</span></span>'+
+        '<span class="trk__meta">'+esc(off ? T.dev.offline : (on ? T.dev.onOf({ on, all: inRoom.length }) : T.dev.noneOn))+'</span></span>'+
         '<span class="ptog"><input type="checkbox" id="room-'+esc(r)+'" data-home-room="'+esc(r)+'"'+(on ? ' checked' : '')+(off ? ' disabled' : '')+' aria-label="'+esc(T.dev.roomLights(r))+'"><span class="ptog__sl"></span></span></label>';
     }).join("")+'</div>'));
 }
@@ -225,7 +248,7 @@ export async function loadLamps(){
       '<div class="pd-empty__text">'+esc(T.lampsUnavailableText)+'</div></div>');
     return false;
   }
-  devs = mergePending(data);
+  devs = keepObjects(mergePending(data));
   for (const d of devs) if (d.offline) d.on = false;   // the hub only names the last state
   render();
 }
@@ -234,30 +257,13 @@ export async function loadLamps(){
    old after 2 s and new after 8 s). So the value set here applies locally at once and stays
    pending until the hub confirms it, otherwise the slider would jump back. */
 async function setDevice(id, body){
-  // Show at once (optimistic), then send; group: to all members.
-  const ids = targetsOf(id);
-  const before = new Map();
-  for (const i of ids){
-    const d = devs.find(x => x.id === i);
-    if (!d) continue;
-    const f = bodyFields(d, body);
-    before.set(i, Object.fromEntries(Object.keys(f).map(k => [k, d[k]])));
-    Object.assign(d, f);
-    pending.set(i, { at: Date.now(), fields: { ...(pending.get(i) || {}).fields, ...f } });
-  }
-  render();
-  const res = await Promise.all(ids.map(i =>
-    api.mutate(T.what.light, "POST", "/api/v1/light-devices/"+encodeURIComponent(i)+"?actor=manual", body)));
-  let failed = false;
-  ids.forEach((i, k) => {
-    if (res[k].ok) return;
-    failed = true;
-    const d = devs.find(x => x.id === i), b = before.get(i), p = pending.get(i);
-    if (p) for (const f in b) delete p.fields[f];   // another command may still apply
-    if (d && b) Object.assign(d, b);   // revert on error
-  });
-  if (failed) render();
-  return !failed;
+  // A group: to all members, each with an answer of its own.
+  const sent = await Promise.all(targetsOf(id).map(i => {
+    const d = devs.find(x => x.id === i), change = d && bodyFields(d, body);
+    return showThenSend(d ? [[d, change], [pendingOf(i), change]] : [], { paint: render, send: async () =>
+      (await api.mutate(T.what.light, "POST", "/api/v1/light-devices/"+encodeURIComponent(i)+"?actor=manual", body)).ok });
+  }));
+  return sent.every(Boolean);
 }
 
 const switchRoom = (kind, room, action) => Promise.all(
@@ -297,7 +303,9 @@ export function initLamps(){
     const id = t.getAttribute("data-dev-level") || t.getAttribute("data-dev-temp") || t.getAttribute("data-dev-hue") || t.getAttribute("data-dev-sat");
     const cls = [...t.classList].find(c => c.indexOf("dev-range--") === 0);
     const lbl = document.querySelector('[data-val-for="'+ytSel(id+":"+cls)+'"]');
-    if (lbl) lbl.textContent = fmtVal(cls, +t.value, cls === "dev-range--level" ? "%" : cls === "dev-range--temp" ? " K" : "");
+    const text = fmtVal(cls, +t.value);
+    if (lbl) lbl.textContent = text;
+    t.setAttribute("aria-valuetext", text);
     if (cls === "dev-range--level" || cls === "dev-range--temp") fillRange(t);
     if (cls === "dev-range--hue"){ const sat = t.closest("[data-dev]").querySelector("[data-dev-sat]"); if (sat) sat.style.setProperty("--h", String(Math.round(+t.value))); }
   });

@@ -23,9 +23,6 @@ const CONVERT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Upper limit per downloaded file (before conversion). Covers mixes of several hours but keeps
 /// a huge video from filling the SD card.
 const MAX_FILESIZE: &str = "300M";
-/// Free space that must remain on the media file system. Below it no download starts: a full
-/// disk would also break the DB, the journal and backups.
-const MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Maximum length of an error text for UI and DB.
 const MAX_ERROR_CHARS: usize = 200;
 
@@ -106,12 +103,11 @@ pub(super) const NO_SPACE_WAIT: Duration = Duration::from_secs(300);
 
 /// Downloads ONE video into the library (`<media>/library/<id>.mp3`) and reports live progress
 /// ([`DownloadTracker`]):
-///  1. already in the library (e.g. from another playlist) → done;
-///  2. check free space ([`MIN_FREE_BYTES`]);
-///  3. yt-dlp downloads ONLY the audio track (`-f bestaudio/best`) to
+///  1. check free space ([`storage::MIN_FREE_BYTES`]);
+///  2. yt-dlp downloads ONLY the audio track (`-f bestaudio/best`) to
 ///     `<media>/.incoming/<id>/`, progress via `--newline --progress-template`;
-///  4. ffmpeg converts to MP3 (`-q:a 5`), progress via `-progress`;
-///  5. [`library::store`] stores it atomically (fsync + rename + fsync of the directory).
+///  3. ffmpeg converts to MP3 (`-q:a 5`), progress via `-progress`;
+///  4. [`library::store`] stores it atomically (fsync + rename + fsync of the directory).
 ///
 /// The work directory is always removed afterwards. Returns (file name, bytes, duration).
 pub(super) async fn download_to_library(
@@ -119,19 +115,12 @@ pub(super) async fn download_to_library(
     id: &YtId,
     hint_duration: Option<i64>,
 ) -> Result<(String, u64, Option<i64>), DlError> {
-    let existing = library::library_dir(&ctx.media).join(id.mp3_name());
-    if let Some(n) = nonempty_len(&existing).await {
-        let dur = probe_duration(&ctx.tools, &existing)
-            .await
-            .or(hint_duration);
-        return Ok((id.mp3_name(), n, dur));
-    }
     if let Some(d) = storage::media_disk(&ctx.media).await {
-        if d.avail_bytes < MIN_FREE_BYTES {
+        if d.avail_bytes < storage::MIN_FREE_BYTES {
             return Err(DlError::NoSpace(format!(
                 "Not enough free disk space ({:.1} GB free, {:.0} GB required)",
                 d.avail_bytes as f64 / 1e9,
-                MIN_FREE_BYTES as f64 / 1e9
+                storage::MIN_FREE_BYTES as f64 / 1e9
             )));
         }
     }

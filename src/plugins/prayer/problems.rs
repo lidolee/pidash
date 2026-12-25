@@ -11,10 +11,10 @@ use crate::{clock_trust, db, AppState};
 
 /// How long a missed prayer stays listed at most.
 const MISSED_FOR: i64 = 86_400;
-/// No prayer audio takes longer: after this, "started" means "interrupted".
-const LONGEST: i64 = 15 * 60;
+/// This long after its start, a call without an end that does not play (any more) was interrupted.
+const INTERRUPTED_AFTER: i64 = 15 * 60;
 
-const KV_LAST: &str = "adhan_last";
+pub(super) const KV_LAST: &str = "adhan_last";
 
 /// State of a file needed for the next prayers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +41,10 @@ pub(super) fn report(state: &AppState, last: Option<Record>, now: DateTime<Utc>)
     let ok = |f: &str| !broken.contains(&f) && sound_there(f);
     let soon = upcoming(&evs, t).filter(|_| clock_trust::clock_state().plays());
     let place = (!s.has_place()).then(no_place);
+    let playing = {
+        let np = state.now_playing.read();
+        np.event.clone().filter(|_| !np.event_test)
+    };
     let files = bad_files(&evs, t, ok, &damaged);
     Report {
         unheard: soon.map(|e| unheard(&e.label, &hhmm(e.epoch))),
@@ -49,7 +53,7 @@ pub(super) fn report(state: &AppState, last: Option<Record>, now: DateTime<Utc>)
             .chain(files.into_iter().map(file))
             .collect(),
         missed: last
-            .and_then(|r| missed(&r, &hhmm(r.epoch), t))
+            .and_then(|r| missed(&r, &hhmm(r.epoch), t, playing.as_deref()))
             .into_iter()
             .collect(),
     }
@@ -94,11 +98,13 @@ fn file(bad: FileState) -> Problem {
     }
 }
 
-/// The last call to prayer, if it was not heard. `time`: its time of day.
-fn missed(r: &Record, time: &str, now: i64) -> Option<Problem> {
+/// The last call to prayer, if it was not heard. `time`: its time of day; `playing`: what plays now
+/// (the user's own file may be of any length).
+fn missed(r: &Record, time: &str, now: i64, playing: Option<&str>) -> Option<Problem> {
     let fault = match r.outcome {
         Outcome::Failed(x) => x,
-        Outcome::Started if now - r.epoch > LONGEST => Fault::Interrupted,
+        Outcome::Started if playing == Some(&r.label) => return None,
+        Outcome::Started if now - r.epoch > INTERRUPTED_AFTER => Fault::Interrupted,
         _ => return None,
     };
     if now - r.epoch >= MISSED_FOR {
@@ -127,17 +133,17 @@ fn file_purpose(file: &str) -> (&'static str, &'static str, &'static str) {
         "adhan_fajr.mp3" => (
             "adhan-file-fajr",
             "The call to prayer for Fajr",
-            "Copy the sound file “adhan_fajr.mp3” to the PiDash assets folder again.",
+            "Update PiDash under Settings > Update and backup. If this message stays, the sound file “adhan_fajr.mp3” must be copied to the device again.",
         ),
         "friday_morning.mp3" => (
             "adhan-file-friday",
             "The Friday morning recitation",
-            "Copy the sound file “friday_morning.mp3” to the PiDash assets folder again.",
+            "Update PiDash under Settings > Update and backup. If this message stays, the sound file “friday_morning.mp3” must be copied to the device again.",
         ),
         _ => (
             "adhan-file",
             "The call to prayer",
-            "Copy the sound file “adhan.mp3” to the PiDash assets folder again.",
+            "Update PiDash under Settings > Update and backup. If this message stays, the sound file “adhan.mp3” must be copied to the device again.",
         ),
     }
 }
@@ -249,7 +255,7 @@ mod tests {
 
     #[test]
     fn missed_prayer_until_the_next_one_or_for_a_day() {
-        let with = |age: i64, outcome| missed(&rec(NOW - age, outcome), "12:30", NOW);
+        let with = |age: i64, outcome| missed(&rec(NOW - age, outcome), "12:30", NOW, None);
         let p = with(600, Outcome::Failed(Fault::Output)).unwrap();
         assert_eq!((p.id, p.level), ("adhan-missed", Level::Error));
         assert_eq!(
@@ -258,7 +264,22 @@ mod tests {
         );
         assert!(with(MISSED_FOR, Outcome::Failed(Fault::File)).is_none());
         assert!(with(200, Outcome::Started).is_none(), "still playing");
-        assert!(with(LONGEST + 1, Outcome::Started).is_some(), "crashed");
+        let long = INTERRUPTED_AFTER + 1;
+        assert!(with(long, Outcome::Started).is_some(), "crashed");
+    }
+
+    #[tokio::test]
+    async fn a_long_recitation_is_not_interrupted_while_it_plays() {
+        let (state, _rx) = crate::test_support::test_state();
+        let now = Utc::now();
+        let mut friday = rec(now.timestamp() - INTERRUPTED_AFTER - 60, Outcome::Started);
+        friday.label = FRIDAY_MORNING[0].into();
+        let missed = || report(&state, Some(friday.clone()), now).missed.len();
+        assert_eq!(missed(), 1, "nothing plays");
+        state.now_playing.write().event = Some(friday.label.clone());
+        assert_eq!(missed(), 0);
+        state.now_playing.write().event = Some("Asr".into());
+        assert_eq!(missed(), 1, "that is the next one");
     }
 
     fn ev(epoch: i64, file: &'static str) -> Announcement {
@@ -317,7 +338,7 @@ mod tests {
         db::kv_set(&db, KV_LAST, &serde_json::to_string(&friday).unwrap());
         friday.label = "Friday morning".into();
         assert_eq!(stored(&db), Some(friday.clone()));
-        let text = missed(&friday, "06:00", NOW).unwrap().text;
+        let text = missed(&friday, "06:00", NOW, None).unwrap().text;
         assert!(text.contains("(Friday morning, 06:00)"), "{text}");
     }
 

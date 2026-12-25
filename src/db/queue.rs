@@ -143,15 +143,6 @@ pub fn try_playlists_with_yt(db: &Db, yt_id: &str) -> DbResult<Vec<String>> {
     rows.collect()
 }
 
-/// Number of tracks in a playlist still waiting for their download.
-pub fn try_pending_count(db: &Db, playlist_id: &str) -> DbResult<i64> {
-    db.lock().query_row(
-        "SELECT COUNT(*) FROM tracks WHERE playlist_id=?1 AND file='' AND dl_error IS NULL",
-        params![playlist_id],
-        |r| r.get(0),
-    )
-}
-
 /// All distinct (yt_id, file) pairs with a file entered (startup check against the library).
 pub fn try_cached_files(db: &Db) -> DbResult<Vec<(String, String)>> {
     let conn = db.lock();

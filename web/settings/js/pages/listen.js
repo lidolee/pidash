@@ -5,7 +5,7 @@ import { connectLists } from "../lists.js";
 import { every } from "../tick.js";
 import { pageVisible, revealAfter, toHash } from "../nav.js";
 import { initPlaylists, loadPlaylists, renderPlaylists } from "../playlists.js";
-import { initTracks, markPlayingTracks } from "../tracks.js";
+import { markPlayingTracks } from "../tracks.js";
 import { loadRadio, renderRadio } from "../radio.js";
 import { loadLiveTv, renderLiveTv } from "../livetv.js";
 import { initSunrise, onSunrise, loadChannels, channelsOpen } from "../sunrise.js";
@@ -48,7 +48,7 @@ export function init(){
     download: p => { if (applyDownload(p) && here()) loadPlaylists(); },
   });
   initSunrise();
-  initPlaylists(); initTracks(); initAudioClicks(); initSearch();
+  initPlaylists(); initAudioClicks(); initSearch();
   // What is on now. Costs only the Pi: it already has the program guide and downloads nothing for this.
   every(10000, async () => { await loadChannels(); renderSearch(); }, () => here() && (channelsOpen() || searching()));
   every(60000, loadRecent, here);   // "5 min ago"

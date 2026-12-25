@@ -70,7 +70,9 @@
 <!--/plugin--><link rel="modulepreload" href="/pages/dashboard/warn.js">
 <!--plugin weather--><link rel="modulepreload" href="/pages/dashboard/weather.js">
 <!--/plugin--><!--plugin calendar--><link rel="modulepreload" href="/pages/dashboard/appts.js">
-<!--/plugin--><link rel="modulepreload" href="/settings/js/i18n.js">
+<!--/plugin--><link rel="modulepreload" href="/pages/dashboard/passcode.js">
+<link rel="modulepreload" href="/settings/js/i18n.js">
+<link rel="modulepreload" href="/settings/js/own-screen.js">
 </head>
 <body>
   <video id="bgvid" aria-hidden="true" autoplay muted loop playsinline preload="auto" data-src="/media/bg.mp4"></video>
@@ -82,8 +84,8 @@
        allowed, sound starts without any interaction. -->
   <iframe id="snapaudio" allow="autoplay" title="{{wall.audioPlayer}}" data-t-title="wall.audioPlayer"
           style="position:fixed; left:-10000px; top:0; width:400px; height:300px; border:0"></iframe>
-<!--/plugin-->  <!-- warn-all: every notice (phone, screen reader); warn-one: one after the other. -->
-  <div id="warn" role="alert"><span id="warn-all"></span><span id="warn-one" aria-hidden="true"></span></div>
+<!--/plugin-->  <!-- warn-notice: a code to copy, large; warn-all: every notice (phone, screen reader); warn-one: one after the other. -->
+  <div id="warn" role="alert"><span id="warn-notice"></span><span id="warn-all"></span><span id="warn-one" aria-hidden="true"></span></div>
 
   <main id="app" tabindex="0">   <!-- scrolls on phones, so it must be reachable by keyboard -->
 <!--plugin prayer-->    <h1 class="sr-only" data-t="wall.heading">{{wall.heading}}</h1>
@@ -97,7 +99,7 @@
         <div id="clock" class="tnum">--:--</div>
       </header>
 
-      <section id="media" aria-label="{{wall.audio}}">
+      <section id="media" aria-label="{{wall.audio}}" data-t-label="wall.audio">
         <div id="np" class="idle"><div class="kl np-title" id="np-title" dir="auto">–</div><div class="kv np-src"><span class="pl-eq" aria-hidden="true"><span></span><span></span><span></span></span><span id="np-src-name" dir="auto">–</span></div></div>
         <div id="vol"><div class="kl" data-t="wall.volume">{{wall.volume}}</div><div class="kv tnum" id="vol-val">–</div></div>
       </section>

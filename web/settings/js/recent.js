@@ -9,7 +9,7 @@ import { srcName } from "./ambient.js";
 import { LI, listIcon } from "./icons.js";
 import { songMenuHtml } from "./queue.js";
 import { setListHtml } from "./limit.js";
-import { showLoadError } from "./load-error.js";
+import { failedLoad } from "./load-error.js";
 import { markPlayingTracks } from "./tracks.js";
 
 let items = [];
@@ -18,9 +18,7 @@ let loaded = false;
 export async function loadRecent(){
   try { const d = await api.getLatest("recent", "/api/v1/audio/recent?limit=30"); items = Array.isArray(d) ? d : []; }
   catch(e){
-    if (e.aborted) return;
-    if (!loaded) showLoadError($("recent"), "recent", T.load.recent, loadRecent);
-    return false;
+    return failedLoad(e, loaded, $("recent"), "recent", T.load.recent, loadRecent);
   }
   loaded = true;
   renderRecent();

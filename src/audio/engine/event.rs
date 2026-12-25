@@ -1,109 +1,21 @@
-//! Announcements, what follows them, and tests: compute, report and play events.
+//! Announcements, what follows them, and tests: compute, report and play events. Which one plays
+//! when is decided in [`crate::audio::lineup`].
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
-
-use rodio::Source;
+use std::time::Duration;
 
 use super::radio_reader::drain_live;
-use super::{decode, file_name, AudioFile, Engine, DUCK, GAP};
-use crate::announce::{playable, Announcement, Sound};
+use super::{file_name, Engine};
 use crate::audio::events::{
-    active_event_label, duck_signal, event_drifted, event_pauses_ambient, followers, scan_events,
-    stream_stays_live, DuckSignal, EventScan, EventSpan,
+    duck_signal, event_drifted, event_pauses_ambient, stream_stays_live, DuckSignal, DRIFT,
 };
 use crate::audio::health::Fault;
+use crate::audio::lineup::{line_up, scan, Entry, Scan};
 use crate::audio::radio::stream_file_label;
 
-/// Assumed duration if a file does not state one (or is missing).
-const DEFAULT_SECS: f64 = 180.0;
 /// Interval between checks of the sound files (seconds).
 const CHECK_EVERY: f64 = 30.0;
 /// Interval between attempts to play a running event after all.
 const RETRY_EVERY: f64 = 5.0;
-
-/// Result of the last check of a sound file.
-struct Checked {
-    path: PathBuf,
-    /// Size and modification time: unchanged = do not decode again.
-    stamp: (u64, SystemTime),
-    /// Duration according to the file, if it states one.
-    secs: Option<f64>,
-}
-
-/// The sound files. Files uploaded or replaced after startup take effect without a restart. A
-/// custom file takes precedence over the bundled one.
-pub(super) struct SoundFiles {
-    pub(super) sounds: Vec<Sound>,
-    dirs: [PathBuf; 2],
-    /// Decodable files only.
-    good: HashMap<&'static str, Checked>,
-    checked_at: f64,
-}
-
-impl SoundFiles {
-    pub(super) fn new(sounds: Vec<Sound>, dirs: [PathBuf; 2]) -> Self {
-        Self {
-            sounds,
-            dirs,
-            good: HashMap::new(),
-            checked_at: f64::NEG_INFINITY,
-        }
-    }
-
-    /// Checks all files. Returns those that cannot be played, and the damaged custom files the
-    /// bundled ones stand in for.
-    pub(super) fn check(&mut self, mono: f64) -> (Vec<&'static str>, Vec<&'static str>) {
-        self.checked_at = mono;
-        let (mut broken, mut damaged) = (Vec::new(), Vec::new());
-        for name in self.sounds.iter().map(|s| s.file) {
-            let old = self.good.remove(name);
-            let found = self.dirs.iter().find_map(|d| checked(d.join(name), &old));
-            match found {
-                Some(c) => {
-                    let own = self.dirs[0].join(name);
-                    if c.path != own && own.symlink_metadata().is_ok() {
-                        damaged.push(name);
-                    }
-                    self.good.insert(name, c);
-                }
-                None => broken.push(name),
-            }
-        }
-        (broken, damaged)
-    }
-
-    /// Duration of what is actually played for `file`.
-    fn known_secs(&self, file: &str) -> Option<f64> {
-        playable(&self.sounds, file)
-            .find_map(|f| self.good.get(f))
-            .and_then(|c| c.secs)
-    }
-
-    pub(super) fn secs(&self, file: &str) -> f64 {
-        self.known_secs(file).unwrap_or(DEFAULT_SECS)
-    }
-
-    /// Opens `file` or the best substitute.
-    pub(super) fn open(&self, file: &str) -> Option<(&'static str, AudioFile)> {
-        playable(&self.sounds, file)
-            .flat_map(|f| self.dirs.iter().map(move |d| (f, d.join(f))))
-            .find_map(|(f, path)| Some((f, decode(&path)?)))
-    }
-}
-
-/// The file, if it can be played; not decoded again if unchanged since `old`.
-fn checked(path: PathBuf, old: &Option<Checked>) -> Option<Checked> {
-    let meta = std::fs::metadata(&path).ok()?;
-    let stamp = (meta.len(), meta.modified().ok()?);
-    let same = old.as_ref().filter(|c| c.path == path && c.stamp == stamp);
-    let secs = match same {
-        Some(c) => c.secs,
-        None => decode(&path)?.total_duration().map(|d| d.as_secs_f64()),
-    };
-    Some(Checked { path, stamp, secs })
-}
 
 impl Engine {
     /// Recomputes the events every 2 s.
@@ -111,18 +23,27 @@ impl Engine {
         if mono - self.event.files.checked_at >= CHECK_EVERY {
             self.check_files(mono);
         }
+        let measured = self.event.files.take_measured();
         // `abs`: if the clock jumps back on the first sync, recompute at once.
-        if (now - self.event.evs_calc).abs() > 2.0 {
+        if measured || (now - self.event.line_calc).abs() > 2.0 {
             let s = self.sh.settings.read().clone();
             let at = chrono::DateTime::from_timestamp(now as i64, 0).unwrap_or_default();
-            self.event.evs = self.sh.plugins.announcements(&s, at);
-            let files = &self.event.files;
-            self.event.followers = followers(&self.event.evs, |f| files.secs(f), GAP);
-            self.event
-                .followers
-                .retain(|e| files.good.contains_key(e.file));
-            self.event.evs_calc = now;
+            let announced = self.sh.plugins.announcements(&s, at);
+            self.event.announced = self.event.begun.keep(announced, at.timestamp());
+            self.event.line = line_up(
+                &self.event.announced,
+                |f| self.event_secs(f),
+                |f| self.event.files.is_good(f),
+                |id| self.event.begun.start_of(id),
+            );
+            self.event.line_calc = now;
         }
+    }
+
+    /// How long an event with `file` lasts. The sound may run behind the clock: its end is still
+    /// heard.
+    fn event_secs(&self, file: &str) -> f64 {
+        self.event.files.secs(file) + DRIFT
     }
 
     fn check_files(&mut self, mono: f64) {
@@ -133,82 +54,52 @@ impl Engine {
         self.sh.status.set_broken_files(broken, damaged);
     }
 
-    /// Scans the events, reports the running one to the dashboard and returns it with the scan.
-    pub(super) fn scan_active_event(&mut self, now: f64) -> (EventScan, Option<Announcement>) {
+    /// Finds out what is to be heard now and reports it to the dashboard.
+    pub(super) fn scan_events(&mut self, now: f64) -> Scan {
         // Include the test (immediate, not cached) so that it runs in sync with the browsers like a
         // real announcement.
-        let te = { self.sh.test_event.read().clone() };
-
-        // Followers count as real events. The test (te) is played but does NOT trigger Bluetooth
-        // ducking. Stopped by hand: this announcement and its follower are over, the next one is
-        // not.
-        let (from, until) = self.event.stopped;
-        let items: Vec<(&Announcement, bool)> = self
-            .event
-            .evs
-            .iter()
-            .filter(|e| e.epoch != from)
-            .map(|e| (e, true))
-            .chain(
-                self.event
-                    .followers
-                    .iter()
-                    .filter(|e| !(from..=until).contains(&e.epoch))
-                    .map(|e| (e, true)),
-            )
-            .chain(te.iter().map(|e| (e, false)))
-            .collect();
-        let scan = scan_events(
-            items.iter().map(|(e, real)| EventSpan {
-                epoch: e.epoch,
-                dur: self.event.files.secs(e.file),
-                real: *real,
-            }),
-            now,
-            DUCK,
-        );
-        let active = scan.active.map(|i| items[i].0.clone());
-        // Report it to the dashboard (write only on change).
-        {
-            let (label, test) = active_event_label(&items, scan.active);
-            let mut n = self.sh.now_shared.write();
-            if n.event != label || n.event_test != test {
-                n.event = label;
-                n.event_test = test;
-            }
+        let test = self.sh.test_event.read().clone();
+        let test = test.map(|t| Entry::test(&t, self.event_secs(t.file)));
+        // Stopped by hand: this announcement and what follows it are over, the next one is not.
+        let stopped = |e: &&Entry| self.event.begun.is_stopped(&e.leader);
+        let line = self.event.line.iter();
+        let live: Vec<&Entry> = line.filter(|e| !stopped(e)).collect();
+        let scan = scan(&live, test.as_ref(), now);
+        let current = scan.in_progress().map(|e| e.leader.clone());
+        if current.is_some() && test.is_some() {
+            // It gives way for good: after the call nobody expects the rest of it.
+            *self.sh.test_event.write() = None;
         }
-        (scan, active)
+        if let Some(leader) = &current {
+            let e = &mut self.event;
+            e.begun.note(leader, &e.announced, &e.line);
+        }
+        self.event.current = current;
+        self.publish_event(scan.active.as_ref(), scan.pause_before.as_ref());
+        scan
     }
 
-    /// Sends signals to the btduck task.
-    pub(super) fn signal_ducking(&mut self, now: f64, scan: &EventScan) {
-        // Bluetooth volume ducking (70 %). The btduck task sets and restores the volume; this only
-        // sends the signals:
-        // - "on" at the first active tick, then every 60 s as a heartbeat. It keeps the task's
-        //   emergency restore from firing, since the length of the follower is unknown.
-        // - "off" at the real end of the sequence IMMEDIATELY, so the music does not play on at
-        //   that volume. Only the 5 s gap before a follower is bridged: if the next real
-        //   event is due within GAP (plus rounding margin), stay ducked, otherwise the
-        //   volume would pump 70 -> old -> 70.
-        match duck_signal(
-            scan.real_active,
-            self.event.duck_on,
-            now,
-            self.event.last_hb,
-            scan.next_epoch,
-            GAP,
-        ) {
-            Some(DuckSignal::On) => {
-                let _ = self.sh.duck_tx.send(true);
-                self.event.duck_on = true;
-                self.event.last_hb = now;
-            }
-            Some(DuckSignal::Off) => {
-                let _ = self.sh.duck_tx.send(false);
-                self.event.duck_on = false;
-            }
-            None => {}
+    /// Reports to the dashboard what plays, or what follows after the pause (writes only on change).
+    fn publish_event(&self, active: Option<&Entry>, next: Option<&Entry>) {
+        let label = |e: Option<&Entry>| e.map(|e| e.id.label.clone());
+        let event = (label(active), active.is_some_and(|e| !e.real), label(next));
+        let mut n = self.sh.now_shared.write();
+        if (&n.event, n.event_test, &n.event_next) != (&event.0, event.1, &event.2) {
+            (n.event, n.event_test, n.event_next) = event;
         }
+    }
+
+    /// Sends signals to the btduck task, which sets the speaker to 70 % and back. The heartbeat
+    /// keeps the task's emergency restore from firing, since it does not know how long the
+    /// announcement is. A test does not change the volume.
+    pub(super) fn signal_ducking(&mut self, now: f64, in_progress: bool) {
+        let signal = duck_signal(in_progress, self.event.duck_on, now, self.event.last_hb);
+        let Some(signal) = signal else { return };
+        self.event.duck_on = signal == DuckSignal::On;
+        if self.event.duck_on {
+            self.event.last_hb = now;
+        }
+        let _ = self.sh.duck_tx.send(self.event.duck_on);
     }
 
     /// Does an event pause the running ambient (or does the stream stay live)?
@@ -222,9 +113,9 @@ impl Engine {
         ))
     }
 
-    /// An event is active (announcement, follower or test): mute ambient and play it at the
-    /// synchronized offset.
-    pub(super) fn play_event(&mut self, ev: &Announcement, a_now: f64, mono: f64, master: f32) {
+    /// An announcement is in progress or a test plays: the music is silent and waits, a live stream
+    /// runs on unheard.
+    pub(super) fn hold_ambient(&mut self, mono: f64) {
         self.out.ambient.set_volume(0.0);
         // Adopt a new source right away: it shows up at once and live TV gets drained. It is only
         // heard afterwards.
@@ -233,10 +124,7 @@ impl Engine {
         if self.sh.now_shared.read().source != self.list.cur_source {
             let file = match &self.stream.cur_stream {
                 Some(_) => Some(stream_file_label(&self.list.cur_source, fed).to_string()),
-                None => {
-                    let first = self.list.plan_files.first();
-                    first.filter(|p| p.exists()).map(|p| file_name(p))
-                }
+                None => self.list.first_up().map(file_name),
             };
             let mut n = self.sh.now_shared.write();
             n.source.clear();
@@ -255,7 +143,7 @@ impl Engine {
             self.out.ambient.pause();
             let mut n = self.sh.now_shared.write();
             n.paused = true;
-            n.position_ms = self.out.ambient.get_pos().as_millis() as u64;
+            n.position_ms = self.list.position_ms(&self.out.ambient);
         }
         // Discard incoming radio chunks meanwhile so the station continues roughly live afterwards;
         // otherwise it would lag by the length of the announcement.
@@ -283,8 +171,12 @@ impl Engine {
         if fed {
             self.stream.radio_sup.hold(mono);
         }
-        let off = (a_now - ev.epoch as f64).max(0.0);
-        if self.event.cur_event_epoch != ev.epoch {
+    }
+
+    /// Plays what is active at the synchronized position.
+    pub(super) fn play_event(&mut self, ev: &Entry, now: f64, mono: f64, master: f32) {
+        let off = (now - ev.start as f64).max(0.0);
+        if self.event.loaded.as_ref() != Some(&ev.id) {
             self.start_event(ev, off, mono, master);
         } else if !self.out.events.empty() {
             self.out.events.set_volume(master);
@@ -295,24 +187,45 @@ impl Engine {
         }
     }
 
+    /// Nothing is active: whatever is left on the event sink ends.
+    pub(super) fn end_event(&mut self) {
+        if self.event.loaded.take().is_some() {
+            self.out.events.clear();
+        }
+    }
+
+    /// While the clock cannot be trusted no announcement starts, but one that plays is heard to its
+    /// end. Then it is over for everyone who follows it.
+    pub(super) fn finish_event_without_clock(&mut self, now: f64, mono: f64) {
+        if !self.out.events.empty() {
+            return;
+        }
+        self.end_event();
+        self.event.current = None;
+        self.publish_event(None, None);
+        self.signal_ducking(now, false);
+        self.watch_event(None, now, mono);
+    }
+
     /// Puts the event's file (or the best substitute) on the event sink. If that fails, it stays
     /// silent and retries every [`RETRY_EVERY`].
-    fn start_event(&mut self, ev: &Announcement, off: f64, mono: f64, master: f32) {
+    fn start_event(&mut self, ev: &Entry, off: f64, mono: f64, master: f32) {
         self.out.events.clear();
+        self.event.loaded = None;
         if mono < self.event.retry_at {
             return;
         }
-        let Some((file, d)) = self.event.files.open(ev.file) else {
+        let Some((file, d)) = self.event.files.open(ev.id.file) else {
             self.event.retry_at = mono + RETRY_EVERY;
             self.check_files(mono);
             tracing::error!(
-                label = %ev.label, file = ev.file, dirs = ?self.event.files.dirs,
+                label = %ev.id.label, file = ev.id.file, dirs = ?self.event.files.dirs,
                 "Announcement not playable (file missing or broken)"
             );
             return;
         };
-        if file != ev.file {
-            tracing::warn!(label = %ev.label, file = ev.file, substitute = file, "Sound file not playable, using a substitute");
+        if file != ev.id.file {
+            tracing::warn!(label = %ev.id.label, file = ev.id.file, substitute = file, "Sound file not playable, using a substitute");
             // So that the duration matches the substitute.
             self.check_files(mono);
         }
@@ -320,34 +233,31 @@ impl Engine {
         let _ = self.out.events.try_seek(Duration::from_secs_f64(off));
         self.out.events.set_volume(master);
         self.out.events.play();
-        self.event.cur_event_epoch = ev.epoch;
+        self.event.loaded = Some(ev.id.clone());
     }
 
-    /// Stop: ends the running real announcement and its follower.
+    /// Stop: ends the announcement in progress with everything that follows it, also in the pause
+    /// before that.
     pub(super) fn stop_event(&mut self) {
-        let epoch = self.event.cur_event_epoch;
-        let real = self.event.evs.iter().chain(&self.event.followers);
-        if let Some(e) = real.into_iter().find(|e| e.epoch == epoch) {
-            let end = epoch + (self.event.files.secs(e.file) + GAP).ceil() as i64;
-            self.event.stopped = (epoch, end + 5);
+        let leader = self.event.current.take();
+        if let Some(stopped) = leader.and_then(|l| self.event.begun.stop(&l)) {
+            self.sh.status.note_stopped(stopped);
         }
     }
 
     /// Records whether the running real announcement can actually be heard.
-    pub(super) fn watch_event(
-        &mut self,
-        scan: &EventScan,
-        active: Option<&Announcement>,
-        mono: f64,
-    ) {
-        let real = active.filter(|_| scan.real_active);
+    pub(super) fn watch_event(&mut self, active: Option<&Entry>, now: f64, mono: f64) {
+        let real = active.filter(|e| e.real);
         let fault = real.and_then(|ev| {
+            let ended = self.out.events.empty();
+            // The window is `DRIFT` longer than the sound, which may also be ahead of the clock.
+            let too_early = ev.end - now > 2.0 * DRIFT;
             if self.sh.status.output_down_for().is_some() {
                 Some(Fault::Output)
-            } else if self.event.cur_event_epoch != ev.epoch
+            } else if self.event.loaded.as_ref() != Some(&ev.id)
                 // Empty too early = truncated file. Without a known duration the window is only an
                 // estimate, and "empty" simply means the end.
-                || (self.out.events.empty() && self.event.files.known_secs(ev.file).is_some())
+                || (ended && too_early && self.event.files.known_secs(ev.id.file).is_some())
             {
                 Some(Fault::File)
             } else {
@@ -357,7 +267,7 @@ impl Engine {
         let status = &self.sh.status;
         self.event.watch.observe(
             mono,
-            real.map(|e| (e.epoch, e.label.as_str())),
+            real.map(|e| (e.id.epoch, e.id.label.as_str())),
             fault,
             |r| status.push(r),
         );

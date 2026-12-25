@@ -90,13 +90,13 @@ Deno.test("ATTACK: target address swapped", async () => {
   same((await open(b, start("192.168.1.66"), { trusted: false })).to, null, "only a real click");
 });
 
-Deno.test("browser language: German, otherwise English, with the same texts", async () => {
-  for (const [lang, root, button] of [["de-CH", "de", "Weiter zu PiDash unter pidash"], ["de", "de", "Weiter zu PiDash unter pidash"], ["fr", "en", "Continue to PiDash at pidash"], ["del", "en", "Continue to PiDash at pidash"]]) {
+Deno.test("browser language: the known ones, otherwise English, with the same texts", async () => {
+  for (const [lang, root, button] of [["de-CH", "de", "Weiter zu PiDash unter pidash"], ["de", "de", "Weiter zu PiDash unter pidash"], ["it-CH", "it", "Continua con PiDash su pidash"], ["fr", "en", "Continue to PiDash at pidash"], ["constructor", "en", "Continue to PiDash at pidash"], ["del", "en", "Continue to PiDash at pidash"]]) {
     const r = await open(browser(), start("pidash"), { lang, click: false });
     same(r.root.lang, root, lang); same(r.button, button, lang);
   }
   const text = new Function("return " + /const TEXT = (\{[\s\S]*?\n  \});/.exec(code)[1])();
-  same(Object.keys(text.de).join(), Object.keys(text.en).join(), "keys");
+  for (const lang in text) same(Object.keys(text[lang]).join(), Object.keys(text.en).join(), "keys in " + lang);
   same(/[ß„“]/.test(Object.values(text.de).join()), false, "Swiss spelling");
 });
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::process::{self, RunOpts};
 use crate::tools::ytgate::Purpose;
-use crate::tools::Tools;
+use crate::tools::{Tools, IN_REQUEST};
 
 /// Format selection for yt-dlp: the best avc1 HLS video up to 1080p (without 1080p, yt-dlp
 /// picks the next smaller one) plus the best HLS audio; fallback for normal videos without HLS:
@@ -16,8 +16,8 @@ pub const FORMAT: &str =
 /bestvideo[height<=1080][vcodec^=avc1]+bestaudio[acodec^=mp4a]\
 /best[height<=1080][protocol^=m3u8][vcodec^=avc1][acodec^=mp4a]";
 
-/// Timeout for yt-dlp (metadata or URL resolution).
-const YTDLP_TIMEOUT: Duration = Duration::from_secs(60);
+/// Timeout for resolving the URLs, which happens in the background.
+const RESOLVE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Metadata when adding.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,13 +72,11 @@ async fn run_gated(
     tools: &Tools,
     purpose: Purpose,
     args: Vec<String>,
-    max_output: usize,
+    opts: RunOpts,
 ) -> Result<std::process::Output, String> {
     let mut cmd = tools.ytdlp(purpose).map_err(|d| d.to_string())?;
     cmd.args(args);
-    let res = process::run(cmd, RunOpts::new(YTDLP_TIMEOUT).max_output(max_output))
-        .await
-        .map_err(|e| e.to_string());
+    let res = process::run(cmd, opts).await.map_err(|e| e.to_string());
     match &res {
         Ok(_) => tools.gate().report_success(),
         Err(e) => {
@@ -97,7 +95,9 @@ fn own_words(error: &str) -> &str {
 /// Metadata via yt-dlp (with a timeout, without a shell; `--` before the URL). Counts as an
 /// ordinary call (not under the live TV cap, no exemption from the gate).
 pub async fn fetch_meta(tools: &Tools, url: &str) -> Result<Meta, String> {
-    let out = run_gated(tools, Purpose::Other, meta_args(url), 1 << 20)
+    // Whoever adds a video waits for this.
+    let opts = RunOpts::new(IN_REQUEST).max_output(1 << 20);
+    let out = run_gated(tools, Purpose::Other, meta_args(url), opts)
         .await
         .map_err(|e| own_words(&e).to_string())?;
     parse_meta(&String::from_utf8_lossy(&out.stdout))
@@ -118,7 +118,7 @@ pub struct Resolved {
     /// ffmpeg sends them along (otherwise it uses its own default UA).
     pub video_headers: Vec<(String, String)>,
     pub audio_headers: Vec<(String, String)>,
-    /// Directly from the broadcaster ([`super::station`]): one input with picture and sound.
+    /// Directly from the broadcaster ([`super::direct`]): one input with picture and sound.
     pub direct: bool,
 }
 
@@ -245,7 +245,8 @@ pub fn refresh_deadline(r: &Resolved, margin_secs: i64) -> Option<i64> {
 
 /// Stream URLs via yt-dlp (live TV cap; the YouTube block never applies here).
 pub(super) async fn resolve(tools: &Tools, url: &str) -> Result<Resolved, String> {
-    let out = run_gated(tools, Purpose::LiveTv, resolve_args(url), 16 << 20).await?;
+    let opts = RunOpts::new(RESOLVE_TIMEOUT).max_output(16 << 20);
+    let out = run_gated(tools, Purpose::LiveTv, resolve_args(url), opts).await?;
     parse_resolved(&String::from_utf8_lossy(&out.stdout))
         .ok_or_else(|| "yt-dlp returned no suitable formats".to_string())
 }
@@ -370,6 +371,18 @@ mod tests {
         without.video_url = "file:///v.m3u8".into();
         without.audio_url = "file:///a.m3u8".into();
         assert_eq!(refresh_deadline(&without, 300), None);
+    }
+
+    /// Whoever adds a video gets an answer before the request is cut off.
+    #[tokio::test(start_paused = true)]
+    async fn metadata_that_never_comes_fails_in_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytdlp = dir.path().join("yt-dlp");
+        crate::test_support::write_script(&ytdlp, "#!/bin/sh\nexec sleep 600\n");
+        let tools = Tools::for_test(ytdlp, dir.path().into());
+        let start = tokio::time::Instant::now();
+        assert!(fetch_meta(&tools, "https://youtu.be/x").await.is_err());
+        assert!(start.elapsed() < crate::router::REQUEST_LIMIT);
     }
 
     #[test]

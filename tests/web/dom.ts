@@ -27,14 +27,17 @@ export class El {
     setProperty(k: string, v: string) {
       this[k] = v;
     },
-  } as Record<string, string> & { setProperty(k: string, v: string): void };
+    removeProperty(k: string) {
+      delete this[k];
+    },
+  } as Record<string, string> & { setProperty(k: string, v: string): void; removeProperty(k: string): void };
   rect = { top: 0, bottom: 0, left: 0, right: 0, height: 0 };
   offsetHeight = 0;
   offsetWidth = 0;
   tabIndex = 0;
   title = "";
   scrollTop = 0;
-  value = "";
+  private typed: string | null = null;
   checked = false;
   constructor(public doc: Doc, public tagName: string) {}
 
@@ -49,6 +52,10 @@ export class El {
   }
   removeAttribute(n: string) {
     this.attrs.delete(n);
+  }
+  toggleAttribute(n: string, on: boolean) {
+    if (on) this.attrs.set(n, "");
+    else this.attrs.delete(n);
   }
   get id() {
     return this.attrs.get("id") ?? "";
@@ -68,6 +75,7 @@ export class El {
   }
   classList = {
     list: () => this.className.split(/\s+/).filter(Boolean),
+    [Symbol.iterator]: () => this.classList.list().values(),
     contains: (c: string) => this.classList.list().includes(c),
     add: (c: string) => {
       if (!this.classList.contains(c)) this.className = [...this.classList.list(), c].join(" ");
@@ -86,6 +94,16 @@ export class El {
   set hidden(v: boolean) {
     if (v) this.attrs.set("hidden", "");
     else this.attrs.delete("hidden");
+  }
+  /** What was typed or set; before that the attribute counts. */
+  get value(): string {
+    return this.typed ?? this.attrs.get("value") ?? "";
+  }
+  set value(v: string) {
+    this.typed = v;
+  }
+  get name() {
+    return this.attrs.get("name") ?? "";
   }
   get type() {
     return this.attrs.get("type") ?? "";
@@ -125,6 +143,11 @@ export class El {
   get isConnected(): boolean {
     for (let n: El | null = this; n; n = n.parentNode) if (n === this.doc.body) return true;
     return false;
+  }
+  /** Only whether it is shown: `null` in the page's hidden parts and outside of it. */
+  get offsetParent(): El | null {
+    for (let n: El | null = this; n; n = n.parentNode) if (n.hidden) return null;
+    return this.isConnected ? this.parentNode : null;
   }
   contains(o: El | null): boolean {
     for (let n = o; n; n = n.parentNode) if (n === this) return true;
@@ -222,8 +245,9 @@ export class El {
   hasPointerCapture() {
     return false;
   }
-  addEventListener(t: string, fn: Handler) {
-    this.handlers.push([t, fn]);
+  addEventListener(t: string, fn: Handler, { once = false }: { once?: boolean } = {}) {
+    const run: Handler = once ? (e) => (this.removeEventListener(t, run), fn(e)) : fn;
+    this.handlers.push([t, run]);
   }
   removeEventListener(t: string, fn: Handler) {
     this.handlers = this.handlers.filter(([a, b]) => a !== t || b !== fn);

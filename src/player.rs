@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 pub use self::loudness::loudness_worker;
 #[cfg(test)]
 pub use self::loudness::parse_ebur128;
-pub use self::sleep::{sleep_restore, sleep_set, sleep_status, SleepCmd};
+pub use self::sleep::{sleep_restore, sleep_set, sleep_status, SleepCmd, SleepTimer};
 use crate::db;
 use crate::AppState;
 

@@ -3,8 +3,9 @@
 
 use std::path::PathBuf;
 
-use super::{file_name, Engine};
+use super::Engine;
 use crate::audio::calibration::calibration_signal;
+use crate::audio::chime;
 use crate::audio::command::{AudioCmd, USER_QUEUE_MAX};
 use crate::audio::queue::queue_remove_index;
 
@@ -19,20 +20,26 @@ impl Engine {
                     self.out.events.clear();
                     self.event.test_playing = false;
                 }
-                AudioCmd::Calibrate => self.play_calibration(),
+                AudioCmd::Calibrate => self.play_signal(48_000, calibration_signal()),
+                AudioCmd::Chime => self.play_signal(chime::RATE, chime::chime()),
                 // Pause and skip affect only ambient playback (applied in `play_ambient`); the
                 // adhan is left alone.
-                AudioCmd::AmbientPause(b) => self.transport.paused = b,
+                AudioCmd::AmbientPause(b) => self.transport.set_paused(b),
+                AudioCmd::AmbientHold => self.transport.hold(),
+                AudioCmd::AmbientRelease => self.transport.release(),
                 AudioCmd::AmbientSkip => self.transport.skip_req = true,
                 AudioCmd::AmbientPrev => self.transport.prev_req = true,
                 // Stop behaves like pause: hold the sink, the next play resumes (see
                 // `play_ambient`). A radio station is hung up meanwhile (`hang_up`).
-                AudioCmd::AmbientStop => self.transport.paused = true,
+                AudioCmd::AmbientStop => self.transport.set_paused(true),
                 AudioCmd::AmbientLoop(b) => self.list.looping = b,
                 AudioCmd::AmbientSeek(ms) => self.transport.seek_req = Some(ms),
                 // Only remember it: `apply_jump` applies it after the plan change, because a reset
                 // after the jump would discard it.
-                AudioCmd::AmbientJump(file) => self.list.pending_jump = Some((file, mono)),
+                AudioCmd::AmbientJump(file) => {
+                    self.list.pending_jump = Some((file, mono));
+                    self.list.resume = None;
+                }
                 AudioCmd::QueueAdd { file, next } => {
                     if self.list.user_queue.len() >= USER_QUEUE_MAX {
                         tracing::warn!("Queue full ({USER_QUEUE_MAX}), entry dropped");
@@ -50,10 +57,13 @@ impl Engine {
                 }
                 AudioCmd::QueueClear => self.list.user_queue.clear(),
                 AudioCmd::AmbientResume { file, position_ms } => {
-                    self.list.resume_seek = Some((file_name(&file), position_ms));
+                    self.list.resume = Some((file.clone(), position_ms));
                     self.list.pending_jump = Some((file, mono));
                 }
-                AudioCmd::StopAfterCurrent(b) => self.transport.stop_after = b,
+                AudioCmd::StopAfterCurrent(b) => {
+                    // A stream has no end to wait for.
+                    self.transport.stop_after = b && self.stream.cur_stream.is_none();
+                }
                 AudioCmd::FadeOutPause(secs) => self.transport.fade = Some((mono, f64::from(secs))),
                 AudioCmd::FadeCancel => self.transport.fade = None,
             }
@@ -63,12 +73,12 @@ impl Engine {
         }
     }
 
-    /// Plays the calibration click on the event sink.
-    fn play_calibration(&mut self) {
-        // The level is fixed in the signal and NOT scaled by the master volume. The click takes the
+    /// Plays the calibration click or the test sound on the event sink.
+    fn play_signal(&mut self, rate: u32, samples: Vec<f32>) {
+        // The level is fixed in the signal and NOT scaled by the master volume. It takes the
         // same path through snapserver to all clients and ends by itself.
         self.out.events.clear();
-        let buf = rodio::buffer::SamplesBuffer::new(1, 48_000, calibration_signal());
+        let buf = rodio::buffer::SamplesBuffer::new(1, rate, samples);
         self.out.events.append(buf);
         self.out.events.set_volume(1.0);
         // Mute ambient during the measurement: music mixed into the clicks would degrade the
@@ -81,6 +91,6 @@ impl Engine {
         }
         self.out.events.play();
         self.event.test_playing = true;
-        self.event.cur_event_epoch = i64::MIN;
+        self.event.loaded = None;
     }
 }

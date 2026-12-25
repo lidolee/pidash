@@ -1,6 +1,6 @@
 // Displays and desk switched off: nothing is asked, shown or offered, whatever the browser remembers.
 import { Doc, loadApp } from "./dom.ts";
-import { eq, FakeClock, flush, setGlobals } from "./fakes.ts";
+import { eq, FakeClock, flush, setGlobals, testsAfter } from "./fakes.ts";
 
 const clock = new FakeClock();
 const doc = new Doc();
@@ -8,8 +8,8 @@ doc.documentElement.dataset.off = "desk displays";
 const store: Record<string, string> = { "pd-devices": "any desk devices displays" };
 const loc = { pathname: "/home", hash: "" };
 const gets: string[] = [];
-// deno-lint-ignore no-explicit-any
-let on: any = { desk: false, displays: false, hue: true, ikea: false, speaker: false, sunrise: false };
+const HUE = { desk: false, displays: false, hue: true, ikea: false, speaker: false, sunrise: false };
+let on: Record<string, boolean> = HUE;
 Date.now = () => clock.now;
 setGlobals({
   document: doc,
@@ -38,8 +38,13 @@ const manage = await import(JS + "devices.js");
 const { addDevice, CHOICES } = await import(JS + "add-device.js");
 home.init();
 devicesPage.init();
+const test = testsAfter(async () => {
+  on = HUE;
+  loadApp(doc, "/devices");
+  await loadDevices();
+});
 
-Deno.test("off: pages without the parts, no request for them", async () => {
+test("off: pages without the parts, no request for them", async () => {
   const parts = "[data-desk],#desk-box,#displays-box,[data-need=desk],[data-need=displays]";
   for (const path of ["/home", "/devices"]) {
     loadApp(doc, path);
@@ -54,7 +59,7 @@ Deno.test("off: pages without the parts, no request for them", async () => {
   eq(gets.filter((u) => /desk|displays/.test(u)), []);
 });
 
-Deno.test("off: an old address of the desk leads to a page that has something to show", async () => {
+test("off: an old address of the desk leads to a page that has something to show", async () => {
   loadApp(doc, "/devices");
   Object.assign(loc, { pathname: "/devices", hash: "#desk-box" });
   on = { ...on, hue: false };
@@ -66,12 +71,12 @@ Deno.test("off: an old address of the desk leads to a page that has something to
   eq(/display/i.test(doc.querySelector("#devices")!.textContent), false, "no invitation to add one");
 });
 
-Deno.test("off: 'Add device' neither offers a display nor mentions the desk", () => {
+test("off: 'Add device' neither offers a display nor mentions the desk", () => {
   eq(CHOICES.map(([id]: [string]) => id), ["ikea", "hue", "sunrise"]);
   addDevice();
   eq([doc.querySelectorAll("[data-pick]").length, doc.querySelectorAll(".pl-modal .pl-modal__text").length], [3, 0]);
 });
 
-Deno.test("off: the state remembered while they were on does not count", () => {
-  eq([store["pd-devices"], store["pd-devices desk displays"]], ["any desk devices displays", ""]);
+test("off: the state remembered while they were on does not count", () => {
+  eq([store["pd-devices"], store["pd-devices desk displays"]], ["any desk devices displays", "any devices hue lights"]);
 });

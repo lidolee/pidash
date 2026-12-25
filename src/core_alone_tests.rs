@@ -356,7 +356,7 @@ async fn radio_and_the_library_need_no_plugin() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let (_, favorites) = request(&app.router, Method::GET, "/api/v1/favorites", None).await;
     assert_eq!(favorites[0]["yt_id"], "aaaaaaaaaaa", "{favorites}");
-    let sleep = Some(json!({ "end_of_track": true }));
+    let sleep = Some(json!({ "minutes": 30 }));
     let (status, body) = request(&app.router, Method::POST, "/api/v1/audio/sleep", sleep).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let off = Some(json!({ "off": true }));

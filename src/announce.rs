@@ -18,6 +18,12 @@ pub const SALAWAT: &str = "Salawat";
 /// Labels of the Friday morning sound, scheduled and as a test: not a call to prayer.
 pub const FRIDAY_MORNING: [&str; 2] = ["Friday morning", "friday_morning"];
 
+/// Is this the label of a call to prayer or of what follows it? The engine lets nothing else
+/// interrupt those.
+pub fn is_call(label: &str) -> bool {
+    !FRIDAY_MORNING.contains(&label)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Announcement {
     /// UTC, in seconds.
@@ -81,9 +87,9 @@ pub fn starts_within(plugins: &Plugins, s: &Settings, now: DateTime<Utc>, secs: 
     list.iter().any(|a| (t..=t + secs).contains(&a.epoch))
 }
 
-/// Is one playing, or does one start within `secs`?
+/// Is one in progress, or does one start within `secs`?
 pub fn due(state: &AppState, secs: i64) -> bool {
-    state.now_playing.read().event.is_some()
+    state.now_playing.read().announcing()
         || starts_within(&state.plugins, &state.settings.read(), Utc::now(), secs)
 }
 
@@ -110,5 +116,17 @@ mod tests {
         assert_eq!(files("a.mp3"), ["a.mp3"]);
         assert_eq!(files("b.mp3"), ["b.mp3", "a.mp3"]);
         assert!(files("c.mp3").is_empty());
+    }
+
+    /// In the silence between a call and what follows it nothing else may begin either.
+    #[test]
+    fn the_pause_within_an_announcement_belongs_to_it() {
+        let (state, _rx) = crate::test_support::test_state();
+        // No call near, whenever the test runs.
+        state.settings.write().latitude = 0.0;
+        state.settings.write().longitude = 0.0;
+        assert!(!due(&state, 0));
+        state.now_playing.write().event_next = Some(SALAWAT.into());
+        assert!(due(&state, 0));
     }
 }

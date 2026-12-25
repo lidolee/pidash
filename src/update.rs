@@ -196,7 +196,7 @@ fn night_is_free(hour: u32, playing: bool, busy: bool, last: Option<Duration>) -
 
 fn playing(state: &crate::AppState) -> bool {
     let np = state.now_playing.read();
-    np.event.is_some() || (!np.source.is_empty() && !np.paused)
+    np.announcing() || (!np.source.is_empty() && !np.paused)
 }
 
 /// Endless task: asks once a night for the security updates of the system.

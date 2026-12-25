@@ -9,6 +9,7 @@ use axum::{
 };
 
 use super::ApiResult;
+use crate::api::shared::JsonBody;
 use crate::db::{self};
 use crate::error::AppError;
 use crate::i18n;
@@ -60,7 +61,7 @@ pub(super) struct FavoriteReq {
 pub(super) async fn api_radio_favorite(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Json(b): Json<FavoriteReq>,
+    JsonBody(b): JsonBody<FavoriteReq>,
 ) -> ApiResult {
     if crate::radio::station(&id).is_none() {
         return Err(AppError::NotFound("unknown station".into()));

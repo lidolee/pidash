@@ -3,7 +3,7 @@
 import { ALL_OFF, gone } from "./core.ts";
 import { Doc } from "./dom.ts";
 import { pageHtml } from "./texts.ts";
-import { eq, flush, setGlobals } from "./fakes.ts";
+import { eq, loadSteps, setGlobals, settle } from "./fakes.ts";
 
 const doc = new Doc();
 const asked: [string, string][] = [], went: string[] = [];
@@ -32,11 +32,11 @@ setGlobals({
 doc.documentElement.dataset.off = ALL_OFF;
 const html = pageHtml("start.html", "en", ALL_OFF);
 doc.body.innerHTML = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>") + 7);
-const settle = async () => { for (let i = 0; i < 8; i++) await flush(); };
+await loadSteps();
+await import("../../web/pages/start/start.js");
+await settle();
 
-Deno.test("the overview at the end lists the place and the screens, nothing of a plugin and no devices", async () => {
-  await import("../../web/pages/start/start.js");
-  await settle();
+Deno.test("the overview at the end lists the place and the screens, nothing of a plugin and no devices", () => {
   eq([doc.getElementById("step-ready")!.hidden, went], [false, []]);
   eq(doc.querySelectorAll("#ready-list [data-go]").map((e) => e.dataset.go), ["place", "screens"]);
   eq(gone(asked), []);
@@ -46,6 +46,6 @@ Deno.test("the step for devices never appears, even when asked for", async () =>
   const { flow } = await import("../../web/pages/start/flow.js");
   await (flow as unknown as { go(step: string): Promise<void> }).go("devices");
   await settle();
-  eq([doc.getElementById("step-devices")!.hidden, went], [true, ["/home"]]);
+  eq([doc.getElementById("step-devices")!.hidden, went.splice(0)], [true, ["/home"]]);
   eq(doc.querySelectorAll("#device-list [data-pick]").length, 0);
 });

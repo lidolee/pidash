@@ -105,7 +105,17 @@ check "symlink: ignored" "" "$PIDASH_BT_MAC"
 # 10) node prefix: uppercase, colon -> underscore
 check "node prefix" "bluez_output.02_00_00_AB_CD_9A" "$(pidash_bt_node_prefix '02:00:00:ab:cd:9a')"
 
-# 11) the shipped default config is valid and yields an empty MAC
+# 11) the speaker chosen in the web interface: only without an address set by hand, and only that
+mk "$T/chosen.conf" 'PIDASH_BT_MAC=AA:BB:CC:DD:EE:FF' 'PIDASH_OUTPUT=direct'
+mk "$T/hand.conf" 'PIDASH_BT_MAC=11:22:33:44:55:66'
+pidash_load_audio_conf "$T/hand.conf" "$ME"; pidash_load_speaker "$T/chosen.conf" "$ME"
+check "chosen speaker: the address set by hand wins" "11:22:33:44:55:66" "$PIDASH_BT_MAC"
+pidash_load_audio_conf "$T/f.conf" "$ME"; pidash_load_speaker "$T/chosen.conf" "$ME"
+check "chosen speaker: counts without one" "AA:BB:CC:DD:EE:FF pipewire" "$PIDASH_BT_MAC $PIDASH_OUTPUT"
+pidash_load_audio_conf "$T/f.conf" "$ME"; pidash_load_speaker "$T/nothing" "$ME"
+check "chosen speaker: none chosen" "" "$PIDASH_BT_MAC"
+
+# 12) the shipped default config is valid and yields an empty MAC
 DEFAULT="$HERE/../../packaging/config/audio.conf"
 if [ -f "$DEFAULT" ]; then
     cp "$DEFAULT" "$T/default.conf"; chmod 0644 "$T/default.conf"

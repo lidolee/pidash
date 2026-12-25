@@ -1,18 +1,16 @@
-//! Prayer time calculation using the `salah` crate. salah returns times in UTC; chrono-tz converts
-//! them to local time, which handles daylight saving time.
-
-use std::collections::HashMap;
+//! The prayer times of a day: from the sun ([`super::solar`]), the chosen calculation and the
+//! user's corrections. chrono-tz converts them to local time, which handles daylight saving time.
 
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use chrono_tz::Tz;
 use parking_lot::Mutex;
-use salah::prelude::{Coordinates, Madhab, Parameters, Prayer, PrayerTimes, TimeAdjustment};
 
+use super::solar::{Side, SolarDay, HORIZON};
 use crate::calculation;
 use crate::config::{Settings, ADJ_MAX_MINUTES, ANGLE_RANGE, LAT_RANGE, LON_RANGE};
 
 /// The six times of the day in local time.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Computed {
     pub fajr: DateTime<Tz>,
     pub sunrise: DateTime<Tz>,
@@ -22,26 +20,58 @@ pub struct Computed {
     pub isha: DateTime<Tz>,
 }
 
-pub fn madhab_from_str(s: &str) -> Madhab {
-    match s.to_ascii_lowercase().as_str() {
-        "hanafi" => Madhab::Hanafi,
-        _ => Madhab::Shafi,
+/// Why a day has no times.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoTimes {
+    /// The settings name no place yet.
+    NoPlace,
+    /// Polar night.
+    NeverRises,
+    /// Midnight sun.
+    NeverSets,
+}
+
+impl NoTimes {
+    /// What the sun does not do, as the API names it.
+    pub fn missing(self) -> Option<&'static str> {
+        match self {
+            Self::NeverRises => Some("rise"),
+            Self::NeverSets => Some("set"),
+            Self::NoPlace => None,
+        }
     }
 }
 
-/// Builds the salah parameters. `Parameters::new` already sets method=Other, madhab=Shafi,
-/// rounding=Nearest (to whole minutes). adj = [fajr, sunrise, dhuhr, asr, maghrib, isha] in
-/// minutes.
-pub fn build_params(fajr_angle: f64, isha_angle: f64, madhab: Madhab, adj: [i64; 6]) -> Parameters {
-    let mut p = Parameters::new(fajr_angle, isha_angle);
-    p.madhab = madhab;
-    p.adjustments = TimeAdjustment::new(adj[0], adj[1], adj[2], adj[3], adj[4], adj[5]);
-    p
+#[derive(Clone, Copy)]
+struct Place {
+    latitude: f64,
+    longitude: f64,
+    tz: Tz,
+}
+
+/// How the times follow from the sun.
+struct Params {
+    fajr_angle: f64,
+    isha_angle: f64,
+    /// Isha this many minutes after sunset; 0 = by angle.
+    isha_minutes: i32,
+    /// Asr when a shadow has grown by this many times the height of its thing.
+    asr_shadow: f64,
+    /// Without a sign, Fajr and Isha take their share of the night at [`REFERENCE`].
+    share_of_night: bool,
+    /// Added at the end: Fajr, sunrise, Dhuhr, Asr, Maghrib, Isha.
+    minutes: [i64; 6],
+}
+
+fn asr_shadow(madhab: &str) -> f64 {
+    match madhab.to_ascii_lowercase().as_str() {
+        "hanafi" => 2.0,
+        _ => 1.0,
+    }
 }
 
 /// Clamps `v` to `range`; non-finite values (NaN, ±inf) become `fallback`. Line of defense behind
-/// `Settings::validate`: `salah` calls `unwrap()` on time arithmetic, which would panic on absurd
-/// values. Valid values stay unchanged.
+/// `Settings::validate`. Valid values stay unchanged.
 fn clamp_finite(v: f64, (lo, hi): (f64, f64), fallback: f64) -> f64 {
     if v.is_finite() {
         v.clamp(lo, hi)
@@ -50,154 +80,28 @@ fn clamp_finite(v: f64, (lo, hi): (f64, f64), fallback: f64) -> f64 {
     }
 }
 
-pub fn params_from_settings(date: NaiveDate, s: &Settings) -> Parameters {
-    let adj = |m: i64| m.clamp(-ADJ_MAX_MINUTES, ADJ_MAX_MINUTES);
-    let defaults = Settings::default();
-    let mut p = build_params(
-        clamp_finite(s.fajr_angle, ANGLE_RANGE, defaults.fajr_angle),
-        clamp_finite(s.isha_angle, ANGLE_RANGE, defaults.isha_angle),
-        madhab_from_str(&s.madhab),
-        [
-            adj(s.adj_fajr),
-            adj(s.adj_sunrise),
-            adj(s.adj_dhuhr),
-            adj(s.adj_asr),
-            adj(s.adj_maghrib),
-            adj(s.adj_isha),
-        ],
-    );
-    if let Some(m) = calculation::method(&s.calculation) {
-        let [fajr, sunrise, dhuhr, asr, maghrib, isha] = m.minutes;
-        p.method_adjustments = TimeAdjustment::new(fajr, sunrise, dhuhr, asr, maghrib, isha);
-        p.isha_interval = m.isha_minutes(date);
+impl Params {
+    fn from_settings(date: NaiveDate, s: &Settings) -> Self {
+        let defaults = Settings::default();
+        let method = calculation::method(&s.calculation);
+        let own = s.corrections();
+        let of_method = method.map_or([0; 6], |m| m.minutes);
+        Self {
+            fajr_angle: clamp_finite(s.fajr_angle, ANGLE_RANGE, defaults.fajr_angle),
+            isha_angle: clamp_finite(s.isha_angle, ANGLE_RANGE, defaults.isha_angle),
+            isha_minutes: method.map_or(0, |m| m.isha_minutes(date)),
+            asr_shadow: asr_shadow(&s.madhab),
+            share_of_night: s.high_latitude && s.latitude.abs() > HIGH,
+            minutes: std::array::from_fn(|i| {
+                own[i].clamp(-ADJ_MAX_MINUTES, ADJ_MAX_MINUTES) + of_method[i]
+            }),
+        }
     }
-    p
-}
 
-/// Computes the times for a calendar day at the given place, in local time.
-pub fn compute(date: NaiveDate, lat: f64, lon: f64, tz: Tz, params: Parameters) -> Computed {
-    let coords = Coordinates::new(lat, lon);
-    let pt = PrayerTimes::new(date, coords, params);
-    let to_local = |p: Prayer| -> DateTime<Tz> {
-        let utc: DateTime<Utc> = pt.time(p);
-        utc.with_timezone(&tz)
-    };
-    Computed {
-        fajr: to_local(Prayer::Fajr),
-        sunrise: to_local(Prayer::Sunrise),
-        dhuhr: to_local(Prayer::Dhuhr),
-        asr: to_local(Prayer::Asr),
-        maghrib: to_local(Prayer::Maghrib),
-        isha: to_local(Prayer::Isha),
+    fn fixed_isha(&self, day: &Day) -> Option<DateTime<Utc>> {
+        (self.isha_minutes > 0)
+            .then(|| day.sunset + TimeDelta::minutes(i64::from(self.isha_minutes)))
     }
-}
-
-/// Key for known failures: date + place + angles (as bit patterns, so that `f64` can be hashed) +
-/// fixed Isha.
-type FailKey = (NaiveDate, u64, u64, u64, u64, i32);
-
-/// Result of a known failure: `Some((fajr, isha))` = computable with these reduced angles, `None` =
-/// not computable at all.
-type FailValue = Option<(f64, f64)>;
-
-/// Remembers days on which `salah` would panic with the requested angles. This way `salah` panics
-/// (and prints) at most once per day instead of every 2 s.
-static KNOWN_FAILURES: Mutex<Option<HashMap<FailKey, FailValue>>> = Mutex::new(None);
-
-/// Maximum number of remembered days (keeps memory bounded).
-const KNOWN_FAILURES_MAX: usize = 64;
-
-/// `compute`, but a panic in `salah` is caught and becomes `None`.
-///
-/// **Why:** `salah` calls `unwrap()` on times that do not exist: if the sun never reaches the
-/// twilight angle (from about 50° latitude in summer, Fajr/Isha at 16.2°) or does not rise or set
-/// (midnight sun), the crate panics. In the audio thread that would end the process. Measured over
-/// 2026: latitude 50.5° panics on 6 days, 60° on 56 days (183 days checked each).
-fn try_compute(
-    date: NaiveDate,
-    lat: f64,
-    lon: f64,
-    tz: Tz,
-    fajr_angle: f64,
-    isha_angle: f64,
-    base: &Parameters,
-) -> Option<Computed> {
-    let mut params = *base;
-    params.fajr_angle = fajr_angle;
-    params.isha_angle = isha_angle;
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        compute(date, lat, lon, tz, params)
-    }))
-    .ok()
-}
-
-/// Convenience call straight from the settings; `None` if no times can be computed for this day and
-/// place (midnight sun or polar night).
-///
-/// If only the twilight condition cannot be met (Fajr/Isha angle too large for the place and
-/// season), both angles are reduced together to the largest reachable value (bisection). `salah`
-/// then limits the times itself through its night portions (see `calculate_fajr`/`calculate_isha`),
-/// so the prayers are not dropped but follow the library's high-latitude rule. The input is also
-/// clamped so that even invalid values never panic.
-///
-/// With `high_latitude`, resolution 6 of the 9th session of the Islamic Fiqh Council applies
-/// instead (Muslim World League, 12-19 Rajab 1406; text: islamicfiqh.net/en/articles/267), which
-/// the European Council for Fatwa and Research has adopted too: between 48° and 66°, if their sign
-/// does not appear, Fajr and Isha take the same share of the night as at 45° latitude; beyond 66°
-/// all times are those of 45° latitude.
-pub fn compute_for_settings(date: NaiveDate, s: &Settings) -> Option<Computed> {
-    let defaults = Settings::default();
-    if !s.has_place() {
-        return None;
-    }
-    let mut lat = clamp_finite(s.latitude, LAT_RANGE, defaults.latitude);
-    if s.high_latitude && lat.abs() > POLAR {
-        lat = REFERENCE.copysign(lat);
-    }
-    let lon = clamp_finite(s.longitude, LON_RANGE, defaults.longitude);
-    let tz = s.tz();
-    let params = params_from_settings(date, s);
-    let (fajr, isha) = (params.fajr_angle, params.isha_angle);
-    let key: FailKey = (
-        date,
-        lat.to_bits(),
-        lon.to_bits(),
-        fajr.to_bits(),
-        isha.to_bits(),
-        params.isha_interval,
-    );
-
-    let shorter = |f, i| {
-        let c = try_compute(date, lat, lon, tz, f, i, &params)?;
-        let by_share = s.high_latitude && lat.abs() > HIGH;
-        let shared = by_share.then(|| night_share(date, lat, lon, tz, (f, i), &params));
-        Some(match shared.flatten() {
-            Some((fajr, isha)) => Computed { fajr, isha, ..c },
-            None => c,
-        })
-    };
-    let known = KNOWN_FAILURES
-        .lock()
-        .as_ref()
-        .and_then(|m| m.get(&key).copied());
-    let result = match known {
-        Some(Some((f, i))) => shorter(f, i),
-        Some(None) => None,
-        None => match try_compute(date, lat, lon, tz, fajr, isha, &params) {
-            Some(c) => return Some(c),
-            None => {
-                let reduced = reduced_angles(date, lat, lon, tz, &params);
-                remember_failure(key, reduced);
-                reduced.and_then(|(f, i)| shorter(f, i))
-            }
-        },
-    };
-    if result.is_none() {
-        tracing::error!(
-            "prayer: cannot compute prayer times for {date} at {lat},{lon} (midnight sun or polar night?)"
-        );
-    }
-    result
 }
 
 /// From here on the sign for Fajr or Isha may be missing, from [`POLAR`] on the sun itself.
@@ -206,70 +110,219 @@ pub const POLAR: f64 = 66.0;
 /// Latitude whose times the resolution uses as the reference.
 const REFERENCE: f64 = 45.0;
 
-/// Fajr and Isha by their share of the night at 45° latitude. `angles`: reachable angles for
-/// sunrise and sunset at the place. The user's own corrections are added only afterwards.
-fn night_share(
-    date: NaiveDate,
-    lat: f64,
-    lon: f64,
-    tz: Tz,
-    angles: (f64, f64),
-    params: &Parameters,
-) -> Option<(DateTime<Tz>, DateTime<Tz>)> {
-    let mut plain = *params;
-    plain.adjustments = TimeAdjustment::new(0, 0, 0, 0, 0, 0);
-    plain.method_adjustments = plain.adjustments;
-    let here = try_compute(date, lat, lon, tz, angles.0, angles.1, &plain)?;
-    let there = REFERENCE.copysign(lat);
-    let (fajr, isha) = (params.fajr_angle, params.isha_angle);
-    let there = try_compute(date, there, lon, tz, fajr, isha, &plain)?;
-    let night = |c: &Computed| (c.sunrise + TimeDelta::days(1) - c.maghrib).num_seconds() as f64;
-    let scale = night(&here) / night(&there);
-    let part = |t: TimeDelta, extra: i64| {
-        let minutes = (t.num_seconds() as f64 * scale / 60.0).round() as i64;
-        TimeDelta::minutes(minutes + extra)
-    };
-    let (own, method) = (&params.adjustments, &params.method_adjustments);
-    Some((
-        here.sunrise + part(there.fajr - there.sunrise, own.fajr + method.fajr),
-        here.maghrib + part(there.isha - there.maghrib, own.isha + method.isha),
-    ))
+/// The sun on one day, without corrections. All times are whole minutes.
+struct Day {
+    sun: SolarDay,
+    sunrise: DateTime<Utc>,
+    noon: DateTime<Utc>,
+    asr: DateTime<Utc>,
+    sunset: DateTime<Utc>,
+    /// Fajr is never earlier and Isha never later than the middle of the night.
+    earliest_fajr: DateTime<Utc>,
+    latest_isha: DateTime<Utc>,
 }
 
-/// Bisection over the scaling factor `t` in [0, 1] for both angles: the largest `t` at which
-/// `salah` does not panic. `None` if even `t = 0` fails.
-fn reduced_angles(date: NaiveDate, lat: f64, lon: f64, tz: Tz, base: &Parameters) -> FailValue {
-    let (f0, i0) = (base.fajr_angle, base.isha_angle);
-    let works = |t: f64| try_compute(date, lat, lon, tz, f0 * t, i0 * t, base).is_some();
-    if !works(0.0) {
-        return None;
+/// Fajr and Isha.
+type Twilight = (DateTime<Utc>, DateTime<Utc>);
+
+impl Day {
+    fn new(date: NaiveDate, at: Place, asr_shadow: f64) -> Result<Self, NoTimes> {
+        let solar = |d| SolarDay::new(d, at.latitude, at.longitude, at.tz);
+        let sun = solar(date);
+        let missing = match sun.is_summer() {
+            true => NoTimes::NeverSets,
+            false => NoTimes::NeverRises,
+        };
+        let sunrise = sun.at_height(HORIZON, Side::BeforeNoon).ok_or(missing)?;
+        let sunset = sun.at_height(HORIZON, Side::AfterNoon).ok_or(missing)?;
+        let noon = sun.noon();
+        // The sun turns back at the horizon within the minutes its position is corrected by.
+        if !(sunrise < noon && noon < sunset) {
+            return Err(missing);
+        }
+        // The lower the sun at noon, the closer Asr is to it. Around the polar night the formula
+        // can miss the day, or there is no shadow (only the upper edge of the sun shows).
+        let asr = sun.at_shadow(asr_shadow);
+        let asr = asr.filter(|t| (noon..sunset).contains(t)).unwrap_or(noon);
+        // On the last day before the midnight sun or the polar night, tomorrow has no sunrise.
+        let next_sunrise = date
+            .succ_opt()
+            .and_then(|d| solar(d).at_height(HORIZON, Side::BeforeNoon))
+            .unwrap_or(sunrise + TimeDelta::days(1));
+        let night = (next_sunrise - sunset).num_minutes().max(0);
+        Ok(Self {
+            noon,
+            asr,
+            earliest_fajr: sunrise - TimeDelta::minutes(night / 2),
+            latest_isha: sunset + TimeDelta::minutes(night - night / 2),
+            sun,
+            sunrise,
+            sunset,
+        })
     }
-    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
-    for _ in 0..6 {
-        let mid = (lo + hi) / 2.0;
-        if works(mid) {
-            lo = mid;
-        } else {
-            hi = mid;
+
+    /// Fajr and Isha with the angles of `p`, reduced to the part `scale` of them. `None` if the
+    /// sun does not sink that far.
+    fn twilight(&self, p: &Params, scale: f64) -> Option<Twilight> {
+        let fajr = self
+            .sun
+            .at_height(-p.fajr_angle * scale, Side::BeforeNoon)?;
+        let isha = match p.fixed_isha(self) {
+            Some(isha) => isha,
+            None => {
+                let sign = self.sun.at_height(-p.isha_angle * scale, Side::AfterNoon)?;
+                sign.min(self.latest_isha)
+            }
+        };
+        Some((fajr.max(self.earliest_fajr), isha))
+    }
+
+    /// Fajr and Isha with the largest angles the sun reaches (bisection, both reduced together);
+    /// in the shortest nights the middle of the night.
+    fn reduced_twilight(&self, p: &Params) -> Twilight {
+        let isha = p.fixed_isha(self).unwrap_or(self.latest_isha);
+        let mut best = (self.earliest_fajr, isha);
+        let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+        for _ in 0..6 {
+            let mid = (lo + hi) / 2.0;
+            // An angle as small as that of sunrise is no twilight.
+            let night = |t: &Twilight| t.0 < self.sunrise && t.1 > self.sunset;
+            match self.twilight(p, mid).filter(night) {
+                Some(t) => (lo, best) = (mid, t),
+                None => hi = mid,
+            }
+        }
+        best
+    }
+
+    /// From sunset to the next sunrise.
+    fn night_seconds(&self) -> f64 {
+        (self.sunrise + TimeDelta::days(1) - self.sunset).num_seconds() as f64
+    }
+
+    /// Fajr and Isha by their share of the night on the same day at [`REFERENCE`]. A fixed Isha
+    /// needs no sign, so it stays.
+    fn shared_twilight(&self, date: NaiveDate, at: Place, p: &Params) -> Option<Twilight> {
+        let latitude = REFERENCE.copysign(at.latitude);
+        let there = Self::new(date, Place { latitude, ..at }, p.asr_shadow).ok()?;
+        let (fajr, isha) = there.twilight(p, 1.0)?;
+        let scale = self.night_seconds() / there.night_seconds();
+        let part = |t: TimeDelta| {
+            TimeDelta::minutes((t.num_seconds() as f64 * scale / 60.0).round() as i64)
+        };
+        Some((
+            self.sunrise + part(fajr - there.sunrise),
+            p.fixed_isha(self)
+                .unwrap_or_else(|| self.sunset + part(isha - there.sunset)),
+        ))
+    }
+}
+
+fn compute(date: NaiveDate, at: Place, p: &Params) -> Result<Computed, NoTimes> {
+    let day = Day::new(date, at, p.asr_shadow)?;
+    let share = || {
+        p.share_of_night
+            .then(|| day.shared_twilight(date, at, p))
+            .flatten()
+    };
+    let (fajr, isha) = day
+        .twilight(p, 1.0)
+        .or_else(share)
+        .unwrap_or_else(|| day.reduced_twilight(p));
+    let local =
+        |t: DateTime<Utc>, i: usize| (t + TimeDelta::minutes(p.minutes[i])).with_timezone(&at.tz);
+    Ok(Computed {
+        fajr: local(fajr, 0),
+        sunrise: local(day.sunrise, 1),
+        dhuhr: local(day.noon, 2),
+        asr: local(day.asr, 3),
+        maghrib: local(day.sunset, 4),
+        isha: local(isha, 5),
+    })
+}
+
+/// The times of a day with these settings, or why there are none. Invalid values are clamped.
+///
+/// If the sun does not sink to the angles of Fajr and Isha (from about 50° latitude in summer),
+/// both are reduced together to what it reaches, so the prayers are not dropped.
+///
+/// With `high_latitude`, resolution 6 of the 9th session of the Islamic Fiqh Council applies
+/// instead (Muslim World League, 12-19 Rajab 1406; text: islamicfiqh.net/en/articles/267), which
+/// the European Council for Fatwa and Research has adopted too: between 48° and 66°, if their sign
+/// does not appear, Fajr and Isha take the same share of the night as at 45° latitude; beyond 66°
+/// all times are those of 45° latitude.
+pub fn times_of(date: NaiveDate, s: &Settings) -> Result<Computed, NoTimes> {
+    if !s.has_place() {
+        return Err(NoTimes::NoPlace);
+    }
+    let defaults = Settings::default();
+    let mut latitude = clamp_finite(s.latitude, LAT_RANGE, defaults.latitude);
+    if s.high_latitude && latitude.abs() > POLAR {
+        latitude = REFERENCE.copysign(latitude);
+    }
+    let at = Place {
+        latitude,
+        longitude: clamp_finite(s.longitude, LON_RANGE, defaults.longitude),
+        tz: s.tz(),
+    };
+    compute(date, at, &Params::from_settings(date, s))
+}
+
+/// Latitude, longitude (as bit patterns) and day of the last logged day without times.
+type Logged = Option<(u64, u64, NaiveDate)>;
+
+/// Is `date` news for the log? The engine asks for the same three days every 2 s, and the journal
+/// lives in RAM.
+fn is_news(logged: &mut Logged, date: NaiveDate, s: &Settings) -> bool {
+    let place = (s.latitude.to_bits(), s.longitude.to_bits());
+    if logged.is_some_and(|(lat, lon, day)| (lat, lon) == place && date <= day) {
+        return false;
+    }
+    *logged = Some((place.0, place.1, date));
+    true
+}
+
+/// Like [`times_of`]; a day without a sunrise or sunset is written to the log once.
+pub fn compute_for_settings(date: NaiveDate, s: &Settings) -> Option<Computed> {
+    static LOGGED: Mutex<Logged> = Mutex::new(None);
+    let times = times_of(date, s);
+    if let Err(why @ (NoTimes::NeverRises | NoTimes::NeverSets)) = times {
+        if is_news(&mut LOGGED.lock(), date, s) {
+            let what = match why {
+                NoTimes::NeverSets => "set",
+                _ => "rise",
+            };
+            tracing::warn!("prayer: no prayer times on {date}, the sun does not {what} there");
         }
     }
-    Some((f0 * lo, i0 * lo))
+    times.ok()
 }
 
-fn remember_failure(key: FailKey, value: FailValue) {
-    let mut guard = KNOWN_FAILURES.lock();
-    let map = guard.get_or_insert_with(HashMap::new);
-    if map.len() >= KNOWN_FAILURES_MAX {
-        map.clear();
-    }
-    map.insert(key, value);
-}
+#[cfg(test)]
+mod every_day;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::{Offset, Timelike};
     use chrono_tz::Europe::Berlin;
+
+    const BERLIN: Place = Place {
+        latitude: 52.52,
+        longitude: 13.405,
+        tz: Berlin,
+    };
+
+    fn params(fajr_angle: f64, isha_angle: f64, minutes: [i64; 6]) -> Params {
+        Params {
+            fajr_angle,
+            isha_angle,
+            isha_minutes: 0,
+            asr_shadow: 1.0,
+            share_of_night: false,
+            minutes,
+        }
+    }
 
     // Reference table for Berlin, October 2026 (derived from IVWP): (day, Fajr, sunrise, Dhuhr,
     // Asr, Maghrib, Isha)
@@ -313,6 +366,13 @@ mod tests {
         h.parse::<i64>().unwrap() * 60 + m.parse::<i64>().unwrap()
     }
 
+    #[test]
+    fn the_api_names_what_the_sun_does_not_do() {
+        assert_eq!(NoTimes::NeverRises.missing(), Some("rise"));
+        assert_eq!(NoTimes::NeverSets.missing(), Some("set"));
+        assert_eq!(NoTimes::NoPlace.missing(), None);
+    }
+
     // Diagnostic sweep: shows which Fajr angle matches the table best. Run: cargo test --release
     // sweep_fajr_angle -- --ignored --nocapture
     #[test]
@@ -325,13 +385,7 @@ mod tests {
             let mut max = 0i64;
             for &(day, f, ..) in TABLE {
                 let date = NaiveDate::from_ymd_opt(2026, 10, day).unwrap();
-                let c = compute(
-                    date,
-                    52.5200,
-                    13.4050,
-                    Berlin,
-                    build_params(a, 16.2, Madhab::Shafi, adj),
-                );
+                let c = compute(date, BERLIN, &params(a, 16.2, adj)).unwrap();
                 let g = c.fajr.hour() as i64 * 60 + c.fajr.minute() as i64;
                 let d = (g - hhmm_to_min(f)).abs();
                 if d > max {
@@ -361,8 +415,7 @@ mod tests {
 
         for &(day, f, sr, d, a, m, i) in TABLE {
             let date = NaiveDate::from_ymd_opt(2026, 10, day).unwrap();
-            let params = build_params(16.2, 16.2, Madhab::Shafi, adj);
-            let c = compute(date, 52.5200, 13.4050, Berlin, params);
+            let c = compute(date, BERLIN, &params(16.2, 16.2, adj)).unwrap();
             let got = [c.fajr, c.sunrise, c.dhuhr, c.asr, c.maghrib, c.isha];
             let exp = [f, sr, d, a, m, i];
 
@@ -406,10 +459,10 @@ mod tests {
 
     // ---------------- Additional references (regression anchors) ----------------
     //
-    // These values are NOT official tables. They were computed with the crate `salah` 0.7.6 itself
-    // (with the settings given) and make sure that calculation, time zone conversion and DST
-    // handling do not change unnoticed when the crate or the code is updated. They do NOT check
-    // against a real reference (such as IVWP); only the Berlin test above does that.
+    // These values are NOT official tables. They were computed with the crate `salah` 0.7.6 (with
+    // the settings given) and make sure that calculation, time zone conversion and DST handling
+    // do not change unnoticed. They do NOT check against a real reference (such as IVWP); only the
+    // Berlin test above does that.
 
     fn hhmm(t: DateTime<Tz>) -> String {
         t.format("%H:%M").to_string()
@@ -463,7 +516,11 @@ mod tests {
     /// without DST, winter and summer.
     #[test]
     fn mecca_regression_anchor_winter_summer() {
-        let tz: Tz = "Asia/Riyadh".parse().unwrap();
+        let mecca = Place {
+            latitude: 21.4225,
+            longitude: 39.8262,
+            tz: chrono_tz::Asia::Riyadh,
+        };
         let cases = [
             (
                 (2026, 12, 21),
@@ -476,44 +533,17 @@ mod tests {
         ];
         for ((y, m, d), expected) in cases {
             let date = NaiveDate::from_ymd_opt(y, m, d).unwrap();
-            let c = compute(
-                date,
-                21.4225,
-                39.8262,
-                tz,
-                build_params(18.5, 18.5, Madhab::Shafi, [0; 6]),
-            );
+            let c = compute(date, mecca, &params(18.5, 18.5, [0; 6])).unwrap();
             assert_eq!(six(&c), expected.map(String::from), "{date}");
         }
     }
 
-    // ---------------- salah panics at high latitudes ----------------
+    // ---------------- High latitudes ----------------
 
-    /// Proof of the cause: `salah` panics if the sun never reaches the twilight angle. Berlin on
-    /// June 21 with 16.2° (the sun sinks only ~14° below the horizon there). Without the safety net
-    /// this would end the process from the audio thread.
+    /// The sun sinks only about 14° below the horizon of Berlin in June: with reduced angles there
+    /// are still times, and in the right order.
     #[test]
-    fn berlin_summer_panics_in_salah_directly() {
-        let date = NaiveDate::from_ymd_opt(2026, 6, 21).unwrap();
-        let r = std::panic::catch_unwind(|| {
-            compute(
-                date,
-                52.52,
-                13.405,
-                Berlin,
-                build_params(16.2, 16.2, Madhab::Shafi, [0; 6]),
-            )
-        });
-        assert!(
-            r.is_err(),
-            "salah panics directly (the reason for the safety net)"
-        );
-    }
-
-    /// `compute_for_settings` returns times for Berlin in summer (with reduced angles) instead of
-    /// panicking, and their order stays sensible.
-    #[test]
-    fn berlin_summer_returns_times_instead_of_a_panic() {
+    fn berlin_summer_has_times_without_the_sign() {
         let s = Settings {
             latitude: 52.52,
             longitude: 13.405,
@@ -528,27 +558,7 @@ mod tests {
             assert!(c.dhuhr < c.asr, "{date}");
             assert!(c.asr < c.maghrib, "{date}");
             assert!(c.maghrib < c.isha, "{date}");
-            // A second call (known failure from the cache) returns the same.
-            let again = compute_for_settings(date, &s).unwrap();
-            assert_eq!(six(&c), six(&again), "{date}");
         }
-    }
-
-    /// Where `salah` does not panic, the result is exactly that of the direct calculation (the
-    /// safety net has no effect).
-    #[test]
-    fn compute_for_settings_matches_the_direct_calculation() {
-        let s = Settings::default();
-        let date = NaiveDate::from_ymd_opt(2026, 11, 2).unwrap();
-        let direct = compute(
-            date,
-            s.latitude,
-            s.longitude,
-            s.tz(),
-            params_from_settings(date, &s),
-        );
-        let via = compute_for_settings(date, &s).unwrap();
-        assert_eq!(six(&direct), six(&via));
     }
 
     fn north(latitude: f64, high_latitude: bool) -> Settings {
@@ -591,7 +601,21 @@ mod tests {
         );
     }
 
-    /// Midnight sun (latitude 90 in June): no panic, at most `None`.
+    /// The engine asks for the same three days every 2 s: each is logged once, a new day and a new
+    /// place again.
+    #[test]
+    fn a_day_without_times_is_news_only_once() {
+        let mut logged = None;
+        let s = north(69.65, false);
+        let day = |d| NaiveDate::from_ymd_opt(2026, 6, d).unwrap();
+        let mut news = |d, s: &Settings| is_news(&mut logged, day(d), s);
+        assert!(news(20, &s) && news(21, &s) && news(22, &s));
+        assert!(!news(20, &s) && !news(21, &s) && !news(22, &s));
+        assert!(news(23, &s) && !news(22, &s));
+        assert!(news(22, &north(70.0, false)));
+    }
+
+    /// Midnight sun (latitude 90 in June) and invalid values: no panic, at most no times.
     #[test]
     fn pole_and_extreme_values_do_not_panic() {
         for lat in [90.0, -90.0, 89.9, f64::NAN, 1e9] {

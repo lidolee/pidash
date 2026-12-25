@@ -2,8 +2,8 @@
 # Snapcast client -> speaker of this device: Bluetooth, otherwise cable/HDMI. Looks up the
 # current Bluetooth node name (survives reconnects) and sets a fixed hardware volume.
 #
-# If PIDASH_BT_MAC is set in /etc/pidash/audio.conf (strictly parsed, never sourced, see
-# pidash-audio-conf.sh), it uses exactly the node of that device, otherwise the first
+# If PIDASH_BT_MAC is set in /etc/pidash/audio.conf or a speaker was chosen in the web interface
+# (strictly parsed, never sourced, see pidash-audio-conf.sh), it uses exactly the node of that device, otherwise the first
 # bluez_output node, and without one the sound card: a device without a Bluetooth speaker
 # would otherwise stay silent at the call to prayer.
 #
@@ -15,6 +15,7 @@ export XDG_RUNTIME_DIR
 # shellcheck source=pidash-audio-conf.sh
 . /usr/libexec/pidash/pidash-audio-conf.sh
 pidash_load_audio_conf /etc/pidash/audio.conf || true
+pidash_load_speaker /var/lib/pidash-speaker/speaker.conf
 
 PATTERN="bluez_output[^\"]*"
 [ -n "${PIDASH_BT_MAC:-}" ] && PATTERN="$(pidash_bt_node_prefix "$PIDASH_BT_MAC")[^\"]*"

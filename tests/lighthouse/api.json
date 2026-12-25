@@ -1,4 +1,20 @@
 {
+ "/api/v1/bluetooth": {
+  "by_hand": false,
+  "error": null,
+  "found": [],
+  "other": null,
+  "speaker": {
+   "address": "02:00:00:00:00:01",
+   "connected": true,
+   "name": "Example speaker",
+   "paired": true
+  },
+  "state": "idle"
+ },
+ "/api/v1/login/forgot": {
+  "code": null
+ },
  "/api/v1/devices": {
   "desk": true,
   "displays": true,
@@ -304,7 +320,104 @@
   "tmin": -2,
   "wind": 6.8
  },
- "/api/appointments": [],
+ "/api/appointments": [
+  {
+   "day": "2026-12-21",
+   "date_label": "Mon 21 Dec",
+   "time_label": "18:30",
+   "summary": "Dinner with the whole family at a very long table",
+   "all_day": false,
+   "until": null
+  },
+  {
+   "day": "2026-12-22",
+   "date_label": "Tue 22 Dec",
+   "time_label": "08:15",
+   "summary": "Dentist",
+   "all_day": false,
+   "until": null
+  },
+  {
+   "day": "2026-12-23",
+   "date_label": "Wed 23 Dec",
+   "time_label": "",
+   "summary": "Market",
+   "all_day": true,
+   "until": null
+  },
+  {
+   "day": "2026-12-24",
+   "date_label": "Thu 24 Dec",
+   "time_label": "",
+   "summary": "Trip to the mountains",
+   "all_day": true,
+   "until": "2026-12-26"
+  },
+  {
+   "day": "2026-12-26",
+   "date_label": "Sat 26 Dec",
+   "time_label": "09:00",
+   "summary": "Swimming",
+   "all_day": false,
+   "until": null
+  },
+  {
+   "day": "2026-12-28",
+   "date_label": "Mon 28 Dec",
+   "time_label": "14:00",
+   "summary": "Busy",
+   "all_day": false,
+   "until": null
+  },
+  {
+   "day": "2026-12-29",
+   "date_label": "Tue 29 Dec",
+   "time_label": "10:30",
+   "summary": "Haircut",
+   "all_day": false,
+   "until": null
+  },
+  {
+   "day": "2026-12-30",
+   "date_label": "Wed 30 Dec",
+   "time_label": "19:00",
+   "summary": "Cinema",
+   "all_day": false,
+   "until": null
+  },
+  {
+   "day": "2027-01-02",
+   "date_label": "Sat 2 Jan",
+   "time_label": "11:00",
+   "summary": "Brunch",
+   "all_day": false,
+   "until": null
+  },
+  {
+   "day": "2027-01-04",
+   "date_label": "Mon 4 Jan",
+   "time_label": "07:45",
+   "summary": "School starts",
+   "all_day": false,
+   "until": null
+  },
+  {
+   "day": "2027-01-05",
+   "date_label": "Tue 5 Jan",
+   "time_label": "16:00",
+   "summary": "Piano",
+   "all_day": false,
+   "until": null
+  },
+  {
+   "day": "2027-01-06",
+   "date_label": "Wed 6 Jan",
+   "time_label": "12:00",
+   "summary": "Lunch",
+   "all_day": false,
+   "until": null
+  }
+ ],
  "/api/settings": {
   "latitude": 47.0,
   "longitude": 8.0,
@@ -331,9 +444,22 @@
   "friday_after_dhuhr_playlist": "nasheed",
   "volume_percent": 80,
   "native_audio": false,
-  "place": ""
+  "place": "",
+  "language": "",
+  "screen_language": "",
+  "calculation": "",
+  "high_latitude": true,
+  "show_mecca_live": true,
+  "mecca_url": "",
+  "mecca_friday_until": "14:00"
  },
- "/api/v1/displays/alerts": [],
+ "/api/v1/displays/alerts": [
+  {
+   "id": "wall",
+   "name": "Wall display",
+   "alert": "off-after-recovery"
+  }
+ ],
  "/api/v1/playlists": [
   {
    "id": "evening",
@@ -343,7 +469,10 @@
    "status": "ready",
    "loop": true,
    "shuffle": false,
-   "url": ""
+   "url": "",
+   "message": null,
+   "bytes": 36000000,
+   "last_sync": null
   },
   {
    "id": "morning",
@@ -353,7 +482,10 @@
    "status": "ready",
    "loop": true,
    "shuffle": true,
-   "url": ""
+   "url": "",
+   "message": null,
+   "bytes": 9000000,
+   "last_sync": null
   }
  ],
  "/api/v1/radio": [
@@ -1021,7 +1153,12 @@
   "title": "Example song number 1 with a fairly long title",
   "yt_id": "",
   "track": 1,
-  "tracks": 12
+  "tracks": 12,
+  "lang": "",
+  "mecca": null,
+  "stalled": false,
+  "ui_rev": "",
+  "user_paused": false
  },
  "/api/v1/audio/sleep": {
   "end_of_track": false,
@@ -1151,7 +1288,8 @@
    "duration": 187,
    "file": "demo0000001.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000002",
@@ -1159,7 +1297,8 @@
    "duration": 194,
    "file": "demo0000002.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000003",
@@ -1167,7 +1306,8 @@
    "duration": 201,
    "file": "demo0000003.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000004",
@@ -1175,7 +1315,8 @@
    "duration": 208,
    "file": "demo0000004.mp3",
    "favorite": true,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000005",
@@ -1183,7 +1324,8 @@
    "duration": 215,
    "file": "demo0000005.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000006",
@@ -1191,7 +1333,8 @@
    "duration": 222,
    "file": "demo0000006.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000007",
@@ -1199,7 +1342,8 @@
    "duration": 229,
    "file": "demo0000007.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000008",
@@ -1207,7 +1351,8 @@
    "duration": 236,
    "file": "demo0000008.mp3",
    "favorite": true,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000009",
@@ -1215,7 +1360,8 @@
    "duration": 243,
    "file": "demo0000009.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000010",
@@ -1223,7 +1369,8 @@
    "duration": 250,
    "file": "demo0000010.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000011",
@@ -1231,7 +1378,8 @@
    "duration": 257,
    "file": "demo0000011.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   },
   {
    "yt_id": "demo0000012",
@@ -1239,24 +1387,47 @@
    "duration": 264,
    "file": null,
    "favorite": true,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "thumb": ""
   }
  ],
  "/api/v1/livetv": [
   {
    "id": "tv-demo1",
-   "title": "Example channel 1"
+   "title": "Example channel 1",
+   "url": "https://www.youtube.com/@example1",
+   "station": false,
+   "is_live": true,
+   "poster": true
   },
   {
    "id": "tv-demo2",
-   "title": "Example channel 2"
+   "title": "Example channel 2",
+   "url": "https://www.youtube.com/@example2",
+   "station": false,
+   "is_live": true,
+   "poster": true
   },
   {
    "id": "tv-demo3",
-   "title": "Example channel 3"
+   "title": "Example channel 3",
+   "url": "https://www.youtube.com/@example3",
+   "station": false,
+   "is_live": true,
+   "poster": true
   }
  ],
- "/api/v1/downloads": [],
+ "/api/v1/downloads": [
+  {
+   "yt_id": "demo0000012",
+   "phase": "downloading",
+   "percent": 40,
+   "bytes": 1200000,
+   "total_bytes": 3000000,
+   "eta_secs": 12,
+   "error": null
+  }
+ ],
  "/api/v1/audio/recent?limit=30": [
   {
    "yt_id": "demo0000001",
@@ -1379,7 +1550,9 @@
    "duration": 187,
    "file": "demo0000001.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000002",
@@ -1387,7 +1560,9 @@
    "duration": 194,
    "file": "demo0000002.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000003",
@@ -1395,7 +1570,9 @@
    "duration": 201,
    "file": "demo0000003.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000004",
@@ -1403,7 +1580,9 @@
    "duration": 208,
    "file": "demo0000004.mp3",
    "favorite": true,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000005",
@@ -1411,7 +1590,9 @@
    "duration": 215,
    "file": "demo0000005.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000006",
@@ -1419,7 +1600,9 @@
    "duration": 222,
    "file": "demo0000006.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000007",
@@ -1427,7 +1610,9 @@
    "duration": 229,
    "file": "demo0000007.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000008",
@@ -1435,7 +1620,9 @@
    "duration": 236,
    "file": "demo0000008.mp3",
    "favorite": true,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000009",
@@ -1443,7 +1630,9 @@
    "duration": 243,
    "file": "demo0000009.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000010",
@@ -1451,7 +1640,9 @@
    "duration": 250,
    "file": "demo0000010.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000011",
@@ -1459,7 +1650,9 @@
    "duration": 257,
    "file": "demo0000011.mp3",
    "favorite": false,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000012",
@@ -1467,7 +1660,9 @@
    "duration": 264,
    "file": null,
    "favorite": true,
-   "playlist_id": "evening"
+   "playlist_id": "evening",
+   "bytes": 0,
+   "thumb": ""
   }
  ],
  "/api/v1/playlists/morning/tracks": [
@@ -1477,7 +1672,9 @@
    "duration": 320,
    "file": "demo0000020.mp3",
    "favorite": true,
-   "playlist_id": "morning"
+   "playlist_id": "morning",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000021",
@@ -1485,7 +1682,9 @@
    "duration": 327,
    "file": "demo0000021.mp3",
    "favorite": false,
-   "playlist_id": "morning"
+   "playlist_id": "morning",
+   "bytes": 3000000,
+   "thumb": ""
   },
   {
    "yt_id": "demo0000022",
@@ -1493,7 +1692,9 @@
    "duration": 334,
    "file": "demo0000022.mp3",
    "favorite": false,
-   "playlist_id": "morning"
+   "playlist_id": "morning",
+   "bytes": 3000000,
+   "thumb": ""
   }
  ],
  "/api/v1/displays": [
@@ -1514,14 +1715,24 @@
     "network_standby": true
    },
    "error": null,
-   "alert": null
+   "alert": null,
+   "host": "192.0.2.30",
+   "port": 1515,
+   "display_id": 0,
+   "error_i18n": null,
+   "recovering": false
   },
   {
    "id": "desk",
    "name": "Desk display",
    "status": null,
    "error": "timeout",
-   "alert": null
+   "alert": null,
+   "host": "192.0.2.31",
+   "port": 1515,
+   "display_id": 0,
+   "error_i18n": null,
+   "recovering": false
   }
  ],
  "/api/v1/events": [
@@ -1706,33 +1917,240 @@
  },
  "/api/v1/plugins": {
   "plugins": [
-   {"id": "prayer", "on": true, "needs": null, "missing": false},
-   {"id": "snapcast", "on": true, "needs": null, "missing": false},
-   {"id": "youtube", "on": true, "needs": null, "missing": false},
-   {"id": "livetv", "on": true, "needs": null, "missing": false},
-   {"id": "mecca", "on": true, "needs": null, "missing": false},
-   {"id": "sunrise", "on": false, "needs": null, "missing": false},
-   {"id": "ikea", "on": true, "needs": null, "missing": false},
-   {"id": "hue", "on": false, "needs": null, "missing": false},
-   {"id": "weather", "on": true, "needs": null, "missing": false},
-   {"id": "calendar", "on": true, "needs": null, "missing": false},
-   {"id": "displays", "on": true, "needs": null, "missing": false},
-   {"id": "desk", "on": false, "needs": null, "missing": false}
+   {
+    "id": "prayer",
+    "on": true,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "snapcast",
+    "on": true,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "youtube",
+    "on": true,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "livetv",
+    "on": true,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "mecca",
+    "on": true,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "sunrise",
+    "on": false,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "ikea",
+    "on": true,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "hue",
+    "on": false,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "weather",
+    "on": true,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "calendar",
+    "on": true,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "displays",
+    "on": true,
+    "needs": null,
+    "missing": false
+   },
+   {
+    "id": "desk",
+    "on": false,
+    "needs": null,
+    "missing": false
+   }
   ],
   "restarting": false
  },
- "/api/v1/problems": [],
- "/api/v1/start": {"step": "calendar", "steps": ["place", "sound", "calendar", "screens", "devices", "ready"], "paused": false, "have": {"place": true, "sound": true, "calendar": false, "screens": false, "devices": false}},
- "/api/v1/start/locate": {"url": null},
- "/api/v1/start/methods": [{"key": "pidash", "fajr_angle": 16.2, "isha_angle": 16.2, "isha_minutes": 0, "corrections": [0, -1, 3, 3, 2, 0]}, {"key": "mwl", "fajr_angle": 18, "isha_angle": 17, "isha_minutes": 0, "madhab": "shafi"}, {"key": "egypt", "fajr_angle": 19.5, "isha_angle": 17.5, "isha_minutes": 0, "madhab": "shafi"}, {"key": "umm-al-qura", "fajr_angle": 18.5, "isha_angle": 18, "isha_minutes": 90, "madhab": "shafi"}, {"key": "turkey", "fajr_angle": 18, "isha_angle": 17, "isha_minutes": 0, "madhab": "shafi"}],
- "/api/v1/start/sound": {"speakers": ["Living room"], "causes": []},
- "/api/v1/start/times": {"key": "pidash", "isha_minutes": 0, "settings": {"calculation": "", "fajr_angle": 16.2, "isha_angle": 16.2, "madhab": "shafi", "adj_fajr": 0, "adj_sunrise": -1, "adj_dhuhr": 3, "adj_asr": 3, "adj_maghrib": 2, "adj_isha": 0}, "times": ["06:10", "12:28", "14:25", "16:40", "18:20"], "high": null, "missing": null},
- "/api/v1/geocode": [],
+ "/api/v1/problems": [
+  {
+   "id": "speaker",
+   "level": "error",
+   "text": "The Bluetooth speaker is not connected.",
+   "hint": "Switch the speaker on and place it near the Raspberry Pi."
+  },
+  {
+   "id": "backup",
+   "level": "warn",
+   "text": "The last backup of the PiDash data is 9 days old.",
+   "hint": null
+  }
+ ],
+ "/api/v1/start": {
+  "step": "calendar",
+  "steps": [
+   "place",
+   "sound",
+   "calendar",
+   "screens",
+   "devices",
+   "ready"
+  ],
+  "paused": false,
+  "have": {
+   "place": true,
+   "sound": true,
+   "calendar": false,
+   "screens": false,
+   "devices": false
+  }
+ },
+ "/api/v1/start/locate": {
+  "url": null
+ },
+ "/api/v1/start/methods": [
+  {
+   "key": "pidash",
+   "fajr_angle": 16.2,
+   "isha_angle": 16.2,
+   "isha_minutes": 0,
+   "corrections": [
+    0,
+    -1,
+    3,
+    3,
+    2,
+    0
+   ]
+  },
+  {
+   "key": "mwl",
+   "fajr_angle": 18,
+   "isha_angle": 17,
+   "isha_minutes": 0,
+   "madhab": "shafi",
+   "corrections": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "key": "egypt",
+   "fajr_angle": 19.5,
+   "isha_angle": 17.5,
+   "isha_minutes": 0,
+   "madhab": "shafi",
+   "corrections": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "key": "umm-al-qura",
+   "fajr_angle": 18.5,
+   "isha_angle": 18,
+   "isha_minutes": 90,
+   "madhab": "shafi",
+   "corrections": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "key": "turkey",
+   "fajr_angle": 18,
+   "isha_angle": 17,
+   "isha_minutes": 0,
+   "madhab": "shafi",
+   "corrections": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "/api/v1/start/sound": {
+  "speakers": [
+   "Living room"
+  ],
+  "causes": []
+ },
+ "/api/v1/start/times": {
+  "key": "pidash",
+  "isha_minutes": 0,
+  "settings": {
+   "calculation": "",
+   "fajr_angle": 16.2,
+   "isha_angle": 16.2,
+   "madhab": "shafi",
+   "adj_fajr": 0,
+   "adj_sunrise": -1,
+   "adj_dhuhr": 3,
+   "adj_asr": 3,
+   "adj_maghrib": 2,
+   "adj_isha": 0
+  },
+  "times": [
+   "06:10",
+   "12:28",
+   "14:25",
+   "16:40",
+   "18:20"
+  ],
+  "high": null,
+  "missing": null
+ },
+ "/api/v1/geocode": [
+  {
+   "name": "Sampletown",
+   "region": "Example Region",
+   "latitude": 47.0,
+   "longitude": 8.0,
+   "timezone": "Europe/Zurich",
+   "country_code": "CH"
+  }
+ ],
  "/api/v1/login": {
   "setup": false,
   "signed_in": false,
   "username": null,
-  "problem": null
+  "problem": null,
+  "first_start": false
  },
  "/api/v1/login/clients": {
   "clients": [
@@ -1801,13 +2219,26 @@
    "at": 1797870000,
    "result": "current"
   },
-  "last": null
+  "last": null,
+  "system_check": {
+   "at": "1797870000",
+   "result": "available",
+   "count": "7",
+   "overdue": "yes",
+   "since": "1796870000"
+  },
+  "system_last": {
+   "at": "1797000000",
+   "result": "interrupted",
+   "message": "The update was interrupted."
+  }
  },
  "/api/v1/backup": {
   "daily_latest": 1797840000,
   "copy": null,
   "last_restore": null,
-  "safety_copy": false
+  "safety_copy": false,
+  "daily_count": 7
  },
  "/api/v1/sunrise/channels": [
   {

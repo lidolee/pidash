@@ -1,6 +1,6 @@
 // Settings, updates and backup: update.js and backup.js against a fake server with a controlled clock.
 import { Doc, El } from "./dom.ts";
-import { eq, FakeClock, flush, setGlobals } from "./fakes.ts";
+import { eq, FakeClock, setGlobals, settle } from "./fakes.ts";
 
 const doc = new Doc(), clock = new FakeClock();
 let answer: (method: string, path: string, body: unknown) => Response | null = () => null;
@@ -26,12 +26,6 @@ const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { sta
 const JS = "../../web/settings/js/";
 const update = await import(JS + "update.js"), backup = await import(JS + "backup.js");
 
-async function settle() {
-  for (let i = 0; i < 6; i++) {
-    await flush();
-    await new Promise((r) => queueMicrotask(() => r(null)));
-  }
-}
 async function mount(id: string, init: () => void): Promise<El> {
   doc.body.innerHTML = `<div id="${id}"></div>`;
   sent.length = went.length = reloads = 0;
@@ -63,7 +57,7 @@ Deno.test("both modules do nothing without their container", async () => {
 Deno.test("update: without a repository it says so, not 'up to date'", async () => {
   answer = () => json({ ...base, check: { at: 1, result: "no_repo", available: "", message: "" } });
   const box = await mount("sys-update", update.init);
-  has(box, "No package source on this device offers PiDash");
+  has(box, "This device does not get updates for PiDash yet");
   eq(box.querySelector('[data-upd="install"]'), null, "no install button");
 });
 
@@ -186,7 +180,7 @@ Deno.test("backup: check first, then ask, then restore and wait for the restart"
   await modalOk();
   eq(sent.at(-1), "POST /api/v1/backup/restore", "restored");
   has(box, "Restoring");
-  eq(box.querySelector('[data-bak="choose"]')!.disabled, true, "blocked meanwhile");
+  eq(box.querySelector('[data-bak="choose"]')!.getAttribute("aria-disabled"), "true", "blocked meanwhile");
   await clock.advance(1500);
   await settle();
   eq(reloads, 0, "still restarting");

@@ -2,6 +2,7 @@
    its own address and links stay real links (new tab, bookmark). `showPage` in app.html decides
    what is visible; the first paint uses the same function. */
 import { $ } from "./dom.js";
+import { initBack, record } from "./back.js";
 
 /** Theme switch (localStorage `gh-theme`): in the header, on the phone in the menu. */
 export function initTheme(){
@@ -70,12 +71,14 @@ export function initNav(onShow){
     if (!known(path)) return;
     e.preventDefault();
     const url = path + (hash && "#" + hash);
-    if (url !== location.pathname + location.hash) globalThis.history.pushState(null, "", url);
+    if (url !== location.pathname + location.hash) record(null, url);
     go(path, 0);
     toAnchor("#" + hash);
   });
-  globalThis.addEventListener("popstate", () => {
-    if (location.pathname !== shown) go(location.pathname, scrolled.get(location.pathname) || 0);
+  initBack(() => {
+    if (location.pathname === shown) return false;
+    go(location.pathname, scrolled.get(location.pathname) || 0);
+    return true;
   });
   onShow(shown);
   toAnchor(location.hash);

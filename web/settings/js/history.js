@@ -9,10 +9,11 @@ import { setListHtml } from "./limit.js";
 import { onClick } from "./clicks.js";
 
 const HIST_ACTORS = ["manual","automatic","routine","external","system"];
-// Origin of the entry (a fact, not the declared actor): "intern" = PiDash did it itself;
+// Origin of the entry (a fact, not the declared actor): OWN_SOURCES = PiDash did it itself;
 // "beobachtet" = observed on the snapserver; "gemeldet" = reported from outside (ingest). Makes
 // external rows, which can be forged, distinguishable from real PiDash actions.
-const srcText = s => s === "intern" ? "" : T.hist.src[s] || s;
+const OWN_SOURCES = ["intern", "engine"];   // "engine": the part of PiDash that plays the sound
+const srcText = s => OWN_SOURCES.includes(s) ? "" : T.hist.src[s] || s;
 /* Older entries (kept for 90 days) still contain German actions, results and details; here they
    become the current ones. Details per action, so that names from user data (playlists, titles)
    are never translated. The old actions are PiDash's own: what another program reported keeps its
@@ -27,6 +28,9 @@ const DETAIL = {
   test_trigger: d => / noch nie gesehen$/.test(d) ? T.server.log_never
     : d.replace(/^\S+-Poll vor (-?\d+)s$/, (_, n) => T.server.log_poll(n)),
   library_import: d => d.replace(/^(\d+) Playlists neu, (\d+) Tracks$/, (_, lists, links) => T.server.log_import({ lists, links })),
+  sleep: d => d === "Off" ? T.off : d === "EndOfTrack" ? T.app.sleepEnd
+    : d.replace(/^Minutes\((\d+)\)$/, (_, n) => T.app.minutes(n)),
+  config: d => d.replace(/^(\d+) displays$/, (_, n) => T.hist.displays(Number(n))),
   bt_volume: d => d.replace(/ · (?:stumm|muted)$/, () => " · " + T.muted),
 };
 
@@ -45,7 +49,7 @@ function histRows(rows){
     const wc = HIST_ACTORS.includes(e.actor) ? e.actor : "external";
     const src = srcText(e.source);
     // Checks the stored value: German (older entries) or English.
-    const bad = e.result && /fehler|verfehlt|n\/a|error|fail|missed/i.test(e.result);
+    const bad = e.result && /fehler|verfehlt|n\/a|error|fail|missed|nak|bad reply|unreachable/i.test(e.result);
     const result = T.hist.result[OLD_RESULT[e.result] || e.result] || e.result || "";
     const detail = said(e, "detail") !== e.detail ? said(e, "detail") : e.detail && DETAIL[action] ? DETAIL[action](e.detail) : e.detail;
     return '<tr>'+
@@ -63,11 +67,9 @@ function histRows(rows){
       '<th>'+T.histTime+'</th><th>'+T.histArea+'</th><th>'+T.histActor+'</th><th>'+T.histEvent+'</th><th>'+T.histResult+'</th>'+
     '</tr></thead><tbody>'+body+'</tbody></table></div>';
 }
-/** The history is collapsed until someone wants to see it. */
-export const historyOpen = () => $("history").open;
-
+/** Only while it is expanded: the history is collapsed until someone wants to see it. */
 export async function loadHistory(){
-  if (!historyOpen()) return;
+  if (!$("history").open) return;
   const box = $("hist"), cat = $("hist_cat").value, who = $("hist_actor").value;
   let url = "/api/v1/events?limit=150";
   if (cat) url += "&category="+encodeURIComponent(cat);
@@ -86,7 +88,7 @@ export async function loadHistory(){
 }
 
 /** Wire up expanding, filters and "Retry". */
-export function initHistory(){
+export function init(){
   $("history").addEventListener("toggle", loadHistory);
   $("hist_cat").addEventListener("change", loadHistory);
   $("hist_actor").addEventListener("change", loadHistory);

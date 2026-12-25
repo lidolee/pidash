@@ -9,8 +9,7 @@
 //! 3. **Response shapes** ([`shapes`]): order, names and JSON types of the fields of every
 //!    testable `GET /api/…` response against `tests/snapshots/api_shapes.txt`;
 //!    `api_shapes_optional.txt` holds the types of fields that are `null` by default.
-//! 4. **Error envelope** ([`errors`]): unknown route, broken JSON on `JsonBody` and on `Json`
-//!    endpoints (which still differ).
+//! 4. **Error envelope** ([`errors`]): unknown route, broken JSON and invalid values.
 //! 5. **Embedded assets** ([`assets`]): every shipped file arrives with 200, the right type
 //!    and the same bytes as the file in `web/`.
 //!
@@ -1026,7 +1025,7 @@ mod shapes {
                     match shapes.as_slice() {
                         [] => "array (empty)".into(),
                         [one] => format!("array of {}", one.kind()),
-                        many => format!("array of {} Formen", many.len()),
+                        many => format!("array of {} shapes", many.len()),
                     }
                 }
             }
@@ -1126,6 +1125,7 @@ mod shapes {
         ep("/api/v1/automations/desk/status"),
         ep("/api/v1/automations/desk/trigger"),
         ep("/api/v1/backup"),
+        ep("/api/v1/bluetooth"),
         ep("/api/v1/climate"),
         ep("/api/v1/climate/walls"),
         ep("/api/v1/displays"),
@@ -1230,6 +1230,10 @@ mod shapes {
         (
             "/api/v1/login/setup-code",
             "only before the first account; checked in login::tests",
+        ),
+        (
+            "/api/v1/login/forgot",
+            "only for the device's own screen; checked in login::tests",
         ),
         (
             "/api/v1/profile/connections",
@@ -1434,8 +1438,8 @@ mod shapes {
         let r = &app.router;
         let mut text = String::new();
 
+        crate::db::try_refresh_stats(&app.state.db, "p", Some(1_700_000_000)).unwrap();
         crate::db::try_set_status(&app.state.db, "p", "error", Some("broken")).unwrap();
-        crate::db::try_update_stats(&app.state.db, "p", 1, 9, 1_700_000_000).unwrap();
         let f = fetch_shape(r, "/api/v1/playlists").await;
         section("/api/v1/playlists [error, synced]", &f, &mut text);
 
@@ -1459,14 +1463,14 @@ mod shapes {
         .await;
         let f = fetch_shape(r, "/api/v1/automations/desk/status").await;
         section(
-            "/api/v1/automations/desk/status [Routine aktiv]",
+            "/api/v1/automations/desk/status [routine active]",
             &f,
             &mut text,
         );
 
         app.state.infra.engine_beat.beat();
         let f = fetch_shape(r, "/healthz").await;
-        section("/healthz [Engine aktiv]", &f, &mut text);
+        section("/healthz [engine active]", &f, &mut text);
 
         {
             let mut np = app.state.now_playing.write();
@@ -1476,7 +1480,11 @@ mod shapes {
             np.event = Some("Fajr".into());
         }
         let f = fetch_shape(r, "/api/v1/audio/nowplaying").await;
-        section("/api/v1/audio/nowplaying [Radio, Gebetsruf]", &f, &mut text);
+        section(
+            "/api/v1/audio/nowplaying [Radio, call to prayer]",
+            &f,
+            &mut text,
+        );
 
         app.state.plan.write().source = "livetv:tv1".into();
         *app.state.now_playing.write() = crate::audio::NowPlaying::default();
@@ -1500,7 +1508,7 @@ mod shapes {
             .set_status(status.clone());
         crate::plugins::mecca_set_status(&app.state, status);
         let f = fetch_shape(r, "/api/v1/audio/nowplaying").await;
-        section("/api/v1/audio/nowplaying [Live TV, Mekka]", &f, &mut text);
+        section("/api/v1/audio/nowplaying [Live TV, Mecca]", &f, &mut text);
 
         assert_snapshot("api_shapes_optional.txt", &text);
     }
@@ -1574,7 +1582,7 @@ mod shapes {
         assert_ne!(a, b);
         // Mixed arrays show each shape separately.
         let m: Shape = serde_json::from_str(r#"[{"q":1},{"q":null}]"#).unwrap();
-        assert_eq!(m.kind(), "array of 2 Formen");
+        assert_eq!(m.kind(), "array of 2 shapes");
         // Optional fields: `null` and the given type match, others do not.
         let opt = |j: &str| {
             let f: Shape = serde_json::from_str(j).unwrap();
@@ -1589,8 +1597,7 @@ mod shapes {
 
 // ------------------------------ 4. Error envelope -----------------------------
 
-/// Pins the error responses as they are, including the known difference between `JsonBody`
-/// and `Json` (see below).
+/// Pins the error responses.
 mod errors {
     use super::*;
 
@@ -1697,70 +1704,9 @@ mod errors {
         assert_eq!(r.text(), r#"{"enabled":true}"#);
     }
 
-    /// Known inconsistency: endpoints with axum's plain `Json` extractor return its default
-    /// rejections, 400/422/415 as plain text without the envelope. This is the current
-    /// contract, not the goal; whoever unifies it changes the behaviour and this test.
-    /// Endpoint: `POST /api/v1/events` (`Json<EventIn>`, api/events.rs).
+    /// Rejected by the handler (valid JSON, invalid value): 400 in the same envelope.
     #[tokio::test]
-    async fn json_endpoint_rejects_broken_json_in_plain_text() {
-        let app = TestApp::new();
-        let cases: [(&str, Option<&'static str>, &str, StatusCode, &str); 4] = [
-            (
-                "syntax error",
-                Some("application/json"),
-                "{broken",
-                StatusCode::BAD_REQUEST,
-                "Failed to parse the request body as JSON",
-            ),
-            (
-                "wrong type",
-                Some("application/json"),
-                r#"{"actor":1,"category":"desk","action":"up"}"#,
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Failed to deserialize the JSON body into the target type",
-            ),
-            (
-                "required field missing",
-                Some("application/json"),
-                r#"{"actor":"routine","category":"desk"}"#,
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Failed to deserialize the JSON body into the target type",
-            ),
-            (
-                "no Content-Type",
-                None,
-                r#"{"actor":"routine","category":"desk","action":"up"}"#,
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "Expected request with `Content-Type: application/json`",
-            ),
-        ];
-        for (at, ct, body, status, prefix) in cases {
-            let r = raw(
-                &app.router,
-                with_body(Method::POST, "/api/v1/events", ct, body),
-            )
-            .await;
-            assert_eq!(r.status, status, "{at}: {}", r.text());
-            assert_eq!(
-                r.header(header::CONTENT_TYPE),
-                Some("text/plain; charset=utf-8"),
-                "{at}"
-            );
-            let text = r.text();
-            assert!(text.starts_with(prefix), "{at}: {text}");
-            assert!(
-                serde_json::from_str::<serde_json::Value>(&text).is_err(),
-                "{at}: the response is JSON now; was the envelope unified? {text}"
-            );
-        }
-        // Nothing was stored.
-        assert_eq!(get(&app.router, "/api/v1/events").await.text(), "[]");
-    }
-
-    /// Rejected by the handler (valid JSON, invalid value): 400 in the envelope on both kinds
-    /// of endpoint.
-    #[tokio::test]
-    async fn invalid_value_is_400_with_envelope_on_both_kinds_of_endpoint() {
+    async fn invalid_value_is_400_with_envelope() {
         let app = TestApp::new();
         let r = raw(
             &app.router,
@@ -1773,7 +1719,7 @@ mod errors {
         )
         .await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST);
-        assert_eq!(assert_envelope(&r, "Json endpoint"), "unknown category");
+        assert_eq!(assert_envelope(&r, "events"), "unknown category");
 
         let r = raw(
             &app.router,
@@ -1787,7 +1733,7 @@ mod errors {
         .await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST);
         assert_eq!(
-            assert_envelope(&r, "JsonBody endpoint"),
+            assert_envelope(&r, "sleep"),
             "minutes (1–720), end_of_track or off required"
         );
     }

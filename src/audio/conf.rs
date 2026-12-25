@@ -7,10 +7,14 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 const PATH: &str = "/etc/pidash/audio.conf";
+/// The speaker chosen in the web interface, in the same format. Written by
+/// `packaging/libexec/pidash-speaker.sh`.
+const CHOSEN: &str = "/var/lib/pidash-speaker/speaker.conf";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct AudioConf {
-    /// First Bluetooth speaker (`geb-snapclient`), in upper case.
+    /// First Bluetooth speaker (`geb-snapclient`) as set by hand, in upper case. Ask
+    /// [`first_speaker`] for the one that counts.
     pub bt_mac: Option<String>,
     /// `PIDASH_OUTPUT=direct`: the engine writes to the Snapcast FIFO itself.
     pub direct: bool,
@@ -20,6 +24,19 @@ pub struct AudioConf {
 pub fn conf() -> &'static AudioConf {
     static CONF: LazyLock<AudioConf> = LazyLock::new(|| load(Path::new(PATH), 0));
     &CONF
+}
+
+/// The Bluetooth speaker of this device: the one set by hand, else the one chosen in the web
+/// interface. Read anew each time, because a choice applies at once.
+pub fn first_speaker() -> Option<String> {
+    conf()
+        .bt_mac
+        .clone()
+        .or_else(|| chosen(Path::new(CHOSEN), 0))
+}
+
+fn chosen(path: &Path, owner: u32) -> Option<String> {
+    load(path, owner).bt_mac
 }
 
 /// Bluetooth address `AA:BB:CC:DD:EE:FF` in upper case.

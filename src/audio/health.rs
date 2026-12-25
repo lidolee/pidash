@@ -7,6 +7,8 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
+use super::stopped::Stopped;
+
 /// Why an announcement could not be heard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +46,7 @@ struct Inner {
     broken_files: Vec<&'static str>,
     damaged_files: Vec<&'static str>,
     records: Vec<Record>,
+    stopped: Option<Stopped>,
 }
 
 /// Shared between the engine (writes) and `problems` (reads).
@@ -52,6 +55,8 @@ pub struct AudioStatus {
     inner: Mutex<Inner>,
     /// New result, or the output device changed.
     pub changed: Notify,
+    /// An announcement was stopped by hand.
+    pub stop_noted: Notify,
 }
 
 impl AudioStatus {
@@ -74,6 +79,15 @@ impl AudioStatus {
     pub fn take_records(&self) -> Vec<Record> {
         std::mem::take(&mut self.inner.lock().records)
     }
+
+    /// The announcement last stopped by hand, also before a restart.
+    pub fn stopped(&self) -> Option<Stopped> {
+        self.inner.lock().stopped.clone()
+    }
+
+    pub fn restore_stopped(&self, stopped: Stopped) {
+        self.inner.lock().stopped = Some(stopped);
+    }
 }
 
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
@@ -92,6 +106,11 @@ impl AudioStatus {
         let mut i = self.inner.lock();
         i.broken_files = broken;
         i.damaged_files = damaged;
+    }
+
+    pub fn note_stopped(&self, stopped: Stopped) {
+        self.inner.lock().stopped = Some(stopped);
+        self.stop_noted.notify_one();
     }
 
     pub fn push(&self, r: Record) {
@@ -130,7 +149,8 @@ impl Watch {
         fault: Option<Fault>,
         mut emit: impl FnMut(Record),
     ) {
-        if self.0.as_ref().map(|r| r.epoch) != event.map(|e| e.0) {
+        // Two can be due at the same time, so the name counts too.
+        if self.0.as_ref().map(|r| (r.epoch, r.label.as_str())) != event {
             if let Some(r) = self.0.take() {
                 let outcome = match r.fault {
                     Some(f) if r.silent > r.heard => Outcome::Failed(f),
@@ -226,6 +246,22 @@ mod tests {
             "lost after 5 s"
         );
         assert_eq!(run(&[(1, None)]), [Started, Played], "started at the end");
+    }
+
+    #[test]
+    fn two_events_due_at_the_same_time_are_two() {
+        let mut w = Watch::default();
+        let mut out = Vec::new();
+        for (t, label) in [(0.0, "Fajr"), (9.0, "Fajr"), (9.1, "Friday morning")] {
+            w.observe(t, Some((1, label)), None, |r| {
+                out.push((r.label, r.outcome))
+            });
+        }
+        let (fajr, friday) = ("Fajr".to_string(), "Friday morning".to_string());
+        assert_eq!(
+            out,
+            [(fajr.clone(), Started), (fajr, Played), (friday, Started)]
+        );
     }
 
     #[test]

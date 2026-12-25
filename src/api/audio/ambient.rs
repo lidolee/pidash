@@ -11,7 +11,7 @@ use axum::{
 
 use super::extract::rebuild;
 use super::ApiResult;
-use crate::api::shared::{declared_actor, ActorParam};
+use crate::api::shared::{declared_actor, ActorParam, JsonBody};
 use crate::db::{self};
 use crate::error::AppError;
 use crate::{audio, playback, AppState};
@@ -71,7 +71,7 @@ pub(super) struct TransportReq {
 pub(super) async fn api_transport(
     State(state): State<Arc<AppState>>,
     Query(ap): Query<ActorParam>,
-    Json(b): Json<TransportReq>,
+    JsonBody(b): JsonBody<TransportReq>,
 ) -> ApiResult {
     match b.action.as_str() {
         "play" => state.audio.ambient_pause(false),
@@ -150,7 +150,7 @@ pub(super) struct AmbientReq {
 pub(super) async fn api_ambient_set(
     State(state): State<Arc<AppState>>,
     Query(ap): Query<ActorParam>,
-    Json(b): Json<AmbientReq>,
+    JsonBody(b): JsonBody<AmbientReq>,
 ) -> ApiResult {
     let actor = declared_actor(&ap);
     if let Some(src) = b.source.as_deref() {

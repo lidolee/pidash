@@ -1,0 +1,33 @@
+﻿# PiDash: Wi-Fi / WLAN
+
+Name: 
+Password: 
+
+# ENGLISH
+# 1. Behind "Name:" write the name of your Wi-Fi, exactly as your phone
+#    shows it. Capital and small letters matter.
+# 2. Behind "Password:" write the password of your Wi-Fi.
+# 3. Save this file. Eject the drive and put it back into PiDash.
+# 4. Switch PiDash on. It connects within a few minutes.
+# PiDash then removes the password from this file and writes at the top
+# how it went. You can fill in the file again whenever your Wi-Fi changes.
+
+# DEUTSCH
+# 1. Schreibe hinter "Name:" den Namen deines WLANs, genau so, wie dein
+#    Handy ihn zeigt. Gross- und Kleinschreibung zählt.
+# 2. Schreibe hinter "Password:" das Passwort deines WLANs.
+# 3. Speichere diese Datei. Wirf das Laufwerk aus und stecke es wieder in
+#    PiDash.
+# 4. Schalte PiDash ein. Es verbindet sich innert weniger Minuten.
+# Danach entfernt PiDash das Passwort aus dieser Datei und schreibt oben
+# hin, ob es geklappt hat. Wenn sich dein WLAN ändert, fülle die Datei
+# einfach neu aus.
+
+# ITALIANO
+# 1. Dopo "Name:" scrivi il nome della tua rete Wi-Fi, esattamente come
+#    lo mostra il telefono. Maiuscole e minuscole contano.
+# 2. Dopo "Password:" scrivi la password della tua rete Wi-Fi.
+# 3. Salva questo file. Espelli l'unità e rimettila in PiDash.
+# 4. Accendi PiDash. Si collega entro pochi minuti.
+# Poi PiDash toglie la password da questo file e scrive in alto com'è
+# andata. Se la tua rete Wi-Fi cambia, compila di nuovo il file.

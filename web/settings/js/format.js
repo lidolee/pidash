@@ -27,6 +27,8 @@ export function fmtTs(sec){
 }
 /** Date and time written out ("3 Nov 2026, 14:05"). */
 export const fmtDay = (sec, more = { timeStyle: "short" }) => new Date(sec*1000).toLocaleString(T.locale, { dateStyle: "medium", ...more });
+/** "0.14.0" of a package version such as 0.14.0-1.el10: what follows names the build, not the version. */
+export const version = v => String(v ?? "").replace(/-\d[\w.]*$/, "");
 /** "in 2 h 5 min" */
 export function inTime(min){
   const h = Math.floor(min / 60), m = min % 60;
@@ -36,6 +38,8 @@ export function ago(s){
   if (s < 60) return T.agoNow;
   return s < 3600 ? T.agoMin(Math.floor(s/60)) : s < 86400 ? T.agoHour(Math.floor(s/3600)) : T.agoDay(Math.floor(s/86400));
 }
+/** Accessible name of a button that every row has: what it does, and with which one. */
+export const named = (action, name) => name ? action + ": " + name : action;
 /** "Repeat on" etc. for the switches of a playlist. */
 export const modeText = (loop, on) => loop ? (on ? T.repeatOn : T.repeatOff) : on ? T.shuffleOn : T.shuffleOff;
 export function n1(x){ return (Number.isFinite(x) ? x : 0).toFixed(1); }

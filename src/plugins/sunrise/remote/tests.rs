@@ -186,6 +186,62 @@ async fn playback_continues_after_the_end_of_a_recording() {
     near(&v["playing"]["time"], now as f64 - 1800.0);
 }
 
+/// After an update the guide is empty, but the picture plays on.
+#[tokio::test]
+async fn a_restart_knows_which_part_of_the_guide_the_recording_needs() {
+    let (app, now) = app();
+    let db = &app.state.db;
+    let e = json!({"channel": "SV1", "event": "crid:old,imi:1"});
+    assert_eq!(post(&app, "/play", e).await, StatusCode::NO_CONTENT);
+    let before = of(&app.state).sunrise;
+    assert_eq!(before.recording_to_load(), None, "loaded");
+    before.save(db, "a");
+    // The second restart comes before the guide could be loaded.
+    for _ in 0..2 {
+        let after = Sunrise::default();
+        after.load(db, "a");
+        assert_eq!(after.recording_to_load(), Some(now - 5400));
+        after.save(db, "a");
+        let live = "/de/home/linearplayer/SV1/SRF%201";
+        after.command(live.into(), false, None, now * 1000);
+        assert_eq!(after.recording_to_load(), None, "live");
+    }
+}
+
+/// When the clocks go back, the day has 25 hours; without `to` it stays at 24.
+#[tokio::test]
+async fn the_programme_of_a_long_day_is_complete() {
+    let (app, now) = app();
+    let from = now - 3 * 86_400;
+    let e = |id: &str, h: f64| {
+        let start = from + (h * 3600.0) as i64;
+        json!({"id": id, "title": id, "startTime": start, "endTime": start + 1800})
+    };
+    let events = [e("first", 0.0), e("last", 24.5), e("next", 25.0)];
+    let json = json!({"entries": [{"channelId": "SV1", "events": events}]}).to_string();
+    for part in 0..=5 {
+        let guide = &of(&app.state).sunrise.guide;
+        guide.put(from + part * 6 * 3600, &json);
+    }
+    let ids = |to: Option<i64>| {
+        let to = to.map(|h| format!("&to={}", from + h * 3600));
+        let uri = format!(
+            "{URL}/programme?channel=SV1&from={from}{}",
+            to.unwrap_or_default()
+        );
+        let router = &app.router;
+        async move {
+            let (_, list) = request(router, Method::GET, &uri, None).await;
+            let list = list.as_array().unwrap().iter();
+            list.map(|e| e["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(ids(Some(25)).await, ["first", "last"]);
+    assert_eq!(ids(Some(99)).await, ["first", "last"], "at most 25 hours");
+    assert_eq!(ids(None).await, ["first"]);
+}
+
 #[tokio::test]
 async fn only_the_volume_works_without_a_picture_or_an_open_window() {
     let (app, _) = app();

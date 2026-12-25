@@ -1,7 +1,7 @@
 // Without Live TV and Sunrise TV there are no channels: the search names songs, radio and YouTube.
 import { Doc } from "./dom.ts";
 import { pageHtml } from "./texts.ts";
-import { eq, flush, setGlobals } from "./fakes.ts";
+import { eq, setGlobals, settle } from "./fakes.ts";
 
 const OFF = "livetv mecca sunrise";
 const doc = new Doc();
@@ -28,7 +28,6 @@ doc.documentElement.dataset.off = OFF;
 const html = pageHtml("settings/app.html", "en", OFF);
 doc.body.innerHTML = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>") + 7);
 for (const page of doc.querySelectorAll(".st-page")) page.hidden = page.dataset.path !== "/listen";
-const settle = async () => { for (let i = 0; i < 8; i++) await flush(); };
 
 Deno.test("search: field and count speak of songs, radio and YouTube, and no channel is asked for", async () => {
   const field = doc.getElementById("lib-search")!;

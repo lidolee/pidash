@@ -64,8 +64,8 @@ export async function loadDesk(){
 async function act(k){
   closeMenus();
   const r = k === "skip"
-    ? await api.mutate(T.what.desk, "POST", "/api/v1/automations/desk/skip?actor=manual")
-    : await api.mutate(T.what.desk, "POST", "/api/v1/automations/desk/pause?actor=manual", { hours: Number(k) });
+    ? await api.mutate(T.what.deskSkip, "POST", "/api/v1/automations/desk/skip?actor=manual")
+    : await api.mutate(k === "0" ? T.what.deskResume : T.what.deskPause, "POST", "/api/v1/automations/desk/pause?actor=manual", { hours: Number(k) });
   if (r.ok && r.data && typeof r.data === "object"){ st = r.data; at = Date.now(); render(); }
 }
 

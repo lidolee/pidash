@@ -5,7 +5,7 @@
    While there are hits, the page below steps back. */
 import { T } from "./i18n.js";
 import { $, esc } from "./dom.js";
-import { songThumb } from "./format.js";
+import { named, songThumb } from "./format.js";
 import { api } from "./api.js";
 import { toast } from "./toast.js";
 import { state } from "./state.js";
@@ -32,9 +32,12 @@ const tvOn = !isOff("livetv");
 /** Channels come from Live TV and from Sunrise TV; without both the search does not speak of TV. */
 const TV = tvOn || !isOff("sunrise");
 
-let lib = null, libAt = 0;                  // [{pl, plName, yt, title, duration, hay}]
-let yt = { q: "", busy: false, hits: null, error: "" };
+let lib = null, libAt = 0, libFailed = false;   // [{pl, plName, yt, title, duration, hay}]
+const NOTHING = { q: "", busy: false, hits: null, error: "" };
+let yt = NOTHING;                           // the YouTube search for `q`
 let ytSeq = 0;                              // only the answer to the latest search counts
+/** Other words: the search for the ones before is over, whatever it still brings. */
+function dropYoutube(){ ytSeq++; yt = NOTHING; }
 const added = new Set();                    // "yt|pl": already added (the button shows ✓)
 
 async function loadLibrary(){
@@ -46,7 +49,8 @@ async function loadLibrary(){
       return { pl: p.id, plName: p.name, yt: t.yt_id, title, duration: t.duration, hay: hay(title + " " + p.name) };
     }));
     libAt = Date.now();
-  } catch(e){ if (!e.aborted) lib = lib || []; }
+    libFailed = false;
+  } catch(e){ if (!e.aborted) libFailed = !lib; }
 }
 
 /** Search term; outside "Player" it no longer applies (late answers, typing pause). */
@@ -67,7 +71,7 @@ function addMenuHtml(hit){
     return '<button type="button" class="pl-menu__item" role="menuitem" data-ytadd="'+esc(hit.yt_id)+'" data-pl="'+esc(p.id)+'" data-title="'+esc(hit.title)+'"'+(done?' disabled':'')+'>'+esc(p.name)+(done?' ✓':'')+'</button>';
   }).join("");
   return '<div class="pl-menu">'+
-    '<button type="button" class="btn btn--sm" data-menu="add:'+esc(hit.yt_id)+'" aria-haspopup="true" aria-expanded="false" title="'+esc(T.addTo)+'" aria-label="'+esc(T.addTo)+'">'+PLUS_SVG+'<span class="only-wide">'+esc(T.addTo)+'</span></button>'+
+    '<button type="button" class="btn btn--sm" data-menu="add:'+esc(hit.yt_id)+'" aria-haspopup="true" aria-expanded="false" title="'+esc(T.addTo)+'" aria-label="'+esc(named(T.addTo, hit.title))+'">'+PLUS_SVG+'<span class="only-wide">'+esc(T.addTo)+'</span></button>'+
     '<div class="pl-menu__pop" role="menu">'+(items || '<div class="tracks__empty">'+esc(T.noPlaylists)+'</div>')+'</div>'+
   '</div>';
 }
@@ -93,6 +97,14 @@ function group(key, icon, title, hits, row, note = ""){
 }
 const empty = (text, cls = "") => '<div class="tracks__empty'+cls+'">'+esc(text)+'</div>';
 
+/** The result for screen readers. A list that could not be loaded is said as such, not as "0". */
+function spoken(songs, radio, tv, youtube){
+  const noTv = stationsFailed() && !tv;
+  const failed = [libFailed && T.load.songs, noTv && T.load.stations].filter(Boolean).map(what => T.loadFailed(what));
+  const counts = [!libFailed && T.found.songs(songs), T.found.radio(radio), TV && !noTv && T.found.tv(tv), YT && T.found.youtube(youtube)];
+  return [...failed, counts.filter(Boolean).join(", ")].join(" ");
+}
+
 export function renderSearch(){
   const q = query(), box = $("search-results");
   const opens = !!q && box.hidden;
@@ -107,12 +119,12 @@ export function renderSearch(){
     : yt.q === q && yt.hits ? (hits.length ? "" : empty(T.searchNone))
     : '<div class="tracks__empty"><button type="button" class="btn btn--sm" data-ytsearch>'+esc(T.searchYoutube)+'</button></div>';
   const sunrise = matchSunrise(q);
-  setListHtml(box, group("songs", LI.playlist, T.searchLibrary, songs, songRow) +
+  setListHtml(box, group("songs", LI.playlist, T.searchLibrary, songs, songRow, libFailed ? empty(T.loadFailed(T.load.songs), " err") : "") +
     group("radio", LI.radio, T.stationsName, radio, radioRow) +
     group("sunrise", LI.tv, T.sunrise.channels, sunrise, sunriseRow) +
     group("tv", LI.tv, T.searchTv, tv, stationRow, stationsFailed() ? empty(T.loadFailed(T.load.stations), " err") : "") +
     (YT ? group("yt", LI.search, T.searchYt, hits, ytRow, note) : ""));
-  const say = [T.found.songs(songs.length), T.found.radio(radio.length)].concat(TV ? [T.found.tv(tv.length + sunrise.length)] : [], YT ? [T.found.youtube(hits.length)] : []).join(", ");
+  const say = spoken(songs.length, radio.length, tv.length + sunrise.length, hits.length);
   if ($("search-status").textContent !== say) $("search-status").textContent = say;
   markPlayingTracks();
   // The player above fills the screen: without this the results would start below its edge.
@@ -163,7 +175,8 @@ export function handleSearchClick(e){
 
 /** End the search (page change). */
 export function clearSearch(){
-  if (query()){ $("lib-search").value = ""; ytSeq++; }
+  if (query()) $("lib-search").value = "";
+  dropYoutube();
   renderSearch();
 }
 
@@ -180,8 +193,7 @@ export function initSearch(){
   el.addEventListener("input", () => {
     clearTimeout(timer); clearTimeout(ytTimer);
     const q = query();
-    ytSeq++;
-    if (yt.q !== q) yt = { q: "", busy: false, hits: null, error: "" };
+    if (yt.q !== q) dropYoutube();   // a space behind the words changes nothing
     timer = setTimeout(() => { renderSearch(); load().then(renderSearch); }, TYPE_MS);
     if (q.length >= YT_MIN) ytTimer = setTimeout(searchYoutube, YT_MS);
   });

@@ -27,6 +27,7 @@ xz -T0 -f "$img"
 [ -n "${4:-}" ] || cp "$(dirname "$0")/../../web/icons/icon-192.png" "$(dirname "$img")/"
 
 # init_format none: the Imager does not ask for user and Wi-Fi; it would overwrite user-data.
+# Wi-Fi: wifi.txt on the small partition (pidash-wifi.sh).
 # devices: only what the image was tested on. For a Pi 4 it stays available as a file
 # (docs/install.md).
 cat >"$(dirname "$img")/os_list.json" <<JSON

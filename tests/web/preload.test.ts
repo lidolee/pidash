@@ -29,10 +29,19 @@ Deno.test("preload: modulepreload list = module tree of the wall display", () =>
 Deno.test("preload: the core, and for each section exactly the modules it needs", () => {
   const html = read("settings/app.html"), core = tree("settings/js/pages/app.js");
   eq(listed(html).toSorted(), [...core].sort(), "core");
-  const areas = [...html.matchAll(/^\s*\(?\{?(\w+):"(pages\/[^"]+)"/gm)];
+  const areas = [...html.matchAll(/^\s*(?:var more=\{)?(\w+):"(pages\/[^"]+)"/gm)];
   eq(areas.map((m) => m[1]), ["home", "listen", "devices", "settings"], "sections");
   for (const [, area, list] of areas) {
     const want = [...tree(`settings/js/pages/${area}.js`)].filter((f) => !core.has(f)).sort();
     eq(list.split(" ").map((m) => `/settings/js/${m}.js`).sort(), want, area);
+  }
+  // The subpages of the settings: what each one loads with import(), and everything that needs.
+  const base = new Set([...core, ...tree("settings/js/pages/settings.js")]);
+  const pages = Object.fromEntries([...html.matchAll(/^\s*"(\/settings[^"]*)":"([^"]+)"/gm)].map((m) => [m[1], m[2].split(" ")]));
+  eq(Object.keys(pages), [...html.matchAll(/data-path="(\/settings[^"]*)"/g)].map((m) => m[1]), "every subpage");
+  for (const [path, list] of Object.entries(pages)) {
+    const files = list.map((m) => `/settings/js/${m}.js`);
+    const want = new Set(files.flatMap((f) => [...tree(f.slice(1))]).filter((f) => !base.has(f)));
+    eq(files.toSorted(), [...want].sort(), path);
   }
 });

@@ -12,6 +12,7 @@
 //! The public interface is **typed** ([`LightAction`] / [`LightError`]), so callers do not have
 //! to match `"ERR"` strings.
 
+pub(crate) mod blinking;
 pub(crate) mod hub;
 
 use std::net::Ipv4Addr;
@@ -76,7 +77,7 @@ impl LightAction {
 }
 
 /// Error of the lights control; separates transport errors from daemon errors.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum LightError {
     /// The plugin of the hub is off; the service was not asked.
     Off,

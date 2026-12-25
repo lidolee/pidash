@@ -4,7 +4,7 @@ import { T, useTexts } from "../../settings/js/i18n.js";
 import { getJson, silentFor, singleFlight } from "../net.js";
 import { localClock, piNow } from "./clock.js";
 import { debugOn, setLtvDbg } from "./debug.js";
-import { applyMecca, initMecca } from "./mecca.js";
+import { applyMecca, initMecca, nameMecca } from "./mecca.js";
 import { startPush } from "./push.js";
 import { setOutage } from "./warn.js";
 import { showRoom } from "./room.js";
@@ -124,6 +124,9 @@ function takeLanguage(lang){
     const text=key=>key.split(".").reduce((o,k)=>o[k],T);
     for(const el of document.querySelectorAll("[data-t]")) setText(el,text(el.dataset.t));
     for(const el of document.querySelectorAll("[data-t-title]")) el.title=text(el.dataset.tTitle);
+    for(const el of document.querySelectorAll("[data-t-label]")) el.setAttribute("aria-label",text(el.dataset.tLabel));
+    if(ltvPlayer) ltvPlayer.setLabel(T.liveTv);
+    nameMecca();
     render(); refresh();
   };
   s.onerror=()=>{ s.remove(); if(lang===wanted) wanted=""; };   // the next state tries again

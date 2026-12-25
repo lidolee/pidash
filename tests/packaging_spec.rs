@@ -170,6 +170,15 @@ fn radio_works_without_the_youtube_package() {
     assert!(!ytdlp.contains("PIDASH_FFMPEG="));
 }
 
+/// The place search reads the country of a time zone from a file of another package.
+#[test]
+fn the_table_of_time_zones_comes_with_the_package() {
+    let spec = include_str!("../packaging/rpm/pidash.spec");
+    let main = spec.split("\n%package ").next().unwrap();
+    assert!(main.contains("\nRequires:       tzdata\n"));
+    assert!(include_str!("../src/places/country.rs").contains("\"/usr/share/zoneinfo/zone.tab\""));
+}
+
 /// Live TV and Mecca use yt-dlp without the YouTube feature: it has its own package, which the
 /// YouTube one requires, and the service learns its place from a drop-in of that package.
 #[test]
@@ -289,6 +298,17 @@ fn package_source_is_signed_and_matches_the_release() {
     }
 }
 
+/// Whoever does not find the script falls back to port 80 without a word.
+#[test]
+fn the_script_with_the_port_is_where_its_users_look_for_it() {
+    let spec = include_str!("../packaging/rpm/pidash.spec");
+    assert!(spec.contains("\n%{_libexecdir}/pidash/pidash-port.sh\n"));
+    let place = "/usr/libexec/pidash/pidash-port.sh";
+    assert!(include_str!("../src/login/cli.rs").contains(&format!("\"{place}\"")));
+    let screen = include_str!("../packaging/screen/pidash-screen.sh");
+    assert!(screen.contains(&format!("\n. {place}\n")));
+}
+
 /// The root helper of the unprivileged service is part of the main package, and an upgrade from a
 /// version without it enables its path unit: %%systemd_post applies the preset to new
 /// installations only.
@@ -307,6 +327,57 @@ fn the_root_helper_is_shipped_and_enabled_on_upgrade_too() {
     assert!(spec.contains("if [ ! -e %{_unitdir}/pidash-plugins.path ]; then"));
     assert!(spec.contains("systemctl preset pidash-plugins.path"));
     assert!(spec.contains("systemctl start  pidash-plugins.path"));
+}
+
+/// The helper that remembers the Bluetooth speaker: shipped, enabled on an upgrade too, in the same
+/// sandbox as the other one, and writing where every reader looks.
+#[test]
+fn the_speaker_helper_is_shipped_enabled_and_confined() {
+    let spec = include_str!("../packaging/rpm/pidash.spec");
+    for line in [
+        "%{_libexecdir}/pidash/pidash-speaker.sh",
+        "%{_unitdir}/pidash-speaker.path",
+        "%{_unitdir}/pidash-speaker.service",
+        "%dir %attr(0755,root,root) %{_localstatedir}/lib/pidash-speaker",
+        "if [ ! -e %{_unitdir}/pidash-speaker.path ]; then",
+        "%systemd_preun pidash-speaker.path pidash-speaker.service",
+    ] {
+        assert!(spec.lines().any(|l| l == line), "{line}");
+    }
+    assert!(spec.contains("systemctl preset pidash-speaker.path"));
+    assert!(spec.contains("systemctl start  pidash-speaker.path"));
+    let preset = include_str!("../packaging/systemd/system-preset/80-pidash.preset");
+    assert!(preset.contains("\nenable pidash-speaker.path\n"));
+
+    let sandbox = |unit: &str| -> BTreeSet<String> {
+        let own = [
+            "Description",
+            "ExecStart",
+            "StateDirectory",
+            "RuntimeDirectory",
+        ];
+        let also = ["UMask", "ReadWritePaths", "#"];
+        let lines = unit.lines().filter(|l| !l.is_empty());
+        lines
+            .filter(|l| !own.iter().chain(&also).any(|o| l.starts_with(o)))
+            .map(String::from)
+            .collect()
+    };
+    let unit = include_str!("../packaging/systemd/system/pidash-speaker.service");
+    let other = include_str!("../packaging/systemd/system/pidash-plugins.service");
+    assert_eq!(sandbox(unit), sandbox(other));
+    assert!(unit.contains("\nReadWritePaths=-/run/pidash\n"));
+
+    let chosen = "/var/lib/pidash-speaker/speaker.conf";
+    let helper = include_str!("../packaging/libexec/pidash-speaker.sh");
+    assert!(helper.contains(&format!("\nCHOSEN={chosen}\n")));
+    for reader in [
+        include_str!("../packaging/libexec/bt-autoconnect.sh"),
+        include_str!("../packaging/libexec/geb-route.sh"),
+        include_str!("../packaging/libexec/geb-snapclient-run.sh"),
+    ] {
+        assert!(reader.contains(&format!("\npidash_load_speaker {chosen}\n")));
+    }
 }
 
 /// Units that do not run while a marker in `plugins-off` exists, as lines of the map in the helper:
@@ -478,4 +549,23 @@ fn bluez_comes_with_the_package_that_calls_bluetoothctl() {
         .lines()
         .any(|l| l.split_whitespace().eq(["Recommends:", "bluez"])));
     assert!(include_str!("../packaging/image/setup.sh").contains(" bluez "));
+}
+
+/// The image enables it (packaging/image/setup.sh). `wifi.txt` keeps its byte order mark and the
+/// line ends of Windows, so that every editor shows it properly.
+#[test]
+fn the_wifi_helper_is_shipped_with_its_template() {
+    let spec = include_str!("../packaging/rpm/pidash.spec");
+    for file in [
+        "%{_libexecdir}/pidash/pidash-wifi.sh",
+        "%{_unitdir}/pidash-wifi.service",
+        "%{_datadir}/pidash/wifi.txt",
+    ] {
+        assert!(spec.contains(&format!("\n{file}\n")), "{file}");
+    }
+    let script = include_str!("../packaging/libexec/pidash-wifi.sh");
+    assert!(script.contains("\nTEMPLATE=/usr/share/pidash/wifi.txt\n"));
+    let template = include_str!("../packaging/image/wifi.txt");
+    assert!(template.starts_with('\u{feff}') && template.contains("\r\nPassword: \r\n"));
+    assert!(include_str!("../.gitattributes").contains("\npackaging/image/wifi.txt -text\n"));
 }

@@ -48,6 +48,34 @@ fn last_use_is_written_rarely_and_renews_the_cookie() {
     assert!(db::now() - saved.clients[0].last_used < 60);
 }
 
+/// The icons are open and may stay in any cache, but not together with the cookie of a session.
+#[tokio::test]
+async fn a_renewed_cookie_ends_up_in_no_shared_cache() {
+    let g = gate(RequestPolicy::default());
+    let cookie = format!("{COOKIE}={}", sign_in(&g));
+    const WEEK: &str = "public, max-age=604800";
+    let guard = axum::middleware::from_fn_with_state(g.clone(), web::csrf_guard);
+    let icons = Router::new().fallback(|| async { [(header::CACHE_CONTROL, WEEK)] });
+    let icons = icons.layer(guard);
+    let headers = || async {
+        let mut req = wire(build_request(Method::GET, "/icons/icon-512.png", None));
+        let value = cookie.parse().unwrap();
+        req.headers_mut().insert(header::COOKIE, value);
+        let answer = icons.clone().oneshot(req).await.unwrap();
+        let h = answer.headers();
+        let renewed = h.contains_key(header::SET_COOKIE);
+        (h[header::CACHE_CONTROL].clone(), renewed)
+    };
+    assert_eq!(headers().await, (HeaderValue::from_static(WEEK), false));
+    g.edit(|s| {
+        s.clients[0].last_used -= TOUCH_SECS;
+        Ok(())
+    })
+    .unwrap();
+    let private = HeaderValue::from_static("private, max-age=604800");
+    assert_eq!(headers().await, (private, true));
+}
+
 /// After a power failure without a hardware clock the device starts months or years in the past.
 /// If that date were stored, everyone who was signed in would have to sign in again once the clock
 /// is right.
@@ -222,7 +250,7 @@ async fn lost_account_stays_locked() {
             let g = gate_on(d.clone(), RequestPolicy::default());
             assert_eq!(g.state(), State::Locked, "start {start}");
             assert!(g.setup_code().unwrap().is_none());
-            assert!(g.create(ip(1), "", WHO, "A").is_err());
+            assert!(g.create(ip(1), "", WHO, "A", "en").is_err());
             assert!(g.sign_in(ip(1), WHO, None, "A").is_err());
             let app = probe(&g);
             for (m, path) in [(Method::POST, STOP), (Method::GET, "/api/today")] {

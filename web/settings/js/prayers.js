@@ -56,16 +56,22 @@ function endTests(){
   for (const b of document.querySelectorAll('.tbtn[data-test][data-run="1"]')) setRunning(b, false);
 }
 let heard = null;   // the test the engine is playing
+const playing = () => state.np.event_test ? state.np.event : null;
 /** Once a test is over (or stopped elsewhere), its button is ready again. */
 function followTest(){
-  const now = state.np.event_test ? state.np.event : null;
+  const now = playing();
   const btn = heard && heard !== now && document.querySelector('.tbtn[data-test="'+heard+'"][data-run="1"]');
   if (btn) setRunning(btn, false);
   heard = now;
 }
 async function toggleTest(btn){
   // Is this call playing? -> stop it.
-  if (btn.dataset.run === "1"){ endTests(); await api.mutate(T.what.stop, "POST", "/api/stop"); return; }
+  if (btn.dataset.run === "1"){
+    endTests();
+    const { ok } = await api.mutate(T.what.stop, "POST", "/api/stop");
+    if (!ok && playing() === btn.dataset.test) setRunning(btn, true);   // it still plays
+    return;
+  }
   endTests();   // only one plays at a time
   setRunning(btn, true);
   const started = btn._s = Date.now();
@@ -76,7 +82,8 @@ async function toggleTest(btn){
 }
 
 /** Builds the list (settings-form.js saves the switches) and wires up the test buttons. */
-export function initPrayers(){
+export function init(){
+  if (isOff("prayer")) return;
   $("events").innerHTML = EVENTS.map(([k, label, interval]) =>
     '<div class="trk prayer-row" data-k="'+k+'">'+
       rowIcon(PRAYER_ICON[k] || LI.prayer)+

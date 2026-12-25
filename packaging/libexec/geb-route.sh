@@ -4,9 +4,13 @@
 # (alsa_playback.<binary name>), including the names of older versions. Creates the sink as
 # soon as PipeWire answers and has none, also after a restart of PipeWire, which loses it.
 #
-# The Bluetooth node ($BT) is derived from PIDASH_BT_MAC in /etc/pidash/audio.conf (strictly
-# parsed, never sourced, see pidash-audio-conf.sh). Without a MAC address $BT stays empty and
-# only the active removal of Bluetooth links is skipped.
+# The speaker of this device ($SPEAKER, the start of the name of its node) is derived from
+# PIDASH_BT_MAC in /etc/pidash/audio.conf, else from the speaker chosen in the web interface
+# (strictly parsed, never sourced, see pidash-audio-conf.sh).
+#
+# While that speaker is away, the engine also plays on the default output, such as the TV: a call
+# to prayer heard there is better than none. In every other case the sink is its only output,
+# because geb-snapclient already plays on the speaker or the sound card, and both together echo.
 #
 # `geb-route.sh stop` undoes it, for the moment Snapcast is switched off (geb-unroute.service):
 # the sink goes, and the engine plays on the speaker again.
@@ -15,8 +19,9 @@ export XDG_RUNTIME_DIR
 # shellcheck source=pidash-audio-conf.sh
 . /usr/libexec/pidash/pidash-audio-conf.sh
 pidash_load_audio_conf /etc/pidash/audio.conf || true
-BT=""
-[ -n "${PIDASH_BT_MAC:-}" ] && BT="$(pidash_bt_node_prefix "$PIDASH_BT_MAC").1"
+pidash_load_speaker /var/lib/pidash-speaker/speaker.conf
+SPEAKER=""
+[ -n "${PIDASH_BT_MAC:-}" ] && SPEAKER=$(pidash_bt_node_prefix "$PIDASH_BT_MAC")
 SNK=snapcast; REC=geb-snapfeed
 
 # Targets of an output other than the Snapcast sink (sound card, Bluetooth).
@@ -34,6 +39,27 @@ engine() {
   done
 }
 
+# Finds the node of the speaker, empty while it is away. As in geb-snapclient-run.sh, whatever the
+# end of its name and its channels are.
+speaker() {
+  BT=""
+  [ -z "$SPEAKER" ] || BT=$(pw-link -i 2>/dev/null | sed -n "s/^\(${SPEAKER}[^:]*\):playback_.*/\1/p" | head -1)
+}
+
+# Links the engine to the output WirePlumber plays on by default, unless it plays on one already.
+# WirePlumber does not do that by itself: it still counts the engine as linked to the output it
+# once chose, although this script has removed that link. Returns 1 if there is no such output.
+to_default_output() {
+  OUT=$(wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node\.name = "\(.*\)".*/\1/p' | head -1)
+  # auto_null: WirePlumber's stand-in while there is no speaker at all.
+  case $OUT in ''|"$SNK"|auto_null) return 1 ;; esac
+  pw-link -i 2>/dev/null | grep -q "^${OUT}:playback_FL$" || return 1
+  for CH in FL FR; do
+    [ -n "$(direct_links "${ENG}:output_${CH}")" ] \
+      || pw-link "${ENG}:output_${CH}" "${OUT}:playback_${CH}" 2>/dev/null
+  done
+}
+
 # Number of every node with this name.
 nodes_named() {
   pw-cli ls Node 2>/dev/null | awk -v n="$1" '
@@ -43,27 +69,13 @@ nodes_named() {
 
 if [ "${1:-}" = stop ]; then
   for id in $(nodes_named "$SNK"); do pw-cli destroy "$id" >/dev/null 2>&1; done
-  # WirePlumber still counts the engine as linked to the speaker it once chose, because the
-  # links removed above were its own: it does not link again by itself. So link to the output
-  # WirePlumber plays on by default, which is where the engine would be without Snapcast. That
-  # output changes a moment after the sink is gone, hence several looks.
+  # The default output changes a moment after the sink is gone, hence several looks.
   tries=0
   while [ "$tries" -lt 10 ]; do
     tries=$((tries + 1))
     engine
     [ -n "$ENG" ] || exit 0
-    OUT=$(wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/.*node\.name = "\(.*\)".*/\1/p' | head -1)
-    # auto_null: WirePlumber's stand-in while there is no speaker at all.
-    if [ -n "$OUT" ] && [ "$OUT" != "$SNK" ] && [ "$OUT" != auto_null ] \
-      && pw-link -i 2>/dev/null | grep -q "^${OUT}:playback_FL$"; then
-      for CH in FL FR; do
-        [ -n "$(pw-link -l 2>/dev/null | awk -v out="${ENG}:output_${CH}" '
-          /^[^ ]/ { hit = ($0 == out); next }
-          hit && $1 == "|->" { print $2 }')" ] \
-          || pw-link "${ENG}:output_${CH}" "${OUT}:playback_${CH}" 2>/dev/null
-      done
-      exit 0
-    fi
+    to_default_output && exit 0
     sleep 1
   done
   exit 0
@@ -71,18 +83,22 @@ fi
 
 while true; do
   engine
+  speaker
   if pw-link -i 2>/dev/null | grep -q "^${SNK}:playback_FL$"; then
     if [ -n "$ENG" ]; then
       for CH in FL FR; do
         pw-link -l 2>/dev/null | grep -A1 "^${ENG}:output_${CH}$" | grep -q "${SNK}:playback_${CH}" \
           || pw-link ${ENG}:output_${CH} ${SNK}:playback_${CH} 2>/dev/null
-        [ -n "$BT" ] && pw-link -d "${ENG}:output_${CH}" "${BT}:playback_${CH}" 2>/dev/null
-        # Without a configured Bluetooth speaker WirePlumber also links the engine directly to
-        # the sound card. geb-snapclient already plays there, and both together echo.
-        [ -n "$BT" ] || direct_links "${ENG}:output_${CH}" | while read -r port; do
-          pw-link -d "${ENG}:output_${CH}" "$port" 2>/dev/null
-        done
       done
+      if [ -n "$SPEAKER" ] && [ -z "$BT" ]; then
+        to_default_output
+      else
+        for CH in FL FR; do
+          direct_links "${ENG}:output_${CH}" | while read -r port; do
+            pw-link -d "${ENG}:output_${CH}" "$port" 2>/dev/null
+          done
+        done
+      fi
     fi
     # Enforce the feed: snapcast monitor -> pw-record (geb-snapfeed). After a Bluetooth
     # reconnect WirePlumber otherwise moves the capture link to the Bluetooth monitor

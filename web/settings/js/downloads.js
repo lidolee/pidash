@@ -8,6 +8,7 @@
 import { T, said } from "./i18n.js";
 import { esc, ytSel } from "./dom.js";
 import { api } from "./api.js";
+import { named } from "./format.js";
 import { limitList } from "./limit.js";
 import { isOff } from "./plugins.js";
 
@@ -50,8 +51,13 @@ export function loadView(yt, dbError){
  *  of an invented number. */
 function barHtml(pct){
   if (pct == null) return '<div class="trk__load" role="progressbar" aria-label="'+esc(T.dlBusy)+'"><i></i></div>';
+  const { width, now } = barAt(pct);
+  return '<div class="trk__load trk__load--det" role="progressbar" aria-label="'+esc(T.dlBusy)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+now+'"><i style="width:'+width+'"></i></div>';
+}
+/** Width of the bar, and the whole number a screen reader says. */
+function barAt(pct){
   const v = Math.max(0, Math.min(100, pct));
-  return '<div class="trk__load trk__load--det" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+v+'"><i style="width:'+v+'%"></i></div>';
+  return { width: v + "%", now: String(Math.round(v)) };
 }
 
 /** Fetch the state on opening and after an interruption (everything else arrives via SSE). */
@@ -90,9 +96,9 @@ function patchRows(yt){
     const pct = PROG.get(yt) && typeof PROG.get(yt).percent === "number";
     if (old && det && pct && v.bar){
       // Change only the width: the bar glides (CSS transition) instead of jumping.
-      const i = old.querySelector("i"), n = Math.max(0, Math.min(100, PROG.get(yt).percent));
-      if (i) i.style.width = n + "%";
-      old.setAttribute("aria-valuenow", String(n));
+      const i = old.querySelector("i"), { width, now } = barAt(PROG.get(yt).percent);
+      if (i) i.style.width = width;
+      old.setAttribute("aria-valuenow", now);
     } else {
       if (old) old.remove();
       if (v.bar && body) body.insertAdjacentHTML("beforeend", v.bar);
@@ -100,13 +106,13 @@ function patchRows(yt){
     const btn = row.querySelector("[data-trkretry]");
     if (v.retry && !btn){
       const x = row.querySelector(".trk__x");
-      if (x) x.insertAdjacentHTML("beforebegin", retryButton(yt, row.getAttribute("data-pl") || ""));
+      if (x) x.insertAdjacentHTML("beforebegin", retryButton(yt, row.getAttribute("data-pl") || "", row.querySelector(".trk__title").textContent));
     } else if (!v.retry && btn) btn.remove();
     limitList(row.closest("[data-list]"));   // "· N downloading · N failed" in the button
   }
 }
 
 /** Retry button (action in audio-clicks.js). */
-export function retryButton(yt, pl){
-  return '<button class="trk__retry" type="button" data-trkretry="'+esc(yt)+'" data-pl="'+esc(pl)+'" title="'+esc(T.retry)+'" aria-label="'+esc(T.retry)+'">'+esc(T.retry)+'</button>';
+export function retryButton(yt, pl, title){
+  return '<button class="trk__retry" type="button" data-trkretry="'+esc(yt)+'" data-pl="'+esc(pl)+'" title="'+esc(T.retry)+'" aria-label="'+esc(named(T.retry, title))+'">'+esc(T.retry)+'</button>';
 }

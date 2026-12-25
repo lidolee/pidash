@@ -19,8 +19,11 @@ const OTHER: &str = "bNyUyrR0PHo";
 const TICK: f64 = 0.1;
 /// The engine checks this slowly while the clock cannot be trusted (`UNSYNCED_TICK`).
 const SLOW: f64 = 0.5;
-/// Ticks before a scene begins. The device is open after 11, on a busy machine a few later.
+/// Ticks before a scene begins.
 const WARM_UP: usize = 19;
+/// How many samples of rodio's silence are left when a scene begins: they decide when the first
+/// sound starts. Any value will do, but always the same.
+const SILENCE_LEFT: usize = 210;
 /// Length of the call to prayer here.
 const CALL: f64 = 3.0;
 
@@ -33,11 +36,14 @@ struct Stepped {
     /// Take the music in real time until nothing is queued: the engine is about to empty its
     /// queue and waits for the device to do so.
     free: Arc<AtomicBool>,
+    /// The music of the device, to take some of it by hand.
+    music: Receiver<Tap>,
 }
 
 fn stepped() -> (Opener, Stepped) {
     let (ask, asked) = channel::<u32>();
     let (done_tx, done) = channel();
+    let (music_tx, music) = channel();
     let asked = Arc::new(Mutex::new(asked));
     let free = Arc::new(AtomicBool::new(false));
     let opener = {
@@ -46,6 +52,8 @@ fn stepped() -> (Opener, Stepped) {
             let closed = Arc::new(AtomicBool::new(false));
             let (stop, [mut calls, mut music]) = (closed.clone(), q.taps());
             let (asked, done, free) = (asked.clone(), done_tx.clone(), free.clone());
+            let [_, by_hand] = q.taps();
+            let _ = music_tx.send(by_hand);
             std::thread::spawn(move || {
                 let take = |t: &mut Tap| {
                     let n = t.sample_rate() as usize * t.channels() as usize / 100;
@@ -79,7 +87,13 @@ fn stepped() -> (Opener, Stepped) {
             Ok(Box::new(FakeDevice(closed)) as Box<dyn std::any::Any>)
         })
     };
-    (opener, Stepped { ask, done, free })
+    let stepped = Stepped {
+        ask,
+        done,
+        free,
+        music,
+    };
+    (opener, stepped)
 }
 
 struct Scene {
@@ -115,13 +129,18 @@ impl Scene {
         };
         s.r.base -= 3600.0;
         let t0 = Instant::now();
-        // Always the same number of ticks, however soon the device is there: how much of rodio's
-        // silence has passed decides when the first sound starts.
-        let mut ticks = 0;
-        while ticks < WARM_UP || !up(&s.r.engine) {
-            assert!(t0.elapsed() < Duration::from_secs(20), "no device");
+        for _ in 0..WARM_UP {
             s.tick_quietly(TICK, false);
-            ticks += 1;
+        }
+        while !up(&s.r.engine) {
+            assert!(t0.elapsed() < Duration::from_secs(20), "no device");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Until the device counts as open, the engine discards the silence, on a busy machine more
+        // of it.
+        let mut music = s.device.music.recv().unwrap();
+        while music.current_frame_len() != Some(SILENCE_LEFT) {
+            music.next();
         }
         s.r.base += 3600.0 - s.mono - until_call;
         s

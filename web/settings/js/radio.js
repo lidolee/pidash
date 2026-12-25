@@ -5,7 +5,9 @@ import { api } from "./api.js";
 import { lists } from "./lists.js";
 import { state } from "./state.js";
 import { setListHtml } from "./limit.js";
-import { showLoadError } from "./load-error.js";
+import { failedLoad } from "./load-error.js";
+import { showThenSend } from "./optimistic.js";
+import { named } from "./format.js";
 import { match } from "./text.js";
 import { fetchRadio, radioLogo } from "./sources.js";
 import { sourceButton } from "./player.js";
@@ -16,9 +18,7 @@ import { STAR_SVG, STAR_OUTLINE_SVG, EQ_HTML, LI, listIcon, CHEVRON_SVG } from "
 export async function loadRadio(){
   try { await fetchRadio(); }
   catch(e){
-    if (e.aborted) return;
-    if (!state.radioStations) showLoadError($("radio"), "radio", T.load.radio, loadRadio);
-    return false;
+    return failedLoad(e, !!state.radioStations, $("radio"), "radio", T.load.radio, loadRadio);
   }
   renderRadio();
 }
@@ -26,14 +26,14 @@ export async function loadRadio(){
 export function radioRow(s){
   const isCurrent = state.amb.source === s.id;
   const playing = isCurrent && !(state.np && state.np.paused);
-  const star = (s.favorite ? T.favRemove : T.favAdd) + ": " + s.name;
+  const star = s.favorite ? T.favRemove : T.favAdd;
   return '<div class="trk radio-row'+(playing?' on':'')+'" data-row="'+esc(s.id)+'">'+
     '<div class="trk__thumb"><img src="'+radioLogo(s.id)+'" alt="" loading="lazy" draggable="false"></div>'+
     '<div class="trk__body"><span class="trk__title">'+esc(s.name)+'</span>'+
     '<span class="trk__meta">'+esc(T.radioMeta)+'</span></div>'+
     (playing ? EQ_HTML : '')+
-    sourceButton(s.id, isCurrent, playing, T.play+" "+s.name)+
-    '<button type="button" class="trk__fav" data-radio-fav="'+esc(s.id)+'" aria-pressed="'+!!s.favorite+'" title="'+esc(s.favorite ? T.favRemove : T.favAdd)+'" aria-label="'+esc(star)+'">'+(s.favorite?STAR_SVG:STAR_OUTLINE_SVG)+'</button>'+
+    sourceButton(s.id, isCurrent, playing, s.name)+
+    '<button type="button" class="trk__fav" data-radio-fav="'+esc(s.id)+'" aria-pressed="'+!!s.favorite+'" title="'+esc(star)+'" aria-label="'+esc(named(star, s.name))+'">'+(s.favorite?STAR_SVG:STAR_OUTLINE_SVG)+'</button>'+
   '</div>';
 }
 export const matchRadio = q => match(state.radioStations || [], q);
@@ -42,11 +42,9 @@ export const matchRadio = q => match(state.radioStations || [], q);
 export async function toggleRadioFavorite(id){
   const s = (state.radioStations || []).find(x => x.id === id);
   if (!s) return;
-  const paint = on => { s.favorite = on; lists.paint(); };
-  api.cancel("radio");
-  paint(!s.favorite);
-  const r = await api.mutate(T.what.favorite, "POST", "/api/v1/radio/"+encodeURIComponent(id)+"/favorite", { favorite: s.favorite });
-  if (!r.ok) paint(!s.favorite);
+  const change = { favorite: !s.favorite };
+  await showThenSend([[s, change]], { paint: () => lists.paint(), polls: ["radio"],
+    send: async () => (await api.mutate(T.what.favorite, "POST", "/api/v1/radio/"+encodeURIComponent(id)+"/favorite", change)).ok });
 }
 export function renderRadio(){
   const box = $("radio");

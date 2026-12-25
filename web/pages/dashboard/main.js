@@ -15,6 +15,7 @@ import { watchRoom } from "./room.js";
 import { loadWeather } from "./weather.js";
 import { loadAppts } from "./appts.js";
 import { loadWarnings, rotateWarn } from "./warn.js";
+import { watchPasscode } from "./passcode.js";
 
 /* The page leaves out the plugins that are off and names them here (src/pages.rs). */
 const off=(document.documentElement.dataset.off||"").split(" ");
@@ -77,6 +78,7 @@ tick();                             // clock and date right away, not only after
 setInterval(tick,1000);
 setInterval(loadWarnings,30000);  // notices from the server (only reads memory)
 setInterval(rotateWarn,10000);    // several notices one after the other
+watchPasscode();                  // only on the device's own screen
 
 // For the boot guard in index.html: all modules loaded, all timers running.
 window.pidashStarted=true;

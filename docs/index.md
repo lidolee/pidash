@@ -27,5 +27,6 @@ your home network.
 - [Architecture overview](architecture/overview.md): processes, start-up, modules
 - [Audio path](architecture/audio.md)
 - [Multi-room sync](architecture/multiroom-sync.md)
+- [Wi-Fi setup](architecture/wifi-setup.md)
 - [Media library](media-library.md)
 - [Plugin architecture](architecture/plugins.md): the contract, what each plugin needs, the rules

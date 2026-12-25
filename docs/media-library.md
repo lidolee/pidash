@@ -26,7 +26,7 @@ At start, songs whose file is missing go back into the queue. Nothing is deleted
 The queue is the database itself: every song without a file and without a final error is waiting. It therefore survives a
 restart. A single worker (`src/plugins/youtube/worker.rs`) loads one video after the other in playing order:
 
-1. If the video is already in the library, it is done.
+1. Songs whose video is already in the library are done first, without asking YouTube.
 2. Check that at least 2 GB are free.
 3. `yt-dlp` downloads the audio track only.
 4. `ffmpeg` converts it to MP3 (`-q:a 5`).

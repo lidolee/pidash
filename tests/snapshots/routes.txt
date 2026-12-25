@@ -1,5 +1,7 @@
 DELETE /api/v1/audio/queue
 DELETE /api/v1/audio/queue/{index}
+DELETE /api/v1/bluetooth/search
+DELETE /api/v1/bluetooth/speaker
 DELETE /api/v1/devices/desk
 DELETE /api/v1/devices/hue
 DELETE /api/v1/devices/ikea
@@ -33,6 +35,7 @@ GET /api/v1/automations/desk/trigger
 GET /api/v1/backup
 GET /api/v1/backup/download
 GET /api/v1/backup/safety-copy
+GET /api/v1/bluetooth
 GET /api/v1/climate
 GET /api/v1/climate/walls
 GET /api/v1/devices
@@ -51,6 +54,7 @@ GET /api/v1/livetv
 GET /api/v1/livetv/stations
 GET /api/v1/login
 GET /api/v1/login/clients
+GET /api/v1/login/forgot
 GET /api/v1/login/screen
 GET /api/v1/login/screens
 GET /api/v1/login/setup-code
@@ -129,6 +133,7 @@ GET /settings/{page}
 GET /start
 GET /sw.js
 GET /vendor/hls.light.min.js
+PATCH /api/settings
 POST /api/settings
 POST /api/stop
 POST /api/test/{event}
@@ -145,6 +150,9 @@ POST /api/v1/automations/desk/skip
 POST /api/v1/automations/desk/trigger
 POST /api/v1/backup/check
 POST /api/v1/backup/restore
+POST /api/v1/bluetooth/search
+POST /api/v1/bluetooth/speaker
+POST /api/v1/bluetooth/test
 POST /api/v1/devices/hue
 POST /api/v1/devices/ikea
 POST /api/v1/devices/sunrise
@@ -163,8 +171,10 @@ POST /api/v1/livetv/{id}/play
 POST /api/v1/login
 POST /api/v1/login/clients/{id}
 POST /api/v1/login/confirm
+POST /api/v1/login/forgot
 POST /api/v1/login/logout
 POST /api/v1/login/password
+POST /api/v1/login/reset
 POST /api/v1/login/screen
 POST /api/v1/login/screen/frame
 POST /api/v1/login/screens

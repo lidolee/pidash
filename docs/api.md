@@ -54,7 +54,6 @@ other fields are accompanied by `<field>_i18n` with the same `code` and `values`
 | 408 | Not answered within 20 seconds (plain text) |
 | 409 | Not possible right now, for example too close to a prayer |
 | 421 | Unknown host name, see [`PIDASH_ALLOWED_HOSTS`](configuration.md#environment-variables) |
-| 422 | A required JSON field is missing (plain text, some endpoints) |
 | 429 | Too many failed attempts |
 | 503 | Something PiDash relies on does not answer, such as snapserver or yt-dlp |
 
@@ -72,15 +71,18 @@ One account per device. Rules: `src/login.rs` and `src/login/rules.rs`; endpoint
 
 | Request | Proof |
 |---|---|
-| `/login` and its files, `GET`/`POST /api/v1/login`, `POST /api/v1/login/setup`, `GET`/`POST /api/v1/login/screen`, `/login/google/callback`, `/healthz` | None |
+| `/login` and its files, `GET`/`POST /api/v1/login`, `POST /api/v1/login/setup`, `POST /api/v1/login/forgot`, `POST /api/v1/login/reset`, `GET`/`POST /api/v1/login/screen`, `/login/google/callback`, `/ext/pidash-tv/…`, `/healthz` | None |
 | `GET /api/v1/update`, `GET /api/v1/login/setup-code` | None, but only from the device itself |
+| `GET /api/v1/login/forgot` | None, but only from PiDash in the browser on the device's own screen |
 | Wall display, media files, and the addresses in `SCREEN_READS` and `SCREEN_WRITES` (`src/login/rules.rs`) | Browser, paired screen or key |
-| `/api/v1/login…`, `/api/v1/profile…`, `/api/v1/devices…`, `/api/v1/plugins…`, `/api/v1/backup…`, `POST /api/v1/update/…`, `/login/google/calendar` | Signed-in browser only |
+| `/api/v1/login…`, `/api/v1/profile…`, `/api/v1/devices…`, `/api/v1/bluetooth…`, `/api/v1/plugins…`, `/api/v1/backup…`, `POST /api/v1/update/…`, `/login/google/calendar` | Signed-in browser only |
 | Everything else | Signed-in browser or key |
 
 These need a browser in which the password was entered within the last 15 minutes, otherwise
 `403 reauth_required`: confirming a screen, keeping an old key, `/api/v1/backup/…`, connecting and disconnecting
 calendars.
+
+The browser that created the account may confirm a screen without that during the first setup, for at most 24 hours.
 
 - **Browsers and screens** hold the cookie `pidash_device` (HttpOnly, SameSite=Strict). It is valid only from the
   address that received it. A browser expires after 90 days without use and after 400 days at the latest, a
@@ -88,13 +90,13 @@ calendars.
 - **Keys** are sent as `Authorization: Bearer <key>`, or as the password in `Basic` with any user name.
   `PIDASH_API_TOKEN` works like a key. Keys only work once there is an account.
 - **Browser extensions** always need a key. If `PIDASH_EXTENSION_IDS` is set, their ID must be on that list too.
-- **Failed attempts:** five per address in 15 minutes, then 429.
+- **Failed attempts:** five wrong passwords or codes per address in 15 minutes, then 429.
 
 ### Commands on the device
 
 ```
 sudo pidash setup-code         # show the code for the first account
-sudo pidash login-reset        # remove the account, all browsers, screens, keys and calendar access
+sudo pidash login-reset        # remove the account, all browsers, screens, keys, calendar access and hub pairings
 sudo pidash key add <name>     # create a key and show it once
 sudo pidash key list
 sudo pidash key remove <id>
@@ -108,15 +110,18 @@ The running service picks up changes within two seconds.
 |---|---|
 | `GET /api/v1/login` | → `{"setup","first_start","signed_in","username","problem"}`. `setup`: there is no account yet; `first_start`: the setup is not finished |
 | `POST /api/v1/login` | `{"username","password"}` → 204 with cookie; 403 `wrong_login`, 429 |
-| `GET /api/v1/login/setup-code` | → `{"code","url","qr":{"size","path"}}`. Valid for 10 minutes; 409 if there is an account |
+| `GET /api/v1/login/setup-code` | → `{"code","url","qr":{"size","path"},"offline":{"reason","wifi","wifi_file"}\|null}`. Valid for 10 minutes; 409 if there is an account. `offline`: the device has no network; `reason` (or `null`) says why the Wi-Fi from `wifi.txt` failed: `connecting`, `incomplete`, `bad_name`, `bad_password`, `wrong_password`, `not_found`, `no_address`, `no_device`, `not_saved` (the drive could not store it), `failed`; `wifi_file`: whether this device reads `wifi.txt` at all |
 | `POST /api/v1/login/setup` | `{"code","username","password"}` → 204 with cookie; 400, 403, 409, 429 |
 | `POST /api/v1/login/password` | `{"current","new"}` → 204 with cookie; signs out all other browsers, screens stay |
+| `POST /api/v1/login/forgot` | → 204; the device's own screen now shows a code for a new password, valid for 10 minutes; 409 if that screen has not been heard of for 30 seconds or there is no account; 429 `forgot_later` if the last code was used up by wrong ones |
+| `GET /api/v1/login/forgot` | → `{"code"}`; `null` if nobody asked for one |
+| `POST /api/v1/login/reset` | `{"code","password"}` → 204 with cookie; signs out all other browsers, screens and keys stay; 400, 403, 409, 429 |
 | `POST /api/v1/login/confirm` | `{"password"}` → 204; satisfies `reauth_required` for 15 minutes |
 | `POST /api/v1/login/logout` | → 204 |
 | `GET /api/v1/login/clients` | → `{"clients":[{"id","kind","name","created","last_used","current","undecided"}]}`; `kind`: `device`, `screen`, `key` |
 | `POST /api/v1/login/clients/{id}` | → 204; keeps a key that was created before the account (`undecided`) |
 | `DELETE /api/v1/login/clients/{id}` | → 204 |
-| `POST /api/v1/login/screen` | → `{"code","expires"}` with cookie; a six-digit code for a new screen, valid for 10 minutes |
+| `POST /api/v1/login/screen` | → `{"code","expires"}` with cookie; a six-digit code for a new screen, valid for 10 minutes; 409, 429 `too_many_screens`. Once after the first account, the device's own screen is paired without it |
 | `GET /api/v1/login/screen` | → `{"state":"waiting"\|"ok"\|"expired"}` |
 | `GET /api/v1/login/screens` | → `{"waiting"}`: number of screens that show a code |
 | `POST /api/v1/login/screens` | `{"code","name"}` → 204; pairs the screen; 404, 429 |
@@ -134,17 +139,18 @@ and `events` in `/api/audio` is empty.
 |---|---|
 | `GET /api/today` | `{"date","weekday","timezone","latitude","longitude","synced","server_epoch","times":{"fajr","sunrise","dhuhr","asr","maghrib","isha"},"next":{"label","time","epoch"}\|null}` |
 | `GET /api/settings` | All [settings](configuration.md#settings) |
-| `POST /api/settings` | Takes the complete settings object → `saved`; 400 for invalid values. Missing fields are reset to their defaults, so read first, then change |
+| `POST /api/settings` | Takes the complete settings object → `saved`; 400 for invalid values. Missing fields are reset to their defaults. To change single fields use `PATCH` |
+| `PATCH /api/settings` | Changes only the fields in the object, for example `{"adj_asr":3}` → `saved`; 400 for invalid values. What another device saves at the same moment stays |
 | `GET /api/weather` | Current weather, or `{"ok":false}` |
 | `GET /api/appointments` | Up to six appointments `[{"date_label","time_label","summary","day","all_day","until"}]`; 503 while a connected calendar has never been loaded |
 | `GET /api/audio` | Planned prayer audio `{"server_epoch","ambient","events":[{"epoch","file","label"}],"native_audio"}` |
 | `GET /api/time` | `{"t"}`: server time in ms, for synchronizing clocks. `?zone=true` adds `"timezone"` of the place, `?video=true` adds `"video"`: whether the media folder holds a background video for the wall (`bg.mp4`) |
-| `POST /api/test/{event}` | Plays a test three seconds later. `event`: `fajr`, `dhuhr`, `asr`, `maghrib`, `isha`, `friday_morning`, `salawat` |
+| `POST /api/test/{event}` | Plays a test three seconds later. `event`: `fajr`, `dhuhr`, `asr`, `maghrib`, `isha`, `friday_morning`, `salawat`. `409` from ten minutes before a call until its salawat has ended |
 | `POST /api/stop` | Stops prayer audio and music → `stopped` |
 | `GET /healthz` | 200 or 503. Without proof `ok` or `unhealthy`, otherwise `{"status","db","engine","engine_age_s"}` |
 | `GET /api/v1/system` | Version, operating system, address, load, memory, disk, temperature |
 | `GET /api/v1/problems` | What is wrong right now `[{"id","level":"error"\|"warn","text","hint"}]`; empty means all is well |
-| `GET /api/v1/geocode?q=` | Places by name or coordinates (`47.3769, 8.5417`) |
+| `GET /api/v1/geocode?q=&zone=` | Places by name, postcode or coordinates (`47.3769, 8.5417`). Those in the country of the time zone `zone` come first; without `zone`, that of the settings counts |
 | `GET /api/v1/appearance` | `{"app","screens","accent","rleud"}`: chosen fonts, color of the app (`#rrggbb`, empty = default), and whether the optional font Rleud is installed |
 | `POST /api/v1/appearance` | `{"app"?,"screens"?,"accent"?}` → the new state; 400 for an unknown font or color |
 
@@ -194,10 +200,15 @@ Snapcast client `geb-bt` while the Snapcast plugin is on. They answer 503 if tha
 | `DELETE /api/v1/audio/queue/{index}?yt=<id>` | Removes one entry |
 | `GET /api/v1/audio/recent?limit=` | Recently played, 30 by default, at most 200 |
 | `GET /api/v1/audio/sleep` | → `{"remaining_secs","end_of_track"}` |
-| `POST /api/v1/audio/sleep` | `{"minutes":1–720}`, `{"end_of_track":true}` or `{"off":true}` |
-| `GET`, `POST /api/v1/audio/normalize` | `{"enabled"}`: equal loudness for all songs |
+| `POST /api/v1/audio/sleep` | `{"minutes":1–720}`, `{"end_of_track":true}` or `{"off":true}`; 409 for `end_of_track` while radio or Live TV is chosen |
+| `GET`, `POST /api/v1/audio/normalize` | `{"enabled"}`: equal loudness for all songs (−14 LUFS) |
 | `GET /api/v1/radio` | → `[{"id","name","group","favorite"}]`; `group` is `switzerland` or `nineties` |
 | `POST /api/v1/radio/{id}/favorite` | `{"favorite"}` |
+| `GET /api/v1/bluetooth` | The Bluetooth speaker of the device and how far connecting one is: `{"state","error","found":[{"address","name"}],"speaker":{"address","name","connected","paired"}\|null,"other":{"address","name"}\|null,"by_hand"}`. `state`: `idle`, `searching`, `searched`, `connecting`, `saving` (chosen or being removed, too late to cancel), `connected`, `failed`. `error`: `no_bluetooth`, `no_answer`, `not_saved`, `busy` (the call to prayer came near) or `null`. `paired`: `false` if the pairing was lost, so it has to be connected anew. `other`: a connected speaker while none is chosen. `by_hand`: set in [`audio.conf`](configuration.md#audio), cannot be changed here |
+| `POST`, `DELETE /api/v1/bluetooth/search` | Starts and ends the search → 204. It ends by itself after a minute, or 10 s after the last `GET /api/v1/bluetooth`. Starting: 409 also while a call to prayer is playing or near. `DELETE` also cancels a connection in state `connecting` |
+| `POST /api/v1/bluetooth/speaker` | `{"address"}` from `found` or `other` → 202, then follow `state`; 400, 404, 409 also while a call to prayer is playing or near |
+| `DELETE /api/v1/bluetooth/speaker` | Disconnects and forgets the speaker → 204; 409, 503 |
+| `POST /api/v1/bluetooth/test` | Plays three notes → `{"speakers","causes"}` like `GET /api/v1/start/sound`; 409 |
 | `GET /api/v1/speakers` | Additional Bluetooth speakers `{"available","speakers":[{"id","mac","name","connected","percent","muted","latency_ms"}]}`; `available` needs [direct output](architecture/audio.md#direct-output) |
 | `POST /api/v1/speakers` | `{"mac","name"}` → 201 `{"id"}`; 400, 409 |
 | `DELETE /api/v1/speakers/{id}` | → 204 |
@@ -231,14 +242,14 @@ How downloads work: [media-library.md](media-library.md).
 | `GET /api/v1/downloads` | Open downloads, same fields as the [`download` event](#live-events) |
 | `GET /api/v1/library` | All playlists with their songs, for searching |
 | `GET /api/v1/library/export` | Playlists as a text file |
-| `POST /api/v1/library/import` | Text file as body → `{"playlists_created","added","existing","invalid"}`; 400, 409, 413 |
+| `POST /api/v1/library/import` | Text file as body → `{"playlists_created","added","existing","invalid","skipped"}`; `skipped`: further YouTube playlists that nothing can fetch right now; 400, 409, 413 |
 | `GET /api/v1/youtube/search?q=` | Search results from YouTube |
 
 ## Live TV
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/v1/livetv` | Saved channels `[{"id","title","url","is_live","station"}]` |
+| `GET /api/v1/livetv` | Saved channels `[{"id","title","url","is_live","station","poster"}]`; `poster`: a preview picture is stored |
 | `GET /api/v1/livetv/stations` | Built-in list `[{"id","title","group"}]` |
 | `POST /api/v1/livetv` | `{"station"}` from the list or `{"url"}` of a YouTube video → 201; 409 if already added |
 | `DELETE /api/v1/livetv/{id}` | Removes it |
@@ -271,7 +282,7 @@ again). `&room=<name>` sets the room and overrides the one chosen in the setting
 | Endpoint | Description |
 |---|---|
 | `GET /api/v1/start` | `{"step","steps","paused","have":{"place","sound","calendar","screens","devices"}}` |
-| `POST /api/v1/start` | `{"step","paused"?,"heard"?}` → the new state |
+| `POST /api/v1/start` | `{"step","paused"?,"heard"?}` → the new state. During the first setup the wall takes the language of the request (setting, cookie or `Accept-Language`) unless one was chosen |
 | `POST /api/v1/start/again` | Starts over |
 | `GET /api/v1/start/methods` | Calculation methods with angles and corrections |
 | `GET /api/v1/start/times?latitude=&longitude=&timezone=` | Today's times for a place, without saving. Optional: `calculation`, `madhab`, `high_latitude` |
@@ -315,7 +326,8 @@ Groups are defined in `~/.config/dirigera/groups.json` of the user `pidash`.
 `blink` is a warning signal. The first switching command must succeed before PiDash answers 202, so a caller can rely
 on the warning. Parameters: `cycles` (3, at most 60), `on_ms` and `off_ms` (0, at most 5000), and `restore=on` to leave
 the light on; otherwise it is off afterwards. `duration_ms` in the answer is the estimated time until the end. If the
-group is already blinking, the answer is `{"coalesced":true,…}`.
+group is already blinking, the call waits for the same first command, and the answer is
+`{"coalesced":true,"duration_ms","group"}` with the time left, or the same error.
 
 ### Climate
 
@@ -360,7 +372,7 @@ the picture one minute before a call to prayer and opens it again afterwards.
 | `GET /api/v1/sunrise` | State of the player, its position and the current program |
 | `POST /api/v1/sunrise/open`, `/close` | On all screens → 204; opening gives 409 around a call to prayer |
 | `GET /api/v1/sunrise/channels` | `[{"id","name","number","now"}]` |
-| `GET /api/v1/sunrise/programme?channel=&from=` | Program guide of 24 hours from `from` (epoch seconds), up to now, at most eight days back |
+| `GET /api/v1/sunrise/programme?channel=&from=&to=` | Program guide from `from` to `to` (epoch seconds; without `to` 24 hours, at most 25), up to now, at most eight days back |
 | `POST /api/v1/sunrise/play` | `{"channel","event"?}`: live, or a program from the start |
 | `POST /api/v1/sunrise/control` | `"pause"`, `"play"`, `"start"`, `"live"`, `{"seek":seconds}` or `{"volume":0–100}` |
 | `POST /api/v1/sunrise/channels`, `/failed`, `/state` | Reports from the extension |
@@ -405,7 +417,7 @@ Limits and behavior:
 { "actor": "routine", "category": "desk", "action": "move", "detail": "up", "result": "ok", "ts": 1767225600 }
 ```
 
-`actor` must be `routine` or `external`. `detail`, `result` and `ts` are optional. Events are kept for 90 days; a `ts`
+`actor` must be `routine` or `external`. `detail`, `result` and `ts` are optional. Events are kept for 90 days, at most 20,000 of them; a `ts`
 outside that period or more than 5 minutes ahead is replaced by the current time.
 
 ## Pages and files

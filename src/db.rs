@@ -16,6 +16,8 @@
 //! **IDs are newtypes:** [`PlaylistId`] and [`YtId`] are the only types used to build paths
 //! in the media cache. They only allow characters that are harmless in a file system (no
 //! `/`, no `.`), so `..`, absolute paths and Unicode tricks already fail at parsing.
+//! File names from the table (`tracks.file`) are the second way to a path; they only get there
+//! through `library::file_path` or `library::safe_file_name`.
 
 mod events;
 mod history;
@@ -124,8 +126,8 @@ mod tests {
             try_set_track_order(&db, "p", &order).unwrap();
             try_reorder_playlists(&db, &["p".to_string()]).unwrap();
             try_set_playlist_modes(&db, "p", Some(false), Some(true)).unwrap();
-            try_set_status(&db, "p", "ready", None).unwrap();
-            try_update_stats(&db, "p", 2, 1, 5).unwrap();
+            try_refresh_stats(&db, "p", Some(5)).unwrap();
+            try_set_status(&db, "p", "syncing", Some("downloading 1/2 …")).unwrap();
             let changes = db.lock().total_changes();
             changes
         };

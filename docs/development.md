@@ -64,15 +64,19 @@ The tests in `tests/packaging/` need no build. Which of them CI runs is decided 
 |---|---|---|
 | `sh test-audio-conf.sh` | The parser of `/etc/pidash/audio.conf` | yes |
 | `sh test-snapclient-run.sh` | Which output the first speaker gets | yes |
+| `bash test-speaker-helper.sh` | The root helper that remembers the Bluetooth speaker chosen in the web interface | yes |
 | `bash test-boot-access.sh` | SSH keys and the account reset from the boot partition of the image | yes |
+| `bash test-wifi.sh` | Wi-Fi from `wifi.txt` on the boot partition of the image, and that an update switches it on there | yes |
 | `bash test-update.sh` | The update script | yes |
 | `bash test-site-packages.sh` | The script that fills the project page | yes |
 | `bash test-image-setup.sh` | The setup of the image | yes |
 | `bash test-screen-policy.sh` | The browser policy on the device's own screen | yes |
 | `python3 test-dirigera-daemon.py` | The lamp service | yes |
-| `sh test-geb-route.sh` | Where the sound goes when the Snapcast chain starts and stops | no, run it by hand |
-| `bash test-plugins-helper.sh` | The root helper that starts and stops the units of plugins | no, run it by hand |
-| `bash test-repo.sh` | Installation and updates end to end, see [Packages](#packages) | yes, when packaging changed |
+| `sh test-geb-route.sh` | Where the sound goes when the Snapcast chain starts and stops | yes |
+| `bash test-plugins-helper.sh` | The root helper that starts and stops the units of plugins | yes |
+| `bash test-repo.sh` | Installation and updates end to end, see [Packages](#packages) | yes, when packaging or the test itself changed |
+
+A web test also passes alone (`deno test --allow-read --filter "part of its name" tests/web/`). In files whose tests share a page, `testsAfter` in `tests/web/fakes.ts` starts each one from the same state.
 
 Lighthouse needs Node.js and Chrome:
 
@@ -87,10 +91,11 @@ CI (`.github/workflows/ci.yml`) runs them as marked above, plus shellcheck, acti
 
 - **The call to prayer comes first.** A new feature must not be able to delay or stop it.
 - **No new runtime and no build step** for the interface.
-- **Texts** go into both catalogs, see [i18n.md](i18n.md).
+- **Texts** go into every catalog, see [i18n.md](i18n.md).
 - **Look:** see the [design guide](design.md).
 - **API:** within `/api/v1`, only add. See [Versioning](api.md#versioning).
-- **Environment variables** are read in `src/env_config.rs` only, and documented in [configuration.md](configuration.md).
+- **Environment variables** are read in `src/env_config.rs`, and documented in [configuration.md](configuration.md). The one
+  exception, `src/audio/plan.rs`, is listed in `tests/layering.rs`.
 - **Database:** migrations in `src/db/migrations.rs` only add, so that an older version still starts after a rollback.
 
 ### Browser extensions
@@ -133,7 +138,8 @@ signing key, GitHub not reachable. It needs podman and takes several minutes; `t
 
 Without the files in `packaging/keys/`, a build uses throwaway keys.
 
-Snapcast has its own spec in `packaging/rpm/snapcast/` and its own workflow, `snapcast-rpm.yml`.
+Snapcast has its own spec in `packaging/rpm/snapcast/` and its own workflow, `snapcast-rpm.yml`, which CI
+runs when either of them changes.
 
 The image for Raspberry Pi is built from the finished packages: [Building the image](install.md#building-the-image).
 

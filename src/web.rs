@@ -56,8 +56,8 @@ pub(crate) async fn csrf_guard(
 async fn run(gate: Arc<Gate>, pass: Pass, mut req: Request, next: Next) -> Response {
     let path = req.uri().path();
     let api = path.starts_with("/api/");
-    // The files of the login page are the same for everyone.
-    let private = api || !is_open(req.method(), path);
+    // The files of the login page are the same for everyone, unless a renewed cookie comes along.
+    let private = api || pass.renew.is_some() || !is_open(req.method(), path);
     let caller = pass.caller;
     req.extensions_mut().insert(Visitor { gate, caller });
     let mut resp = next.run(req).await;

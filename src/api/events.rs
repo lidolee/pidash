@@ -10,7 +10,9 @@ use axum::{
     Json,
 };
 
-use super::shared::{clamp_ingest_ts, clamp_str, EVENT_ACTORS, EVENT_CATEGORIES, INGEST_ACTORS};
+use super::shared::{
+    clamp_ingest_ts, clamp_str, JsonBody, EVENT_ACTORS, EVENT_CATEGORIES, INGEST_ACTORS,
+};
 use crate::error::AppError;
 use crate::i18n;
 use crate::{db, AppState};
@@ -73,7 +75,7 @@ struct EventIn {
 /// `source` is always `ingest` and cannot be set by the client.
 async fn api_events_ingest(
     State(state): State<Arc<AppState>>,
-    Json(e): Json<EventIn>,
+    JsonBody(e): JsonBody<EventIn>,
 ) -> Result<impl IntoResponse, AppError> {
     // The reported actor must be on the NARROW ingest allowlist, so it cannot be forged as
     // `manual`/`system` and the log stays trustworthy about who did something.

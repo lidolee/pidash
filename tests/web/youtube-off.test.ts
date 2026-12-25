@@ -2,7 +2,7 @@
 // without a bar and without a button. No script asks a route that is gone.
 import { Doc } from "./dom.ts";
 import { pageHtml } from "./texts.ts";
-import { eq, flush, setGlobals } from "./fakes.ts";
+import { eq, setGlobals, settle } from "./fakes.ts";
 
 const doc = new Doc();
 const asked: string[] = [], timers: (() => void)[] = [];
@@ -37,7 +37,6 @@ doc.documentElement.dataset.off = "youtube";
 const html = pageHtml("settings/app.html", "en", "youtube");
 doc.body.innerHTML = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>") + 7);
 for (const page of doc.querySelectorAll(".st-page")) page.hidden = page.dataset.path !== "/listen";
-const settle = async () => { for (let i = 0; i < 8; i++) await flush(); };
 const JS = "../../web/settings/js/";
 
 Deno.test("search: the field names what is searched, and YouTube is neither shown nor asked", async () => {

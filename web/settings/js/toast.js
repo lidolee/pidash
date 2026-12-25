@@ -4,7 +4,7 @@ export const toast = (() => {
   // Two permanent live regions (status/alert): screen readers often do not announce a role change on
   // the same element.
   const hosts = {}, timers = {};
-  const BASE = "position:fixed;left:50%;bottom:var(--toast-bottom);transform:translateX(-50%);z-index:300;" +
+  const BASE = "position:fixed;left:50%;bottom:var(--toast-bottom);transform:translateX(-50%);z-index:1200;" +
     "max-width:min(92vw,520px);padding:10px 16px;border-radius:var(--radius);font-size:14px;line-height:1.4;" +
     "background:var(--canvas-default);color:var(--fg-default);border:1px solid var(--border-default);" +
     "box-shadow:0 4px 16px rgba(0,0,0,.18)";

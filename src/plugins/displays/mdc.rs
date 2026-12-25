@@ -80,10 +80,10 @@ pub fn source_name(code: u8) -> Option<&'static str> {
 /// Error of an MDC transaction.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MdcError {
-    /// Network unreachable or connection dropped.
+    /// Connection dropped.
     #[error("display unreachable: {0}")]
     Io(String),
-    /// Timeout while connecting or reading. A separate case, because a slow source change is
+    /// Timeout while reading. A separate case, because a slow source change is
     /// then confirmed by reading it back.
     #[error("display unreachable: timed out ({0})")]
     Timeout(String),
@@ -97,6 +97,16 @@ pub enum MdcError {
     /// The reply does not match the protocol (checksum, header, wrong command).
     #[error("bad reply: {0}")]
     Protocol(String),
+    /// No connection: nothing was sent.
+    #[error("{0}")]
+    NoConnection(Box<MdcError>),
+}
+
+impl MdcError {
+    /// Can the display have carried out the command all the same, with only its answer lost?
+    pub fn may_have_worked(&self) -> bool {
+        matches!(self, Self::Io(_) | Self::Timeout(_) | Self::Protocol(_))
+    }
 }
 
 #[cfg(test)]

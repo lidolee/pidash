@@ -8,6 +8,7 @@ mod files;
 pub(super) mod output;
 mod plan_change;
 mod radio_reader;
+mod sounds;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -20,18 +21,20 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::RwLock;
-use rodio::Decoder;
+use rodio::{Decoder, Sink, Source};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use self::event::SoundFiles;
 use self::output::{Opener, Output};
 use self::radio_reader::{drain_live, RadioReader};
+use self::sounds::SoundFiles;
+use super::begun::Begun;
 use super::broken::BrokenFiles;
 use super::command::AudioCmd;
 use super::health::{AudioStatus, Watch};
 use super::leveled::Leveled;
 use super::leveler::LiveLevels;
-use super::queue::upcoming_list;
+use super::lineup::{Entry, Id};
+use super::queue::{name_of, upcoming, Buffered};
 use super::radio::RadioSupervisor;
 use super::state::{AmbientPlan, NowShared, UpNext};
 use super::wait::{wait_for_cmd, CmdWait, ENGINE_TICK, UNSYNCED_TICK};
@@ -80,10 +83,6 @@ fn decode(path: &PathBuf) -> Option<AudioFile> {
 /// Seconds of fade-out and fade-in around announcements.
 const DUCK: f64 = 10.0;
 
-/// Pause between an announcement and its follower. NO ambient plays in this window; it is real
-/// silence.
-const GAP: f64 = 5.0;
-
 /// The shared handles and the command channel (see `spawn_with_heartbeat`).
 struct Handles {
     plugins: Plugins,
@@ -130,14 +129,16 @@ struct StreamState {
 struct EventState {
     /// Sound files with their durations (otherwise every tick would decode them).
     files: SoundFiles,
-    /// Events, recomputed only every few seconds to save CPU.
-    evs: Vec<Announcement>,
-    /// What follows them, with its start.
-    followers: Vec<Announcement>,
-    evs_calc: f64,
-    cur_event_epoch: i64,
-    /// Stopped by hand: start and end, including the follower.
-    stopped: (i64, i64),
+    /// All announcements around now and their order, recomputed only every few seconds to save CPU.
+    announced: Vec<Announcement>,
+    line: Vec<Entry>,
+    line_calc: f64,
+    /// The sound on the event sink.
+    loaded: Option<Id>,
+    /// The announcement in progress, also in the pause before what follows it.
+    current: Option<Id>,
+    /// What has begun or was stopped: new settings no longer change it.
+    begun: Begun,
     /// File not playable: earliest time (monotonic) for another attempt.
     retry_at: f64,
     watch: Watch,
@@ -171,14 +172,15 @@ struct Playlist {
     /// "Play this track": target and time of arrival (monotonic). Applied only once the target is
     /// in the current plan (decide_jump).
     pending_jump: Option<(PathBuf, f64)>,
-    /// Resume after a restart: seek here after the jump.
-    resume_seek: Option<(String, u64)>,
+    /// `queue[qidx]` is the target of a jump and not loaded yet: it plays before the user's queue.
+    target_next: bool,
+    /// Resume after a restart: seek to this position (ms) in this file once it is loaded.
+    resume: Option<(PathBuf, u64)>,
     /// "Up next" queue, plays before the playlist.
     user_queue: VecDeque<PathBuf>,
-    /// What the sink has buffered, in playback order: source, file name and duration (if the
-    /// decoder knows it). The front entry is playing now; when the sink gets shorter, tracks have
-    /// finished. The duration is used to preload shortly before the end (wants_preload).
-    buf_files: VecDeque<(String, String, Option<Duration>)>,
+    /// What the sink has buffered, in playback order. The front entry is playing now; when the sink
+    /// gets shorter, tracks have finished.
+    buffered: Vec<Buffered>,
     /// Broken ambient files: do not decode them again on every tick.
     broken: BrokenFiles,
 }
@@ -187,6 +189,8 @@ struct Playlist {
 /// requests and the sleep timer.
 struct Transport {
     paused: bool,
+    /// Paused only until [`AudioCmd::AmbientRelease`]. Never set while the music plays.
+    held: bool,
     skip_req: bool,
     prev_req: bool,
     seek_req: Option<u64>,
@@ -194,6 +198,25 @@ struct Transport {
     stop_after: bool,
     /// Sleep timer: fade-out (start, duration).
     fade: Option<(f64, f64)>,
+}
+
+impl Transport {
+    /// Someone's choice; it also ends a hold.
+    fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+        self.held = false;
+    }
+
+    fn hold(&mut self) {
+        self.held |= !self.paused;
+        self.paused = true;
+    }
+
+    fn release(&mut self) {
+        if self.held {
+            self.set_paused(false);
+        }
+    }
 }
 
 /// The last published "up next" preview.
@@ -232,9 +255,42 @@ enum ClockGate {
 }
 
 impl Playlist {
-    /// The track with loudness leveling (for the ambient sink only).
-    fn leveled(&self, d: AudioFile, name: &str) -> Leveled<AudioFile> {
-        Leveled::new(d, self.gains.get(name).copied(), self.normalize)
+    /// Puts a decoded track into the ambient sink, with loudness leveling.
+    fn load(&mut self, sound: AudioFile, path: PathBuf, queued: bool, ambient: &Sink) {
+        let track = Buffered {
+            source: self.cur_source.clone(),
+            path,
+            duration: sound.total_duration(),
+            queued,
+        };
+        let gain = self.gains.get(track.name()).copied();
+        ambient.append(Leveled::new(sound, gain, self.normalize));
+        self.buffered.push(track);
+    }
+
+    /// Clears the sink. Preloaded tracks from the user's queue go back to its front: they have not
+    /// been heard yet.
+    fn unload(&mut self, ambient: &Sink) {
+        ambient.clear();
+        for track in self.buffered.drain(..).skip(1).rev().filter(|t| t.queued) {
+            self.user_queue.push_front(track.path);
+        }
+    }
+
+    /// The file that plays first after an announcement that was already in progress at the start.
+    fn first_up(&self) -> Option<&Path> {
+        let resume = self.resume.as_ref().map(|(file, _)| file);
+        let first = resume.or(self.plan_files.first());
+        first.filter(|p| p.exists()).map(PathBuf::as_path)
+    }
+
+    /// Position in the current track. As long as the one to resume has not been loaded, it is
+    /// where that will continue: otherwise a second restart would start it over.
+    fn position_ms(&self, ambient: &Sink) -> u64 {
+        match &self.resume {
+            Some((_, ms)) if self.buffered.is_empty() => *ms,
+            _ => ambient.get_pos().as_millis() as u64,
+        }
     }
 }
 
@@ -265,11 +321,12 @@ impl Engine {
             },
             event: EventState {
                 files: SoundFiles::new(sh.plugins.sounds(), sounds),
-                evs: Vec::new(),
-                followers: Vec::new(),
-                evs_calc: f64::NEG_INFINITY,
-                cur_event_epoch: i64::MIN,
-                stopped: (i64::MIN, i64::MIN),
+                announced: Vec::new(),
+                line: Vec::new(),
+                line_calc: f64::NEG_INFINITY,
+                loaded: None,
+                current: None,
+                begun: Begun::after_restart(sh.status.stopped(), &sh.plugins.sounds()),
                 retry_at: 0.0,
                 watch: Watch::default(),
                 test_playing: false,
@@ -287,13 +344,15 @@ impl Engine {
                 gains: HashMap::new(),
                 normalize: true,
                 pending_jump: None,
-                resume_seek: None,
+                target_next: false,
+                resume: None,
                 user_queue: VecDeque::new(),
-                buf_files: VecDeque::new(),
+                buffered: Vec::new(),
                 broken: BrokenFiles::default(),
             },
             transport: Transport {
                 paused: false,
+                held: false,
                 skip_req: false,
                 prev_req: false,
                 seek_req: None,
@@ -324,38 +383,46 @@ impl Engine {
         let master = self.sh.settings.read().volume();
         self.handle_commands(mono);
 
-        // No Bluetooth latency offset: Snapcast compensates output latency per client.
-        let a_now = now;
-
-        if self.clock_gate(mono) == ClockGate::Unsynced {
+        if self.clock_gate(now, mono) == ClockGate::Unsynced {
             return;
         }
 
         self.refresh_events(now, mono);
-        let (scan, active) = self.scan_active_event(now);
-        self.signal_ducking(now, &scan);
+        let scan = self.scan_events(now);
+        let in_progress = scan.in_progress().is_some();
+        self.signal_ducking(now, in_progress);
 
-        if !self.event.test_playing {
-            if let Some(ev) = &active {
-                self.play_event(ev, a_now, mono, master);
-            } else {
-                self.play_ambient(now, mono, master, &scan);
-            }
-        } else {
-            // Test playback: radio is not drained; live TV stays live.
+        if self.event.test_playing {
+            // The calibration click: radio is not drained; live TV stays live.
             self.hold_stream(mono);
+        } else {
+            match &scan.active {
+                // No latency offset: Snapcast compensates the output latency per client.
+                Some(ev) => {
+                    self.hold_ambient(mono);
+                    self.play_event(ev, now, mono, master);
+                }
+                None => {
+                    self.end_event();
+                    match in_progress {
+                        true => self.hold_ambient(mono),
+                        false => self.play_ambient(now, mono, master, &scan),
+                    }
+                }
+            }
         }
 
-        self.watch_event(&scan, active.as_ref(), mono);
+        self.watch_event(scan.active.as_ref(), now, mono);
         self.publish_preview();
         self.wait_for_next_cmd(ENGINE_TICK);
     }
 
     /// Without a trustworthy clock an announcement could be due at any moment, so nothing plays:
-    /// ambient is muted, the engine waits, and the iteration ends ([`ClockGate::Unsynced`]). Music
-    /// alone does not depend on the time of day.
-    fn clock_gate(&mut self, mono: f64) -> ClockGate {
+    /// ambient is muted, an announcement that has begun plays to its end, the engine waits, and the
+    /// iteration ends ([`ClockGate::Unsynced`]). Music alone does not depend on the time of day.
+    fn clock_gate(&mut self, now: f64, mono: f64) -> ClockGate {
         if !self.event.files.sounds.is_empty() && !(self.sh.clock_ok)() {
+            self.finish_event_without_clock(now, mono);
             self.out.ambient.set_volume(0.0);
             // Do not hold up live TV (see live_feed): drain it silently.
             self.hold_stream(mono);
@@ -380,28 +447,25 @@ impl Engine {
     /// Publishes the "up next" preview in EVERY state (even paused or during an announcement);
     /// changes increment queue_rev.
     fn publish_preview(&mut self) {
-        let upcoming = if self.stream.cur_stream.is_some() {
-            Vec::new()
-        } else {
-            let preloaded: Vec<String> = self
-                .list
-                .buf_files
-                .iter()
-                .skip(1)
-                .map(|b| b.1.clone())
-                .collect();
-            let uq: Vec<PathBuf> = self.list.user_queue.iter().cloned().collect();
-            upcoming_list(
-                &preloaded,
-                &uq,
-                &self.list.queue,
-                self.list.qidx,
-                self.list.looping,
-                self.list.shuffle,
-            )
+        let list = &self.list;
+        let files = self.stream.cur_stream.is_none();
+        let now = || {
+            let target = list.queue.get(list.qidx).filter(|_| list.target_next);
+            let preloaded = list.buffered.iter().skip(1).map(Buffered::name);
+            let first = preloaded.chain(target.map(|p| name_of(p)));
+            let queued = list.user_queue.iter();
+            let qidx = list.qidx + usize::from(target.is_some());
+            let (looping, shuffle) = (list.looping, list.shuffle);
+            let next = upcoming(first, queued, &list.queue, qidx, looping, shuffle);
+            next.filter(move |_| files)
         };
-        if upcoming != self.preview.last_upcoming {
-            self.preview.last_upcoming = upcoming;
+        let last = &mut self.preview.last_upcoming;
+        if !now().eq(last.iter().map(|u| (u.file.as_str(), u.queued))) {
+            let entry = |(file, queued): (&str, bool)| UpNext {
+                file: file.to_string(),
+                queued,
+            };
+            *last = now().map(entry).collect();
             self.preview.queue_rev = self.preview.queue_rev.wrapping_add(1);
             let mut n = self.sh.now_shared.write();
             n.upcoming = self.preview.last_upcoming.clone();

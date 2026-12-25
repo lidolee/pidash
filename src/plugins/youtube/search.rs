@@ -1,16 +1,15 @@
 //! Search on YouTube through `yt-dlp ytsearchN:` (flat, no download).
 
-use std::time::Duration;
-
 use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 
 use crate::db;
 use crate::error::AppError;
 use crate::process::{self, RunOpts};
-use crate::tools::{Purpose, Tools};
+use crate::tools::{Purpose, Tools, IN_REQUEST};
 
 pub(super) fn router<S>(tools: Tools) -> Router<S> {
     let routes = Router::new().route("/api/v1/youtube/search", get(api_search));
@@ -31,6 +30,7 @@ async fn api_search(
     Ok(Json(hits.map_err(AppError::Unavailable)?))
 }
 
+const NO_ANSWER: &str = "YouTube did not answer. Please try again.";
 /// Number of YouTube search results.
 const SEARCH_RESULTS: usize = 10;
 /// At most two searches at a time (limited resources on the Pi).
@@ -107,25 +107,24 @@ fn validate_query(q: &str) -> Result<String, String> {
 /// YouTube search without a download.
 async fn search_youtube(tools: &Tools, q: &str) -> Result<Vec<SearchHit>, String> {
     let q = validate_query(q)?;
-    let _slot = SEARCH_SLOTS
-        .acquire()
+    // The limit covers waiting for a slot as well: the caller waits for both.
+    let start = Instant::now();
+    let _slot = tokio::time::timeout(IN_REQUEST, SEARCH_SLOTS.acquire())
         .await
+        .map_err(|_| NO_ANSWER.to_string())?
         .map_err(|_| "search not available".to_string())?;
+    let left = IN_REQUEST.saturating_sub(start.elapsed());
     let mut cmd = tools
         .ytdlp(Purpose::Other)
         .map_err(|d| format!("YouTube search: {d}"))?;
     cmd.args(["--flat-playlist", "-J", "--no-warnings"])
         .arg(format!("ytsearch{SEARCH_RESULTS}:{q}"));
-    let out = process::run(
-        cmd,
-        RunOpts::new(Duration::from_secs(30)).max_output(4 << 20),
-    )
-    .await
-    .map_err(|e| {
+    let run = process::run(cmd, RunOpts::new(left).max_output(4 << 20));
+    let out = run.await.map_err(|e| {
         let e = e.to_string();
         tools.gate().report_failure(&e, Purpose::Other);
         tracing::warn!(error = %e, "YouTube search failed");
-        "YouTube did not answer. Please try again.".to_string()
+        NO_ANSWER.to_string()
     })?;
     tools.gate().report_success();
     Ok(parse_search(&out.stdout))
@@ -150,6 +149,24 @@ mod tests {
         assert_eq!(hits[1].channel.as_deref(), Some("U"));
         assert_eq!(hits[1].title, "aaaaaaaaaaa");
         assert!(parse_search(b"not json").is_empty());
+    }
+
+    /// yt-dlp hangs: every search gets its answer within the limit, also one that waits for a
+    /// free slot.
+    #[tokio::test(start_paused = true)]
+    async fn a_hanging_search_says_so_in_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let ytdlp = dir.path().join("yt-dlp");
+        crate::test_support::write_script(&ytdlp, "#!/bin/sh\nexec sleep 600\n");
+        let tools = Tools::for_test(ytdlp, dir.path().into());
+        let start = Instant::now();
+        let search = || search_youtube(&tools, "jazz");
+        let all = tokio::join!(search(), search(), search());
+        for hits in [all.0, all.1, all.2] {
+            assert_eq!(hits.unwrap_err(), NO_ANSWER);
+        }
+        let took = start.elapsed();
+        assert!(took < crate::router::REQUEST_LIMIT, "{took:?}");
     }
 
     #[test]

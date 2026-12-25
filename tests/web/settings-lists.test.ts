@@ -2,6 +2,7 @@
 // moving across the limit, focus, menus and load errors.
 import { Doc, El } from "./dom.ts";
 import { eq, flush, setGlobals } from "./fakes.ts";
+import { LANGUAGES } from "./texts.ts";
 
 const doc = new Doc();
 const windowHandlers: Record<string, (e: unknown) => void> = {};
@@ -52,6 +53,10 @@ const settle = async () => {
   }
 };
 const $ = (s: string) => doc.querySelector(s)!;
+/** History page without a filter. */
+function historyPage() {
+  doc.body.innerHTML = PLAYER + '<details id="history" open></details><select id="hist_cat"></select><select id="hist_actor"></select><div id="hist" data-list="history"></div>';
+}
 const track = (i: number, o = {}) => ({ yt_id: "v" + i, title: "Song " + i, file: "v" + i + ".mp3", duration: 60, ...o });
 const ids = (n: number) => Array.from({ length: n }, (_, i) => "v" + (i + 1));
 
@@ -128,6 +133,7 @@ Deno.test("list: a download event updates the counter in the button", async () =
   await page(ids(12).map((_, i) => track(i + 1, i === 11 ? { file: "" } : {})));
   eq(more().textContent, "Show all 12 · 1 downloading", "loading");
   applyDownload({ yt_id: "v12", phase: "failed", error: "x" });
+  eq(doc.querySelector("[data-trkretry=v12]")!.getAttribute("aria-label")!.startsWith("Retry: "), true, "with the song");
   eq(more().textContent, "Show all 12 · 1 failed", "failed");
   applyDownload({ yt_id: "v12", phase: "done" });
 });
@@ -252,6 +258,9 @@ Deno.test("Live TV: only 'Starting' during the retries, the error text only at t
   eq(show({ state: "error", error: "bot_check", retry_in_ms: 0 }), ["Starting …", true], "attempt at once");
   eq(show({ state: "error", error: "bot_check" }), ["YouTube blocked playback (bot check)", false], "given up");
   eq(!!doc.querySelector("#livetv [data-ltv-play]"), true, "given up: Play starts again");
+  const live = { livetv: { id: "x", hls_url: "u", height: 1080 } };
+  eq([false, true].map((paused) => (state.np = { ...live, paused }, renderLiveTv(), $("#livetv .trk__meta").textContent)), ["Playing · 1080p", "Paused · 1080p"]);
+  eq($('#livetv [data-menu="livetv:x"]').getAttribute("aria-label"), "Video options: Channel");
   Object.assign(state, { liveTv: null, np: null, amb: { source: "local" } });
 });
 
@@ -427,9 +436,8 @@ Deno.test("live tv: directory with countries and star", async () => {
 });
 
 Deno.test("history: ten entries; filter and poll work on the whole list", async () => {
-  const { loadHistory, initHistory } = await import(JS + "history.js");
-  doc.body.innerHTML = PLAYER + '<details id="history" open></details><select id="hist_cat"></select><select id="hist_actor"></select><div id="hist" data-list="history"></div>';
-  for (const id of ["hist_cat", "hist_actor"]) Object.assign($("#" + id), { value: "" });
+  const { loadHistory, init: initHistory } = await import(JS + "history.js");
+  historyPage();
   initHistory();
   const row = (i: number) => ({
     ts: 1_700_000_000 + i, category: i % 2 ? "light" : "desk", actor: "manual", source: "intern", action: "on", detail: "d" + i, result: "ok",
@@ -464,8 +472,7 @@ Deno.test("history: ten entries; filter and poll work on the whole list", async 
 
 Deno.test("history: the names of PiDash's own actions belong to their area; reported rows keep their words", async () => {
   const { loadHistory } = await import(JS + "history.js");
-  doc.body.innerHTML = PLAYER + '<details id="history" open></details><select id="hist_cat"></select><select id="hist_actor"></select><div id="hist" data-list="history"></div>';
-  for (const id of ["hist_cat", "hist_actor"]) Object.assign($("#" + id), { value: "" });
+  historyPage();
   // [area, action, origin, detail] -> what the row says. The areas are the ones src/ logs with.
   const cases: [string, string, string, string, string][] = [
     ["settings", "saved", "intern", "", "Settings saved"],
@@ -501,9 +508,30 @@ Deno.test("history: the names of PiDash's own actions belong to their area; repo
   eq(said, cases.map((c) => c[4]));
 });
 
+Deno.test("history: PiDash's own details are words, a refused command is marked", async () => {
+  const { loadHistory } = await import(JS + "history.js");
+  historyPage();
+  const cases: [string, string, string, string, string][] = [
+    ["audio", "sleep", "Off", "ok", "Sleep timer|Off|ok"],
+    ["audio", "sleep", "EndOfTrack", "ok", "Sleep timer|End of this song|ok"],
+    ["audio", "sleep", "Minutes(30)", "ok", "Sleep timer|30 minutes|ok"],
+    ["display", "config", "1 displays", "saved", "Displays saved|1 display|saved"],
+    ["display", "config", "3 displays", "saved", "Displays saved|3 displays|saved"],
+    ["display", "power", "d true", "nak", "Power|d true|refused!"],
+    ["display", "power", "d true", "bad reply", "Power|d true|unclear answer!"],
+    ["display", "power", "d true", "unreachable", "Power|d true|unreachable!"],
+    ["audio", "prayer audio played", "Asr", "ok", "Call to prayer played|Asr|ok"],
+  ];
+  answer = () => cases.map(([category, action, detail, result], i) => ({ ts: 1_700_000_000 + i, category, actor: "manual", source: "engine", action, detail, result }));
+  await loadHistory();
+  const rows = $("#hist").querySelectorAll("tbody tr");
+  eq(rows.map((r) => [".a", ".d", ".hist-result"].map((q) => r.querySelector(q)!.textContent).join("|") + (r.querySelector(".hist-result.bad") ? "!" : "")), cases.map((c) => c[4]));
+  eq(rows.filter((r) => r.querySelector(".src-tag")).length, 0, "the engine is PiDash itself");
+});
+
 Deno.test("history: the renamed actions have a name in every language, under their area", () => {
   const own = ["audio:bt_volume", "settings:saved", "ambient:ambient_source", "audio:calibration-click", "light:blink_end"];
-  for (const lang of ["en", "de"]) {
+  for (const lang of LANGUAGES) {
     const file = Deno.readTextFileSync(new URL(JS + "i18n/" + lang + ".js", import.meta.url));
     const act = JSON.parse(file.slice(file.indexOf("{"), file.lastIndexOf("}") + 1)).hist.act;
     for (const k of own) eq([typeof act[k], k.split(":")[1] in act], ["string", false], lang + " " + k);
@@ -522,7 +550,7 @@ Deno.test("room climate: choose a room per wall display", async () => {
   };
   const text = () => $("#climate").textContent;
   await loadClimate();
-  eq(text().includes("No wall dashboard"), true, "empty but explained");
+  eq(text().includes("No wall display"), true, "empty but explained");
   const wall = (o: unknown) => Object.assign({ address: "10.0.0.1", name: null, room: null, connected: true, temp_c: null, humidity: null }, o);
   data = { rooms: ["Office"], walls: [
     wall({ name: "wall-1", room: "Attic <1>", connected: false }), wall({ address: "10.0.0.2", room: "Office", temp_c: 21.46, humidity: 45 }),
@@ -530,7 +558,7 @@ Deno.test("room climate: choose a room per wall display", async () => {
   await loadClimate();
   eq($("#climate").querySelectorAll(".trk__title").map((e) => e.textContent), ["wall-1", "10.0.0.2"]);
   eq($("#climate").querySelectorAll(".trk__meta").map((e) => e.textContent), [
-    "10.0.0.1 · Not connected · No sensor value in this room yet", "Connected · 21.5 °C · 45 %",
+    "10.0.0.1 · Not connected · No sensor value in this room yet", "Connected · 21.5 °C · 45%",
   ]);
   const options = $("#climate").querySelectorAll("select")[0].querySelectorAll("option");
   eq(options.map((o) => [o.textContent, o.hasAttribute("selected")]), [["None", false], ["Office", false], ["Attic <1>", true]], "an unknown room stays");

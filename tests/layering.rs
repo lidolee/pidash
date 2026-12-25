@@ -187,7 +187,8 @@ fn only_tests_are_left_out_of_the_scan() {
     }
 }
 
-/// Lines without comments and without test code, as `file:line: text`.
+/// Lines without comments and without test code, as `file:line: text`. An import over several
+/// lines counts as one, at the number of its first line.
 fn lines(matches: impl Fn(&str) -> bool) -> Vec<String> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
@@ -198,11 +199,8 @@ fn lines(matches: impl Fn(&str) -> bool) -> Vec<String> {
         if is_test_file(name) || !matches(name) {
             continue;
         }
-        let code = strip_tests(&std::fs::read_to_string(&p).unwrap());
-        for (i, l) in code.lines().enumerate() {
-            if !l.trim().is_empty() && !l.trim_start().starts_with("//") {
-                out.push(format!("{name}:{}: {l}", i + 1));
-            }
+        for (at, l) in joined(&std::fs::read_to_string(&p).unwrap()) {
+            out.push(format!("{name}:{at}: {l}"));
         }
     }
     assert!(!out.is_empty(), "no sources found");
@@ -251,22 +249,37 @@ fn the_lamp_client_names_no_hub() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// Code of a file without comments and tests, every `use …;` joined into one line.
-fn joined(text: &str) -> Vec<String> {
+/// Code of a file without comments, tests and empty lines, every `use …;` joined into one line;
+/// each with the number of its first line.
+fn joined(text: &str) -> Vec<(usize, String)> {
     let code = strip_tests(text);
     let mut out = Vec::new();
-    let mut import: Option<String> = None;
-    for l in code.lines().map(str::trim).filter(|l| !l.starts_with("//")) {
-        let mut line = import.take().unwrap_or_default() + l;
+    let mut import: Option<(usize, String)> = None;
+    for (i, l) in code.lines().map(str::trim).enumerate() {
+        if l.is_empty() || l.starts_with("//") {
+            continue;
+        }
+        let (at, mut line) = import.take().unwrap_or((i + 1, String::new()));
+        line += l;
         let is_import = line.starts_with("use ") || line.contains(") use ");
         if is_import && !line.contains(';') {
             line.push(' ');
-            import = Some(line);
+            import = Some((at, line));
         } else {
-            out.push(line);
+            out.push((at, line));
         }
     }
     out
+}
+
+#[test]
+fn an_import_over_several_lines_is_seen() {
+    let text = "// a\nuse crate::{\n    api::{x, y},\n    db,\n};\n\nfn f() {}\n";
+    let found = joined(text);
+    let at: Vec<usize> = found.iter().map(|(at, _)| *at).collect();
+    assert_eq!(at, [2, 7]);
+    let names = |module: &str| found.iter().any(|(_, l)| uses(l, module));
+    assert!(names("api") && names("db") && !names("audio"));
 }
 
 /// Does the line reach into the plugin module `id`? Imports by any path, code by `id::`.
@@ -372,7 +385,7 @@ fn no_detour_to_another_plugin_goes_unnoticed() {
     let leaves = |text: &str, supers| {
         joined(text)
             .iter()
-            .any(|l| leaves_its_plugin(l, supers, "desk", &ids))
+            .any(|(_, l)| leaves_its_plugin(l, supers, "desk", &ids))
     };
     for (text, supers) in [
         // Everything of `plugins` at once, then the other plugin without any prefix.
@@ -422,7 +435,7 @@ fn every_way_to_name_a_plugin_is_recognized() {
         "fn f() { crate::plugins::sunrise::open(); }",
     ] {
         assert!(
-            joined(text).iter().any(|l| names_plugin(l, "sunrise")),
+            joined(text).iter().any(|(_, l)| names_plugin(l, "sunrise")),
             "{text}"
         );
     }
@@ -432,7 +445,7 @@ fn every_way_to_name_a_plugin_is_recognized() {
         "let sunrise = 1;",
     ] {
         assert!(
-            !joined(text).iter().any(|l| names_plugin(l, "sunrise")),
+            !joined(text).iter().any(|(_, l)| names_plugin(l, "sunrise")),
             "{text}"
         );
     }
@@ -465,60 +478,64 @@ fn no_plugin_names_another() {
         }
         // `desk.rs` is one `super` below `plugins`, `desk/api.rs` two.
         let supers = name.matches('/').count() + 1;
-        for line in joined(&std::fs::read_to_string(p).unwrap()) {
+        for (_, line) in joined(&std::fs::read_to_string(p).unwrap()) {
             let leaves = leaves_its_plugin(&line, supers, own, &ids);
             assert!(!leaves, "{name}: {line}");
         }
     }
 }
 
+/// Is something of the type of axum's own `Json` taken here, by whatever path and also wrapped as
+/// in `Option<Json<T>>`? Returning one is fine.
+fn takes_axum_json(line: &str) -> bool {
+    line.match_indices("Json<").any(|(at, _)| {
+        let mut before = &line[..at];
+        while let Some(rest) = ["axum::", "extract::", "Option<", "Result<"]
+            .iter()
+            .find_map(|part| before.strip_suffix(part))
+        {
+            before = rest;
+        }
+        before.ends_with(": ")
+    })
+}
+
 #[test]
-fn only_env_config_reads_environment_variables() {
-    // One file in `src/audio` still reads its own.
-    let open = ["audio/plan.rs"];
-    let rest = lines(|n| n != "env_config.rs" && !open.contains(&n));
-    let bad: Vec<_> = rest.iter().filter(|l| l.contains("env::var")).collect();
+fn every_way_to_take_json_is_recognized() {
+    for text in [
+        "Json(b): Json<Body>,",
+        "async fn f(body: Json<Body>) -> Answer {",
+        "body: axum::Json<Body>,",
+        "body: axum::extract::Json<Body>,",
+        "body: Option<Json<Body>>,",
+        "body: Result<axum::Json<Body>, JsonRejection>,",
+    ] {
+        assert!(takes_axum_json(text), "{text}");
+    }
+    for text in [
+        "JsonBody(b): JsonBody<Body>,",
+        "body: Option<JsonBody<Body>>,",
+        "async fn f(id: u32) -> Json<Value> {",
+        ") -> Result<Json<Value>, AppError> {",
+        "Json::<T>::from_request(req, state)",
+    ] {
+        assert!(!takes_axum_json(text), "{text}");
+    }
+}
+
+/// axum's own `Json` answers a broken body in plain text instead of the error envelope.
+#[test]
+fn handlers_take_json_through_the_common_extractor() {
+    let taken = lines(|n| n != "extract.rs");
+    let bad: Vec<_> = taken.iter().filter(|l| takes_axum_json(l)).collect();
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// Modules of features that are still part of the core and are to become plugins.
-const FEATURES: [&str; 6] = [
-    "btduck",
-    "downloader",
-    "livetv",
-    "mecca",
-    "snapctl",
-    "speakers",
-];
-
-/// The core files that still name one of [`FEATURES`]. Whoever moves a feature out removes its
-/// lines here; nothing is ever added, and at the end the list is empty.
-const STILL_NAMED: &str = "
-";
-
 #[test]
-fn the_core_names_no_further_feature() {
-    let names = |line: &str, module: &str| {
-        let path = format!("{module}::");
-        let bare = line.match_indices(&path).any(|(at, _)| {
-            let before = line[..at].chars().next_back();
-            !before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == ':')
-        });
-        bare || uses(line, module)
-    };
-    // `db` has tables of its own with some of these names.
-    let own = |file: &str| file.starts_with("db") || FEATURES.iter().any(|m| file.starts_with(m));
-    let core = lines(|n| !n.starts_with("plugins") && !own(n));
-    let mut found = std::collections::BTreeSet::new();
-    for line in &core {
-        let (file, rest) = line.split_once(':').unwrap();
-        let (_, text) = rest.split_once(": ").unwrap_or_default();
-        for module in FEATURES.iter().filter(|m| names(text, m)) {
-            found.insert(format!("{file} {module}"));
-        }
-    }
-    let found: Vec<_> = found.into_iter().collect();
-    assert_eq!(found.join("\n"), STILL_NAMED.trim(), "{found:#?}");
+fn only_env_config_reads_environment_variables() {
+    let rest = lines(|n| n != "env_config.rs");
+    let bad: Vec<_> = rest.iter().filter(|l| l.contains("env::var")).collect();
+    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 /// The picture of a song comes from the plugin that fetched it (`TrackFetcher::picture`): no file

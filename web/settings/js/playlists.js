@@ -3,12 +3,12 @@
 import { T } from "./i18n.js";
 import { $, esc, keepFocus } from "./dom.js";
 import { api } from "./api.js";
-import { modeText } from "./format.js";
+import { modeText, named } from "./format.js";
 import { sortable } from "./sortable.js";
 import { openModal } from "./modal.js";
 import { closeMenus, menuItemHtml } from "./menu.js";
 import { limitList } from "./limit.js";
-import { showLoadError } from "./load-error.js";
+import { failedLoad } from "./load-error.js";
 import { state, openTracks, FAV_ID } from "./state.js";
 import { LI, listIcon, GRIP_SVG, DOTS_SVG, EDIT_SVG, DEL_SVG, SHUF_SVG, LOOP_SVG, EQ_HTML } from "./icons.js";
 import { ambientReady, loadAmbient, syncToggles, paintSourceName } from "./ambient.js";
@@ -34,10 +34,7 @@ export async function loadPlaylists(){
   if (uiBusy()) return;
   try { await Promise.all([fetchPlaylists(), ambientReady()]); }
   catch(e){
-    // Report only on the first load; afterwards the last state stays.
-    if (e.aborted) return;
-    if (!wrap.querySelector(".list")) showLoadError(wrap, "playlists", T.load.playlists, loadPlaylists);
-    return false;
+    return failedLoad(e, !!wrap.querySelector(".list"), wrap, "playlists", T.load.playlists, loadPlaylists);
   }
   paintSourceName();
   renderPlaylists(true);
@@ -68,7 +65,7 @@ export function renderPlaylists(withTracks){
         '<span class="list__badge">'+esc(T.builtIn)+'</span>'+
         (localPlaying ? EQ_HTML : '')+
         '<div class="list__actions">'+
-          sourceButton("local", localCurrent, localPlaying)+
+          sourceButton("local", localCurrent, localPlaying, T.localAmbient)+
           '<button type="button" class="btn btn--icon pl-dots--off" disabled aria-hidden="true" title="'+esc(T.builtIn)+'">'+DOTS_SVG+'</button>'+
         '</div>'+
       '</div>'+
@@ -90,7 +87,7 @@ export function renderPlaylists(withTracks){
           '<span class="list__badge" title="'+esc(T.songs(n))+'">'+n+'</span>'+
           (playing ? EQ_HTML : '')+
           '<div class="list__actions">'+
-            (playing || n >= 1 ? sourceButton(FAV_ID, cur, playing) : '')+
+            (playing || n >= 1 ? sourceButton(FAV_ID, cur, playing, T.favorites) : '')+
             '<button type="button" class="btn btn--icon pl-dots--off" disabled aria-hidden="true" title="'+esc(T.builtIn)+'">'+DOTS_SVG+'</button>'+
           '</div>'+
         '</div>'+
@@ -107,23 +104,20 @@ export function renderPlaylists(withTracks){
     const count = (p.track_count != null ? p.track_count : 0);
     const readyCount = (p.ready_count != null ? p.ready_count : count);
     const caching = Math.max(0, count - readyCount);
-    // Expandable as soon as the list has at least one song (click on the head).
-    const expandable = count >= 1;
-    const open = expandable && openTracks.has(p.id);
+    // An empty list opens too: it says how a song gets in.
+    const open = openTracks.has(p.id);
     let stateHtml = "";
     if (p.status === "syncing" && !isOff("youtube")) stateHtml = '<span class="list__state syncing">'+esc(T.downloading)+'</span>';
     else if (p.status === "error") stateHtml = '<span class="list__state error">'+esc(T.errorState)+'</span>';
     // The clickable head can be operated by keyboard (role/tabindex/aria-expanded).
-    const headAttr = expandable
-      ? ' list__head--clickable" data-tracks="'+esc(p.id)+'" title="'+(open?T.collapseSongs:T.expandSongs)+'"'
-      : '"';
+    const headAttr = ' list__head--clickable" data-tracks="'+esc(p.id)+'" title="'+(open?T.collapseSongs:T.expandSongs)+'"';
     // Only the name is the keyboard and screen reader control: the head contains other buttons and
     // must not have the role "button" itself (nesting is invalid).
-    const nameAttr = expandable ? ' role="button" tabindex="0" data-tog aria-expanded="'+open+'"' : '';
+    const nameAttr = ' role="button" tabindex="0" data-tog aria-expanded="'+open+'"';
     html +=
       '<div class="list'+(open?'':' collapsed')+(playing?' list--playing':'')+'" data-pl="'+esc(p.id)+'">'+
         '<div class="list__head'+headAttr+'>'+
-          '<span class="list__grip" role="button" tabindex="0" title="'+esc(T.dragToSort)+'" aria-label="'+esc(T.dragToSort)+'">'+GRIP_SVG+'</span>'+
+          '<span class="list__grip" role="button" tabindex="0" title="'+esc(T.dragToSort)+'" aria-label="'+esc(named(T.dragToSort, p.name))+'">'+GRIP_SVG+'</span>'+
           listIcon(LI.playlist)+
           '<span class="list__name"'+nameAttr+'>'+esc(p.name)+'</span>'+
           '<span class="list__badge" title="'+esc(T.songs(count)+(caching>0&&!isOff("youtube")?' · '+T.caching(caching):''))+'">'+count+'</span>'+
@@ -132,12 +126,12 @@ export function renderPlaylists(withTracks){
             stateHtml+
             // Repeat and shuffle per playlist, only with more than 2 songs (pointless with 1–2).
             (count > 2
-              ? '<button type="button" class="btn btn--icon pl-mode'+(loopOn?' on':'')+'" data-pl-mode="loop" data-pl="'+esc(p.id)+'" aria-pressed="'+loopOn+'" title="'+esc(modeText(true, loopOn))+'" aria-label="'+T.repeat+'">'+LOOP_SVG+'</button>'+
-                '<button type="button" class="btn btn--icon pl-mode'+(shufOn?' on':'')+'" data-pl-mode="shuffle" data-pl="'+esc(p.id)+'" aria-pressed="'+shufOn+'" title="'+esc(modeText(false, shufOn))+'" aria-label="'+T.shuffle+'">'+SHUF_SVG+'</button>'
+              ? '<button type="button" class="btn btn--icon pl-mode'+(loopOn?' on':'')+'" data-pl-mode="loop" data-pl="'+esc(p.id)+'" aria-pressed="'+loopOn+'" title="'+esc(modeText(true, loopOn))+'" aria-label="'+esc(named(T.repeat, p.name))+'">'+LOOP_SVG+'</button>'+
+                '<button type="button" class="btn btn--icon pl-mode'+(shufOn?' on':'')+'" data-pl-mode="shuffle" data-pl="'+esc(p.id)+'" aria-pressed="'+shufOn+'" title="'+esc(modeText(false, shufOn))+'" aria-label="'+esc(named(T.shuffle, p.name))+'">'+SHUF_SVG+'</button>'
               : '')+
-            sourceButton(p.id, isCurrent, playing)+
+            sourceButton(p.id, isCurrent, playing, p.name)+
             '<div class="pl-menu">'+
-              '<button type="button" class="btn btn--icon" data-menu="'+esc(p.id)+'" title="'+T.more+'" aria-label="'+T.more+'" aria-haspopup="true" aria-expanded="false">'+DOTS_SVG+'</button>'+
+              '<button type="button" class="btn btn--icon" data-menu="'+esc(p.id)+'" title="'+T.more+'" aria-label="'+esc(named(T.more, p.name))+'" aria-haspopup="true" aria-expanded="false">'+DOTS_SVG+'</button>'+
               '<div class="pl-menu__pop" role="menu">'+
                 (count > 2 ? modeItemHtml("shuffle", p.id, shufOn) + modeItemHtml("loop", p.id, loopOn) : '')+
                 menuItemHtml(EDIT_SVG, T.rename, 'data-rename="'+esc(p.id)+'"')+
@@ -204,12 +198,14 @@ export function startRename(id){
   nameEl.replaceWith(input);
   input.focus(); input.select();
   let done = false;
-  const commit = async (save) => {
+  // `keyboard`: the focus goes back to where renaming started; a click elsewhere has moved it already.
+  const commit = async (save, keyboard) => {
     if (done) return; done = true;
     const val = input.value.trim();
     // Put the name back in place: without a change the HTML equals the last state and nothing would
     // rebuild the card.
     input.replaceWith(nameEl);
+    if (keyboard) card.querySelector("[data-menu]").focus({ preventScroll: true });
     if (save && val && val !== cur){
       // Optimistic: new name at once in cache and UI, reverted with a notice on error.
       const p = state.playlists.find(x => x.id === id);
@@ -221,8 +217,8 @@ export function startRename(id){
     loadPlaylists();
   };
   input.addEventListener('keydown', e => {
-    if (e.key === 'Enter'){ e.preventDefault(); commit(true); }
-    else if (e.key === 'Escape'){ e.preventDefault(); commit(false); }
+    if (e.key === 'Enter'){ e.preventDefault(); commit(true, true); }
+    else if (e.key === 'Escape'){ e.preventDefault(); commit(false, true); }
   });
   input.addEventListener('blur', () => commit(true));
   input.addEventListener('click', e => e.stopPropagation());

@@ -2,7 +2,8 @@
    server only names ids. */
 import { T } from "./i18n.js";
 
-const methodName = m => T.start.methods[m.key] || m.key;
+/** Without its angles, e.g. "Türkiye, Diyanet". */
+export const methodName = m => T.start.methods[m.key] || m.key;
 /** Name and angles, e.g. "Türkiye, Diyanet (18° / 17°)". */
 export const methodLabel = m => methodName(m) + " (" + m.fajr_angle + "° / " + (m.isha_minutes ? T.start.calc.after(m.isha_minutes) : m.isha_angle + "°") + ")";
 

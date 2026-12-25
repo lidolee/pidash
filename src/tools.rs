@@ -6,10 +6,15 @@ pub mod ytgate;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::process::Command;
 
-pub use self::ytgate::{Denied, Purpose, YtGate};
+pub use self::ytgate::{Purpose, Refusal, YtGate};
+
+/// Time limit for a tool that a request waits for. Shorter than the limit of the request itself
+/// ([`crate::router::REQUEST_LIMIT`]), so that the user learns what did not answer.
+pub const IN_REQUEST: Duration = Duration::from_secs(15);
 
 /// Paths of the external tools. Injectable so that tests can use a fake yt-dlp without changing
 /// the process environment.
@@ -92,7 +97,7 @@ impl Tools {
 
     /// `yt-dlp` command if the gate allows the start (which it then counts). Refused = no
     /// process.
-    pub fn ytdlp(&self, purpose: Purpose) -> Result<Command, Denied> {
+    pub fn ytdlp(&self, purpose: Purpose) -> Result<Command, Refusal> {
         self.gate.admit(purpose)?;
         Ok(self.ytdlp_cmd())
     }

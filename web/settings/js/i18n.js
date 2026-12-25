@@ -1,6 +1,6 @@
-/* i18n.js – the texts in the chosen language. They live in i18n/en.js and i18n/de.js with the same
-   keys (checked in i18n.test.ts); the page loads only one of them, before the modules. How to add
-   texts: docs/i18n.md.
+/* i18n.js – the texts in the chosen language. Each language has a file in i18n/ with the
+   same keys (checked in i18n.test.ts); the page loads only one of them, before the modules. How to
+   add texts or a language: docs/i18n.md.
 
    T.key             fixed text
    T.key(value)      text with one placeholder

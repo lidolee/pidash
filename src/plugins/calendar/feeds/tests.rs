@@ -2,7 +2,7 @@ use axum::http::Method;
 use axum::routing::get;
 use chrono::TimeDelta;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
 
 use super::*;
@@ -116,6 +116,22 @@ async fn a_failing_source_keeps_its_events_and_the_others_carry_on() {
         Vec::<String>::new(),
         "empty, not unknown"
     );
+}
+
+#[tokio::test]
+async fn an_unreadable_file_keeps_its_calendars() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("calendars.txt");
+    assert!(read_links(&file).unwrap().is_empty(), "missing");
+    std::fs::write(&file, b"# Familie M\xfcller\nhttps://h/a\nhttps://h/a\n").unwrap();
+    assert_eq!(read_links(&file).unwrap(), ["https://h/a"], "Latin-1");
+
+    let state = of(&test_state().0);
+    let read = links_or_known(&state, read_links(&file));
+    sync(&state, read);
+    let unreadable = read_links(dir.path());
+    assert!(unreadable.is_err());
+    assert_eq!(links_or_known(&state, unreadable), ["https://h/a"]);
 }
 
 /// curl would otherwise expand `[1-3]` and `{a,b}` into several requests.

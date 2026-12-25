@@ -147,6 +147,8 @@ pub(crate) trait Plugin: std::any::Any + Send + Sync + 'static {
     fn time_of(&self, s: &Settings, date: NaiveDate, name: &str) -> Option<DateTime<Tz>> { None }
     /// Why a restart or an update must wait, and until when.
     fn busy_until(&self, state: &AppState, now: DateTime<Utc>, margin: i64) -> Option<String> { None }
+    /// Does it play on this Bluetooth speaker, besides the chosen one? Then it stays paired.
+    fn uses_speaker(&self, state: &AppState, address: &str) -> bool { false }
 
     // ---------- What it lends to the core: sources, sound, lamps ----------
 
@@ -174,7 +176,7 @@ pub(crate) trait Plugin: std::any::Any + Send + Sync + 'static {
 | `playback.rs` | `start_feed(state, source)` selects a source with a feed and remembers what played before; `stop_feed(state, only)` returns to it. The sleep timer and Sunrise TV stop through these and name no plugin |
 | `now_playing.rs` | The now-playing answer. `part(&dto)` turns the part of a plugin into JSON with its fields in their order; `push(state)` sends the answer to the pages when a plugin's part has changed |
 | `announce.rs` | `FAJR`, `SALAWAT`, `FRIDAY_MORNING`: the names of times and announcements that a plugin other than the one announcing them may follow |
-| `output.rs` | `Output`: `opener`, `level`, `level_now`, `set_level`, `connected`, `listeners`, `delay_ms`, `more`, `unreachable` (what the owner is told while it does not answer), `watch`. The engine, the volume routes and the problem checks talk to `AppState.output` only |
+| `output.rs` | `Output`: `opener`, `level`, `level_now`, `set_level`, `connected`, `listeners`, `delay_ms`, `more`, `owed` (a level the speaker still has to get), `unreachable` (what the owner is told while it does not answer), `watch`. The engine, the volume routes and the problem checks talk to `AppState.output` only |
 
 `media_source`, `output` and `fetcher` get no state, because the audio engine asks before the state exists.
 The engine is started with the feeds and with the way to open its device; it reads neither from a plugin itself.
@@ -224,11 +226,11 @@ can leave each of them out.
 | Plugin (`id`) | Needs on the device | Hook | Without it |
 |---|---|---|---|
 | Prayer times (`prayer`) | `pidash-sounds` for the recordings, or your own files in `/var/lib/pidash/assets` | none | The times are shown. The list of problems says “… will not be heard: its sound is missing or damaged.” |
-| Snapcast (`snapcast`) | The program `snapserver` on the search path (package `snapserver`). The audio chain also uses `snapclient` and PipeWire | `unavailable` | “Its package is not installed”. The sound plays on the speaker of the device |
-| YouTube (`youtube`) | yt-dlp: `pidash-ytdlp`, which `pidash-youtube` brings; otherwise `yt-dlp` on the search path or `PIDASH_YTDLP` | `unavailable` | “Its package is not installed” |
-| Mecca (`mecca`) | yt-dlp as above, and the plugin `prayer` | `unavailable`, `needs` | “Its package is not installed”. With yt-dlp but with prayer times off: `Turn on “Prayer Times” first` |
+| Snapcast (`snapcast`) | The programs `snapserver` and `snapclient` in the same directory of the search path (packages of the same names). The audio chain also uses PipeWire | `unavailable` | “Not installed on this device”. The sound plays on the speaker of the device |
+| YouTube (`youtube`) | yt-dlp: `pidash-ytdlp`, which `pidash-youtube` brings; otherwise `yt-dlp` on the search path or `PIDASH_YTDLP` | `unavailable` | “Not installed on this device” |
+| Mecca (`mecca`) | yt-dlp as above, and the plugin `prayer` | `unavailable`, `needs` | “Not installed on this device”. With yt-dlp but with prayer times off: `Turn on “Prayer Times” first` |
 | Live TV (`livetv`) | yt-dlp for videos from YouTube. Stations of the built-in list play from the broadcaster without it | none | Adding a video answers 503 with `yt-dlp: …` and the reason |
-| IKEA (`ikea`), Philips Hue (`hue`) | `pidash-lights`: the lamp service `dirigera-daemon`, which needs `python3` | `unavailable` | “Its package is not installed”. With the package, while the service does not answer, pairing a hub answers 503 “Lights are offline” |
+| IKEA (`ikea`), Philips Hue (`hue`) | `pidash-lights`: the lamp service `dirigera-daemon`, which needs `python3` | `unavailable` | “Not installed on this device”. With the package, while the service does not answer, pairing a hub answers 503 “Lights are offline” |
 | Sunrise TV (`sunrise`) | No package. Each wall display needs the browser extension from `extensions/sunrise-tv` and an account | none | The row says “Not set up yet” while nothing of it is stored (`setup.rs`) |
 | Weather, Calendar, Samsung displays, Desk | No package | none | |
 
@@ -344,7 +346,7 @@ Dependencies point downwards only. What two parts need lies below both, never in
 
 | Rule | How it is held |
 |---|---|
-| The core names no plugin | The plugin modules are private to `plugins.rs`, so the compiler refuses it. `the_core_names_no_further_feature` also scans the core for the names of the feature modules; its list of exceptions is empty |
+| The core names no plugin | The plugin modules are private to `plugins.rs`, so the compiler refuses it |
 | No plugin names another | `no_plugin_names_another` |
 | The lamp service client names no hub | `the_lamp_client_names_no_hub` |
 | ffmpeg is a base tool | It has a package of its own, `pidash-ffmpeg`, which `pidash` requires. Radio plays without any optional package |
@@ -373,7 +375,7 @@ The same helper serves two more requests, again empty files with fixed names:
 | File | What the helper does | Asked by |
 |---|---|---|
 | `/run/pidash/restart` | `systemctl restart pidash.service`, at most every 5 s | A restore, a switch, the database being usable again |
-| `/var/lib/pidash/forget-hubs` | Stops the lamp service, deletes the keys and addresses of the hubs, starts it again | `pidash login-reset`, which also runs while the service is stopped, hence next to the database |
+| `/var/lib/pidash/forget-hubs` | Stops the lamp service, deletes the keys and addresses of the hubs, starts it again. The groups in `groups.json` stay | `pidash login-reset`, which also runs while the service is stopped, hence next to the database |
 
 - **Restart.** After an exit with an error systemd waits longer each time, up to a minute, and a healthy
   run does not reset that; after `systemctl restart` it does not wait. If the helper does not come within

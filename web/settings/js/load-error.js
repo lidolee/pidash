@@ -5,11 +5,22 @@ import { esc, setBoxHtml } from "./dom.js";
 
 const loaders = new Map();   // data-retry -> loader
 
-/** Shows the error in the box; `load` runs again on a click on Retry. */
-export function showLoadError(box, name, what, load){
+/** The error as HTML; `load` runs again on a click on Retry. */
+export function loadErrorHtml(name, what, load){
   loaders.set(name, load);
-  setBoxHtml(box, '<div class="load-err" role="alert"><span class="err">'+esc(T.loadFailed(what))+'</span>'+
-    '<button type="button" class="btn" data-retry="'+esc(name)+'">'+esc(T.retry)+'</button></div>');
+  return '<div class="load-err" role="alert"><span class="err">'+esc(T.loadFailed(what))+'</span>'+
+    '<button type="button" class="btn" data-retry="'+esc(name)+'">'+esc(T.retry)+'</button></div>';
+}
+/** Shows the error in the box, in place of its content. */
+export const showLoadError = (box, name, what, load) => setBoxHtml(box, loadErrorHtml(name, what, load));
+
+/** What a load that failed leaves on the page. One that a newer load aborted leaves everything to it;
+ *  content that is already there (`filled`) stays, and only without any the error is shown. Returns
+ *  what revealAfter (nav.js) wants to know: `false` = failed. */
+export function failedLoad(e, filled, box, name, what, load){
+  if (e.aborted) return;
+  if (!filled) showLoadError(box, name, what, load);
+  return false;
 }
 
 /** Click on Retry; `true` if it belonged here. */

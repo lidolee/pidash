@@ -37,6 +37,15 @@ export function handlePlayerClick(e){
   return false;
 }
 
+/** Enter or Space on the title of a song row plays it, like a click on the row. */
+export function handleRowKey(e){
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const row = e.target.closest(".trk__title[role=button]")?.closest(".tracks .trk[data-yt]");
+  if (!row) return;
+  e.preventDefault();
+  playTrack(row);
+}
+
 /** A click on a row (not on its grip) plays the song or station; `true` if it was one. */
 export function handleRowClick(e){
   // Station row (radio, Live TV, Sunrise): like the play button; what is playing keeps playing.

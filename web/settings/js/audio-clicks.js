@@ -6,6 +6,7 @@ import { api } from "./api.js";
 import { modeText } from "./format.js";
 import { openModal } from "./modal.js";
 import { closeMenus } from "./menu.js";
+import { showThenSend } from "./optimistic.js";
 import { state, openTracks } from "./state.js";
 import { syncToggles, loadAmbient } from "./ambient.js";
 import { onClick } from "./clicks.js";
@@ -28,24 +29,23 @@ async function toggleMode(modeBtn){
   modesBusy.add(mode+id);
   closeMenus();
   const p = state.playlists.find(x => x.id === id) || {};
-  const prev = mode === "loop" ? p.loop !== false : p.shuffle !== false;
-  const prevAmb = state.amb[mode];
-  const apply = on => {
-    p[mode] = on;
+  const change = { [mode]: p[mode] === false };   // never set = on
+  const paint = () => {
+    const on = p[mode] !== false;
     // The button in the head and the entry in the menu (phone) show the same state.
     const text = modeText(mode === "loop", on);
     for (const b of document.querySelectorAll('[data-pl-mode="'+mode+'"][data-pl="'+ytSel(id)+'"]')){
       if (b.hasAttribute("aria-checked")){ b.setAttribute("aria-checked", String(on)); b.lastElementChild.textContent = text; }
       else { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); b.title = text; }
     }
-    if (state.amb.source === id){ state.amb[mode] = on; syncToggles(); }
+    syncToggles();
   };
-  api.cancel("ambient"); api.cancel("playlists");
-  apply(!prev);
-  const r = await api.mutate(T.what.modes, "POST", "/api/v1/playlists/"+encodeURIComponent(id)+"/modes", {[mode]: !prev});
-  if (!r.ok){ apply(prev); if (state.amb.source === id) state.amb[mode] = prevAmb; syncToggles(); }
+  const ok = await showThenSend([[p, change], ...state.amb.source === id ? [[state.amb, change]] : []], {
+    paint, polls: ["ambient", "playlists"],
+    send: async () => (await api.mutate(T.what.modes, "POST", "/api/v1/playlists/"+encodeURIComponent(id)+"/modes", change)).ok,
+  });
   modesBusy.delete(mode+id);
-  if (r.ok && state.amb.source === id){ await loadAmbient(); syncToggles(); }
+  if (ok && state.amb.source === id){ await loadAmbient(); syncToggles(); }
   loadPlaylists();
 }
 

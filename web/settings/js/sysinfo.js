@@ -4,7 +4,7 @@
    never turned into "0.0". */
 import { T } from "./i18n.js";
 import { $, esc, mutedBox, setBoxHtml } from "./dom.js";
-import { n1, fmtDay, fmtUptime } from "./format.js";
+import { n1, fmtDay, fmtUptime, version } from "./format.js";
 import { api } from "./api.js";
 
 function sysLevel(p){ return p > 90 ? "danger" : (p > 75 ? "warn" : "ok"); }
@@ -27,12 +27,14 @@ function sysTile(label, numText, unit, pct, sub){
     bar + subEl +
   '</div>';
 }
+let drawn = false;
 export async function loadSystem(){
   const box = $("sys-box");
   let d;
   try { d = await api.getLatest("system", "/api/v1/system"); }
   catch(e){
-    if (e.aborted) return;
+    if (e.aborted || (drawn && !e.lasting)) return;   // a dropout: the last values stay
+    drawn = false;
     // /proc unreadable -> 503 in the {"error":{"message":…}} envelope.
     setBoxHtml(box, mutedBox(e.status ? (e.message || ("HTTP " + e.status)) : T.netLoadFailed));
     return;
@@ -40,6 +42,7 @@ export async function loadSystem(){
   const status = await api.getLatest("disk", "/api/v1/status").catch(() => null), disk = status && status.media_disk;
   const media = disk ? n1(disk.avail_bytes / 1e9) + " " + T.kpi.free : T.notAvailable;
   if (!d || typeof d !== "object"){ setBoxHtml(box, mutedBox(T.unreadable)); return; }
+  drawn = true;
   // `null` stays "n/a": every source is independent.
   const tempNa = (d.temp_celsius == null);
   const memSub = (d.mem_used_mb == null || d.mem_total_mb == null)
@@ -59,7 +62,7 @@ export async function loadSystem(){
     '</div>');
   const det = $("sys-details");
   if (det) setBoxHtml(det, '<dl class="sysdl">' +
-    sysRow(T.sys.pidash, d.version) +
+    sysRow(T.sys.pidash, version(d.version)) +
     sysRow(T.sys.rollout, d.deployed_at != null ? fmtDay(d.deployed_at) : null) +
     sysRow(T.sys.os, d.os) +
     sysRow(T.sys.kernel, d.kernel) +

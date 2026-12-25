@@ -2,6 +2,7 @@
 // script runs as in the browser (vm context) and the exported function is tested directly,
 // without DOM or hls.js.
 import { createContext, runInContext } from "node:vm";
+import { eq } from "./fakes.ts";
 
 const SRC = Deno.readTextFileSync(new URL("../../web/livetv.js", import.meta.url));
 
@@ -17,11 +18,6 @@ function load(): any {
 
 const L = load();
 
-function eq(a: unknown, b: unknown, msg = "") {
-  if (JSON.stringify(a) !== JSON.stringify(b)) {
-    throw new Error(`${msg} expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
-  }
-}
 function near(a: number, b: number, eps = 1e-9, msg = "") {
   if (Math.abs(a - b) > eps) throw new Error(`${msg} expected ${b}, got ${a}`);
 }

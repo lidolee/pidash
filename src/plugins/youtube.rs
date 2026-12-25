@@ -160,7 +160,10 @@ impl Plugin for Youtube {
 
     /// Before any request can create a playlist: those that waited while nothing fetched.
     fn start(self: Arc<Self>, state: &Arc<AppState>) {
-        *self.fetch.waiting.lock() = never_synced(&state.db);
+        match never_synced(&state.db) {
+            Ok(waiting) => *self.fetch.waiting.lock() = waiting,
+            Err(e) => tracing::error!(error = %e, "could not read the playlists"),
+        }
     }
 
     /// The download worker: works through the persistent queue (tracks without a file), continues

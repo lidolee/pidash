@@ -3,7 +3,7 @@
 //!
 //! The lights daemon reports the hubs (only it has access to their keys); the last known state is
 //! kept here, so an outage shows as an outage. The desk counts from the first report of its
-//! routine, the speaker from its first connection, displays while their list is not empty, and
+//! routine, the speaker from its first connection until it is removed, displays while their list is not empty, and
 //! Sunrise TV is switched on by a person.
 
 use serde::{Deserialize, Serialize};
@@ -55,14 +55,9 @@ impl Setup {
 }
 
 pub fn get(db: &Db) -> Setup {
-    match db::try_kv_get(db, KV) {
-        Ok(Some(raw)) => serde_json::from_str(&raw).unwrap_or_default(),
-        // First start with this version: whoever already uses something keeps it.
-        Ok(None) => {
-            let found = already_used(db);
-            save(db, found);
-            found
-        }
+    let read = remember_already_used(db).and_then(|()| db::try_kv_get(db, KV));
+    match read {
+        Ok(raw) => parse(raw),
         Err(e) => {
             tracing::error!(error = %e, "cannot read the configured devices");
             Setup::default()
@@ -70,21 +65,50 @@ pub fn get(db: &Db) -> Setup {
     }
 }
 
-fn save(db: &Db, s: Setup) {
-    if let Ok(raw) = serde_json::to_string(&s) {
-        db::kv_set(db, KV, &raw);
-    }
-}
-
-/// Changes the state; only writes if it is different.
+/// Changes the state; only writes if it is different. If it cannot be read, nothing is written:
+/// a value without the other devices would make them disappear.
 pub fn update(db: &Db, f: impl FnOnce(&mut Setup)) -> Setup {
-    let old = get(db);
-    let mut new = old;
-    f(&mut new);
-    if new != old {
-        save(db, new);
+    let mut new = Setup::default();
+    let done = remember_already_used(db).and_then(|()| {
+        db::try_kv_update(db, KV, |old| {
+            new = parse(old);
+            f(&mut new);
+            entry(new)
+        })
+    });
+    if let Err(e) = done {
+        tracing::error!(error = %e, "cannot change the configured devices");
+        return get(db);
     }
     new
+}
+
+fn parse(raw: Option<String>) -> Setup {
+    let Some(raw) = raw else {
+        return Setup::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_else(|e| {
+        tracing::error!(error = %e, "the configured devices are not readable, starting over");
+        Setup::default()
+    })
+}
+
+fn entry(s: Setup) -> Vec<(String, String)> {
+    let raw = serde_json::to_string(&s).ok();
+    raw.map(|raw| (KV.to_string(), raw)).into_iter().collect()
+}
+
+/// First start with this version: whoever already uses something keeps it.
+fn remember_already_used(db: &Db) -> db::DbResult<()> {
+    if db::try_kv_get(db, KV)?.is_some() {
+        return Ok(());
+    }
+    // Looked up before the write lock; somebody else may have stored a state meanwhile.
+    let found = already_used(db);
+    db::try_kv_update(db, KV, |old| match old {
+        Some(_) => Vec::new(),
+        None => entry(found),
+    })
 }
 
 /// Asks the lights daemon which hubs are paired.
@@ -241,6 +265,42 @@ mod tests {
         assert!(!get(&db).desk, "traces only count on the first start");
         assert!(update(&db, |s| s.sunrise = true).sunrise);
         assert!(get(&db).sunrise);
+    }
+
+    /// Whoever reports at the same moment is not forgotten.
+    #[test]
+    fn changes_at_the_same_time_are_all_kept() {
+        let db = db::open_in_memory();
+        for _ in 0..50 {
+            update(&db, |s| *s = Setup::default());
+            std::thread::scope(|t| {
+                t.spawn(|| update(&db, |s| s.hue = true));
+                t.spawn(|| update(&db, |s| s.speaker = true));
+                t.spawn(|| update(&db, |s| s.displays = true));
+            });
+            let s = get(&db);
+            assert!(s.hue && s.speaker && s.displays, "{s:?}");
+        }
+    }
+
+    /// A failed read is not "nothing is set up": what is stored stays.
+    #[test]
+    fn an_unreadable_state_is_not_overwritten() {
+        let db = db::open_in_memory();
+        update(&db, |s| s.desk = true);
+        let store_as = |kind: &str| {
+            let sql = format!("UPDATE kv SET value=CAST(value AS {kind})");
+            db.lock().execute_batch(&sql).unwrap();
+        };
+        store_as("BLOB");
+        update(&db, |s| s.hue = true);
+        store_as("TEXT");
+        let s = get(&db);
+        assert!(s.desk && !s.hue, "{s:?}");
+        // One that is damaged is replaced by what is reported from now on.
+        db::kv_set(&db, KV, "{");
+        assert!(update(&db, |s| s.ikea = true).ikea);
+        assert!(get(&db).ikea);
     }
 
     #[test]

@@ -224,6 +224,10 @@ async fn api_sleep_set(
             }
         }
     };
+    if cmd == player::SleepCmd::EndOfTrack && state.plan.read().stream.is_some() {
+        let why = "Only a song has an end to wait for. Please choose a number of minutes.";
+        return Err(AppError::Conflict(why.into()));
+    }
     let status = player::sleep_set(&state, cmd);
     // The other open pages show the timer too.
     state.notify_playlists_changed("sleep");
@@ -364,6 +368,21 @@ mod tests {
         .await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["remaining_secs"], json!(null));
+    }
+
+    /// Radio and Live TV never end by themselves: the timer would wait all night.
+    #[tokio::test]
+    async fn end_of_track_needs_a_song() {
+        let a = TestApp::new();
+        let set = || {
+            let body = Some(json!({"end_of_track": true}));
+            request(&a.router, Method::POST, "/api/v1/audio/sleep", body)
+        };
+        assert_eq!(set().await.0, StatusCode::OK);
+        a.state.plan.write().stream = Some("http://radio".into());
+        let (s, v) = set().await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        assert_eq!(v["error"]["code"], "sleep_needs_song", "{v}");
     }
 
     #[tokio::test]

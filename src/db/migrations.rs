@@ -103,7 +103,7 @@ const MIGRATIONS: &[Migration] = &[
     },
     // Download queue and library: error reason and attempt counter per track (failed
     // downloads stay visible), index for "who still uses this yt_id" (reference counting of
-    // the shared library) and for the queue query.
+    // the shared library, and marking every row of a finished video).
     Migration {
         version: 8,
         statements: &[

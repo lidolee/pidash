@@ -26,7 +26,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return OUT + "/tree/" + path.lstrip("/")
 
     def log_message(self, *args):
-        pass
+        # A line in the journal each time a device asks what there is.
+        if self.path.endswith("/repomd.xml"):
+            print("asked for the list of packages", flush=True)
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 443), Handler)

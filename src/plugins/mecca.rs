@@ -21,7 +21,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::routing::get;
@@ -30,7 +30,7 @@ use chrono::{DateTime, Datelike, Utc, Weekday};
 use parking_lot::Mutex;
 
 use super::{Plugin, Plugins, Task};
-use crate::announce::{FAJR, FRIDAY_MORNING, SALAWAT};
+use crate::announce::{is_call, FAJR};
 use crate::config::Settings;
 use crate::hhmm::{at_hhmm, hhmm_valid};
 use crate::media::feed::Feed;
@@ -49,8 +49,6 @@ const HLS_ROUTE: &str = "/livetv/mecca";
 const LEAD: i64 = 120;
 /// The engine may still begin the call this long after its time.
 const LATE: i64 = 10;
-/// Bridges the 5 s of silence between adhan and salawat.
-const GAP: Duration = Duration::from_secs(7);
 /// Interval of the silent attempts (hours without success on a Friday: four calls per hour).
 const SLOW_RETRY: Duration = Duration::from_secs(900);
 
@@ -80,8 +78,6 @@ struct Now {
     friday: bool,
     /// A call to prayer is imminent.
     near: bool,
-    /// Until this point the adhan still counts, because salawat follows.
-    hold: Option<Instant>,
 }
 
 /// `mecca` block of the Now Playing DTO; absent while there is no picture.
@@ -187,14 +183,12 @@ impl Plugin for Mecca {
     }
 }
 
-/// Is an adhan or salawat playing (also as a test)? The Friday morning audio is neither.
+/// Is an adhan or salawat playing (also as a test), or the silence between the two? The Friday
+/// morning audio is neither.
 fn calling(state: &AppState) -> bool {
     let np = state.now_playing.read();
-    np.event.as_deref().is_some_and(is_call)
-}
-
-fn is_call(label: &str) -> bool {
-    !FRIDAY_MORNING.contains(&label)
+    let label = np.event.as_deref().or(np.event_next.as_deref());
+    label.is_some_and(is_call)
 }
 
 /// Has someone selected a source with a picture or the picture of a plugin themselves?
@@ -232,11 +226,6 @@ fn step(state: &Ctx, now: DateTime<Utc>, trusted: impl Fn() -> bool) {
     let on = s.show_mecca_live && validate_youtube_url(&s.mecca_url).is_ok();
     let friday = on && friday_from_fajr(&state.plugins, &s, now) && trusted();
     let near = on && call_near(&state.plugins, &s, now) && trusted();
-    let salawat_follows = {
-        let np = state.now_playing.read();
-        let label = np.event.as_deref();
-        label.map(|l| s.enable_salawat && !np.event_test && is_call(l) && l != SALAWAT)
-    };
     let mut n = mecca.now.lock();
     n.friday = friday;
     if near && !n.near {
@@ -245,12 +234,7 @@ fn step(state: &Ctx, now: DateTime<Utc>, trusted: impl Fn() -> bool) {
         mecca.tv.user_click(ID);
     }
     n.near = near;
-    match salawat_follows {
-        Some(true) => n.hold = Some(Instant::now() + GAP),
-        Some(false) => n.hold = None,
-        None => {}
-    }
-    let want = on && (calling(state) || n.holding() || (friday && !other_picture(state)) || near);
+    let want = on && (calling(state) || (friday && !other_picture(state)) || near);
     let want = want.then(|| Want {
         id: ID.into(),
         url: s.mecca_url.trim().into(),
@@ -262,12 +246,6 @@ fn step(state: &Ctx, now: DateTime<Utc>, trusted: impl Fn() -> bool) {
     }
 }
 
-impl Now {
-    fn holding(&self) -> bool {
-        self.hold.is_some_and(|t| Instant::now() < t)
-    }
-}
-
 impl Mecca {
     /// What the wall displays load and show now; `None` = no picture.
     fn dto(&self, state: &AppState) -> Option<MeccaDto> {
@@ -275,7 +253,7 @@ impl Mecca {
         let n = self.now.lock();
         Some(MeccaDto {
             hls_url: format!("{HLS_ROUTE}/{PLAYLIST}?g={}", st.generation),
-            show: calling(state) || n.holding() || (n.friday && !other_picture(state)),
+            show: calling(state) || (n.friday && !other_picture(state)),
         })
     }
 }

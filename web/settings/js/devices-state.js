@@ -5,6 +5,9 @@ import { api } from "./api.js";
 import { every } from "./tick.js";
 import { lists } from "./lists.js";
 import { isOff } from "./plugins.js";
+import { T } from "./i18n.js";
+import { $, setBoxHtml } from "./dom.js";
+import { failedLoad } from "./load-error.js";
 
 const root = document.documentElement, off = root.dataset.off;
 /* One entry per set of plugins that are off: right after switching, the last state would show their devices. */
@@ -25,16 +28,26 @@ function names(d){
 /** What the server keeps of a display (PUT /api/v1/displays); GET also reports its state. */
 export const displayEntry = ({ id, name, host, port, display_id, room }) => ({ id, name, host, port, display_id, room });
 
+const RETRY_MS = 5000;
+let retry = null;
 /** Fetch the state again; without a response the last one stays. */
 export async function loadDevices(){
-  let d = null;
-  try { d = await api.getLatest("devices-setup", "/api/v1/devices"); }
-  catch(e){ if (e.aborted) return; }
-  const now = d && typeof d === "object" ? names(d)
-    : root.dataset.has || "";
-  const changed = root.dataset.has !== now;
+  clearTimeout(retry);
+  let d;
+  try {
+    d = await api.getLatest("devices-setup", "/api/v1/devices");
+    if (!d || typeof d !== "object") throw new Error(T.errBadResponse);
+  } catch(e){
+    if (e.aborted || root.dataset.has != null) return;
+    // A new browser: not knowing is not the same as having none. The pages of the devices say so.
+    for (const box of ["devices-wait", "devices"].map($).filter(Boolean)) failedLoad(e, false, box, "device-list", T.load.devices, loadDevices);
+    retry = setTimeout(loadDevices, RETRY_MS);
+    return;
+  }
+  if ($("devices-wait")) setBoxHtml($("devices-wait"), "");   // the setup wizard has no such page
+  const now = names(d), changed = root.dataset.has !== now;
   root.dataset.has = now;
-  try { if (d) localStorage.setItem(KEY, now); } catch(_e){ /* only applies to this session */ }
+  try { localStorage.setItem(KEY, now); } catch(_e){ /* only applies to this session */ }
   if (changed) lists.devices();
 }
 

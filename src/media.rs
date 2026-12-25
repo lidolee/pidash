@@ -7,7 +7,7 @@ pub mod pipeline;
 
 use std::sync::Arc;
 
-use crate::db::DbResult;
+use crate::db::{Db, DbResult};
 use crate::AppState;
 
 /// A source of the player that brings its own sound through a [`feed::Feed`] instead of files or
@@ -22,7 +22,7 @@ pub(crate) trait MediaSource: Send + Sync + 'static {
     /// Name for the now-playing answer; none for an id it does not know.
     fn title(&self, state: &AppState, id: &str) -> Option<String>;
     /// May it go on after a restart without anyone asking for it?
-    fn resumes(&self, id: &str) -> bool;
+    fn resumes(&self, db: &Db, id: &str) -> bool;
     /// Someone selected `id`, or left these sources (`None`): wakes the pipeline.
     fn selected(&self, id: Option<&str>);
 }

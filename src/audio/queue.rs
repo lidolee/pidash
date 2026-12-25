@@ -3,17 +3,16 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::state::{UpNext, UPCOMING_MAX};
+use super::state::UPCOMING_MAX;
 
 /// Index of the queue entry to remove: `index` if `file` is there, otherwise the first entry with
 /// that name.
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 pub fn queue_remove_index(queue: &[PathBuf], index: usize, file: &str) -> Option<usize> {
-    let name = |p: &PathBuf| p.file_name().and_then(|s| s.to_str()).map(str::to_string);
-    if queue.get(index).and_then(name).as_deref() == Some(file) {
+    if queue.get(index).is_some_and(|p| name_of(p) == file) {
         return Some(index);
     }
-    queue.iter().position(|p| name(p).as_deref() == Some(file))
+    queue.iter().position(|p| name_of(p) == file)
 }
 
 /// The next track enters the sink only this shortly before the end of the current one: gapless, but
@@ -47,48 +46,34 @@ pub fn wants_preload(
     }
 }
 
-/// "Up next" preview: preloaded tracks, then the user's queue, then the playlist from `qidx` (with
-/// repeat and without shuffle it then starts over; with shuffle the list is reshuffled on
-/// wraparound, so the order is still open).
+/// "Up next" preview, as file name and "from the user's queue": preloaded tracks (and the target of
+/// a jump about to be loaded), then the user's queue, then the playlist from `qidx` (with repeat and without shuffle it then starts over; with
+/// shuffle the list is reshuffled on wraparound, so the order is still open). Lazy, because the
+/// engine compares it on every tick and a playlist can be long.
+///
+/// A preloaded track counts as the playlist's even if it came from the queue: it has left the queue
+/// and cannot be removed from there any more.
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
-pub fn upcoming_list(
-    preloaded: &[String],
-    user_queue: &[PathBuf],
-    queue: &[PathBuf],
+pub fn upcoming<'a>(
+    preloaded: impl Iterator<Item = &'a str>,
+    user_queue: impl Iterator<Item = &'a PathBuf>,
+    queue: &'a [PathBuf],
     qidx: usize,
     looping: bool,
     shuffle: bool,
-) -> Vec<UpNext> {
-    let name = |p: &PathBuf| {
-        p.file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string()
-    };
-    let mut out: Vec<UpNext> = preloaded
-        .iter()
-        .map(|f| UpNext {
-            file: f.clone(),
-            queued: false,
-        })
-        .collect();
-    out.extend(user_queue.iter().map(|p| UpNext {
-        file: name(p),
-        queued: true,
-    }));
-    let start = qidx.min(queue.len());
-    out.extend(queue[start..].iter().map(|p| UpNext {
-        file: name(p),
-        queued: false,
-    }));
-    if looping && !shuffle {
-        out.extend(queue[..start].iter().map(|p| UpNext {
-            file: name(p),
-            queued: false,
-        }));
-    }
-    out.truncate(UPCOMING_MAX);
-    out
+) -> impl Iterator<Item = (&'a str, bool)> {
+    let (done, rest) = queue.split_at(qidx.min(queue.len()));
+    let again = if looping && !shuffle { done } else { &[] };
+    preloaded
+        .map(|name| (name, false))
+        .chain(user_queue.map(|p| (name_of(p), true)))
+        .chain(rest.iter().chain(again).map(|p| (name_of(p), false)))
+        .take(UPCOMING_MAX)
+}
+
+/// File name of an entry: unique within a collection (`<yt_id>.mp3`).
+pub(super) fn name_of(p: &Path) -> &str {
+    p.file_name().and_then(|s| s.to_str()).unwrap_or("")
 }
 
 /// How a new [`AmbientPlan`] relates to the one being played. EVERY change only bumps `version`;
@@ -117,9 +102,9 @@ pub enum PlanChange {
 /// Classifies the transition from the plan being played (`cur_*` plus the **unshuffled**
 /// `cur_plan_files` the running queue was built from) to a new plan.
 ///
-/// This relies on appending being **prefix-stable**: [`crate::db::tracks_for`] sorts by `position
-/// IS NULL, position, id`, and the downloader writes existing tracks to dense positions `0..n-1`
-/// and appends new ones at `max_position+1`. Appending therefore gives `new == cur ++ tail`;
+/// This relies on appending being **prefix-stable**: [`crate::db::try_tracks_for`] sorts by
+/// `position IS NULL, position, id`, and a sync writes dense positions `0..n-1` with the new
+/// tracks at the end. Appending therefore gives `new == cur ++ tail`;
 /// reordering and removing break the prefix and become [`PlanChange::Requeue`].
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 pub fn classify_plan_change(
@@ -151,12 +136,33 @@ pub fn classify_plan_change(
     PlanChange::Requeue
 }
 
+/// A track in the sink: the one that plays or a preloaded one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "audio"), allow(dead_code))]
+pub struct Buffered {
+    /// The source that was active when it was loaded.
+    pub source: String,
+    pub path: PathBuf,
+    /// If the decoder knows it. Used to preload shortly before the end ([`wants_preload`]).
+    pub duration: Option<Duration>,
+    /// From the user's queue: a change of the playlist does not concern it, and it says nothing
+    /// about how far the playlist has got.
+    pub queued: bool,
+}
+
+#[cfg_attr(not(feature = "audio"), allow(dead_code))]
+impl Buffered {
+    pub fn name(&self) -> &str {
+        name_of(&self.path)
+    }
+}
+
 /// What the engine does with the sink on [`PlanChange::Requeue`].
 #[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 pub enum SinkAction {
-    /// All buffered tracks (current + preloaded) are still in the plan: the sink stays untouched,
-    /// only the order after them changes. Gapless.
+    /// Nothing in the sink was removed from the plan: it stays untouched, only the order after it
+    /// changes. Gapless.
     Keep,
     /// The current track stays, but the preloaded next one was removed. rodio cannot remove a
     /// single buffered track, so: clear the sink, append the current track again and seek to the
@@ -167,111 +173,113 @@ pub enum SinkAction {
     Advance,
 }
 
+/// How far the playlist has got: the running queue, the index of the next entry, and the tracks in
+/// the sink (current one first).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "audio"), allow(dead_code))]
+pub struct Progress<'a> {
+    pub queue: &'a [PathBuf],
+    pub qidx: usize,
+    pub buffered: &'a [Buffered],
+}
+
+#[cfg_attr(not(feature = "audio"), allow(dead_code))]
+impl<'a> Progress<'a> {
+    /// The playlist's tracks in the sink; those from the user's queue do not count.
+    fn own_tracks(&self) -> impl DoubleEndedIterator<Item = &'a str> {
+        let own = self.buffered.iter().filter(|b| !b.queued);
+        own.map(Buffered::name)
+    }
+
+    /// The last track the playlist has given to the sink, even if it is over and a track from the
+    /// user's queue plays.
+    fn last(&self) -> Option<&'a str> {
+        let given = self.qidx.checked_sub(1).and_then(|i| self.queue.get(i));
+        self.own_tracks().next_back().or(given.map(|p| name_of(p)))
+    }
+
+    /// Index in the new queue `base` at which the playlist continues after `track`. If that was
+    /// removed, with the first of its old successors that is still there, else from the start.
+    fn continue_after(&self, track: Option<&str>, base: &[PathBuf]) -> usize {
+        let at = |n: &str| base.iter().position(|f| name_of(f) == n);
+        let Some(track) = track else { return 0 };
+        if let Some(i) = at(track) {
+            return i + 1;
+        }
+        let mut old = self.queue.iter().map(|p| name_of(p));
+        let _ = old.find(|n| *n == track);
+        old.find_map(at).unwrap_or(0)
+    }
+}
+
 /// New queue after removing or reordering tracks, WITHOUT restarting the current one.
-/// - `files`: the new, UNSHUFFLED plan files; `old_queue`: the current queue (in shuffled order if
-///   shuffle is on); `buffered`: file names in the sink (current one first).
-/// - Shuffle off: continues after the anchor in the NEW plan order, so drag and drop takes effect
-///   at once.
+/// - `files`: the new, UNSHUFFLED plan files; `was`: the queue so far (in shuffled order if shuffle
+///   is on).
+/// - Shuffle off: continues after the last track of the playlist in the NEW plan order, so drag and
+///   drop takes effect at once.
 /// - Shuffle on: the current shuffled order stays (without the removed tracks, new ones at the
 ///   end); deleting a track is no reason to reshuffle.
 ///
-/// Returns `(queue, qidx, action)`; `queue[qidx]` is the next track to enter the sink (for
-/// `ResumeCurrent` AFTER the current one has been appended again).
+/// Returns `(queue, qidx, action)`; `queue[qidx]` is the next track of the playlist to enter the
+/// sink (for `ResumeCurrent` AFTER the current one has been appended again).
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 pub fn requeue_plan(
     files: &[PathBuf],
-    old_queue: &[PathBuf],
-    buffered: &[String],
+    was: Progress,
     shuffle: bool,
 ) -> (Vec<PathBuf>, usize, SinkAction) {
-    let name = |p: &PathBuf| {
-        p.file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string()
-    };
-    let in_new = |n: &str| files.iter().any(|f| name(f) == n);
-    let base: Vec<PathBuf> = if shuffle {
+    let in_new = |n: &str| files.iter().any(|f| name_of(f) == n);
+    let base = if shuffle {
         let mut b: Vec<PathBuf> = Vec::with_capacity(files.len());
-        for f in old_queue.iter().chain(files.iter()) {
-            let n = name(f);
-            if in_new(&n) && !b.iter().any(|x| name(x) == n) {
-                // Take the path from the NEW plan, which is authoritative.
-                if let Some(p) = files.iter().find(|x| name(x) == n) {
-                    b.push(p.clone());
-                }
+        for n in was.queue.iter().chain(files).map(|f| name_of(f)) {
+            // Take the path from the NEW plan, which is authoritative.
+            let path = files.iter().find(|f| name_of(f) == n);
+            if let Some(path) = path.filter(|p| !b.contains(p)) {
+                b.push(path.clone());
             }
         }
         b
     } else {
         files.to_vec()
     };
-    let after = |n: &str| {
-        base.iter()
-            .position(|f| name(f) == n)
-            .map(|i| i + 1)
-            .unwrap_or(0)
+    let removed = |b: &Buffered| !b.queued && !in_new(b.name());
+    let (action, last) = match was.buffered {
+        [current, ..] if removed(current) => (SinkAction::Advance, Some(current.name())),
+        [current, preloaded @ ..] if preloaded.iter().any(removed) => {
+            let own = (!current.queued).then(|| current.name());
+            (SinkAction::ResumeCurrent, own.or(was.last()))
+        }
+        _ => (SinkAction::Keep, was.last()),
     };
-    let Some(cur) = buffered.first() else {
-        return (base, 0, SinkAction::Keep);
-    };
-    if !in_new(cur) {
-        // Current track removed: first successor from the old queue that still exists; if there is
-        // none, start over.
-        let start = old_queue
-            .iter()
-            .position(|f| name(f) == *cur)
-            .and_then(|i| old_queue[i + 1..].iter().map(&name).find(|n| in_new(n)))
-            .and_then(|n| base.iter().position(|f| name(f) == n))
-            .unwrap_or(0);
-        return (base, start, SinkAction::Advance);
-    }
-    if buffered.iter().all(|b| in_new(b)) {
-        let qidx = after(buffered.last().map(String::as_str).unwrap_or(cur));
-        return (base, qidx, SinkAction::Keep);
-    }
-    let qidx = after(cur);
-    (base, qidx, SinkAction::ResumeCurrent)
+    let qidx = was.continue_after(last, &base);
+    (base, qidx, action)
 }
 
-/// New queue after toggling only shuffle, WITHOUT interrupting the current track. `buffered` = file
-/// names already in the sink (current + preloaded, in playback order). Returns `(queue, qidx)`;
-/// `qidx` points to the next entry that is NOT buffered yet.
-/// - Shuffle off: plan order, continuing right AFTER the last buffered track (unknown: from the
-///   start).
-/// - Shuffle on: the buffered tracks first (so they are included in later rounds), the rest
-///   shuffled; continues with the rest.
+/// New queue after toggling only shuffle, WITHOUT interrupting the current track. Returns `(queue,
+/// qidx)`; `qidx` points to the next entry that is NOT buffered yet.
+/// - Shuffle off: plan order, continuing right AFTER the last track of the playlist (unknown: from
+///   the start).
+/// - Shuffle on: the playlist's buffered tracks first (so they are included in later rounds), the
+///   rest shuffled; continues with the rest.
 ///
 /// `mix` is the shuffler (engine: `shuffle_vec`, tests: deterministic).
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 pub fn reshuffle_queue(
     files: &[PathBuf],
-    buffered: &[String],
+    was: Progress,
     shuffle: bool,
     mut mix: impl FnMut(&mut [PathBuf]),
 ) -> (Vec<PathBuf>, usize) {
-    let name = |p: &PathBuf| {
-        p.file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string()
-    };
     if !shuffle {
-        let queue = files.to_vec();
-        let qidx = buffered
-            .last()
-            .and_then(|b| queue.iter().position(|f| name(f) == *b))
-            .map(|i| i + 1)
-            .unwrap_or(0);
-        return (queue, qidx);
+        return (files.to_vec(), was.continue_after(was.last(), files));
     }
-    let mut head: Vec<PathBuf> = buffered
-        .iter()
-        .filter_map(|b| files.iter().find(|f| name(f) == *b).cloned())
+    let mut head: Vec<PathBuf> = was
+        .own_tracks()
+        .filter_map(|b| files.iter().find(|f| name_of(f) == b).cloned())
         .collect();
     let mut rest: Vec<PathBuf> = files
         .iter()
-        .filter(|f| !buffered.contains(&name(f)))
+        .filter(|f| !head.contains(f))
         .cloned()
         .collect();
     mix(&mut rest);
@@ -460,20 +468,41 @@ mod tests {
         );
     }
 
-    fn s(v: &[&str]) -> Vec<String> {
-        v.iter().map(|x| x.to_string()).collect()
+    /// Tracks of the playlist in the sink.
+    fn s(v: &[&str]) -> Vec<Buffered> {
+        v.iter().map(|x| buffered(x, false)).collect()
+    }
+
+    fn buffered(name: &str, queued: bool) -> Buffered {
+        Buffered {
+            source: "pl1".into(),
+            path: PathBuf::from("/m/library").join(name),
+            duration: None,
+            queued,
+        }
+    }
+
+    /// The playlist `queue` with these tracks in the sink; the last one is the last it has given.
+    fn at<'a>(queue: &'a [PathBuf], buffered: &'a [Buffered]) -> Progress<'a> {
+        let last = buffered.iter().rfind(|b| !b.queued).map(Buffered::name);
+        let given = |n| queue.iter().position(|f| name_of(f) == n);
+        Progress {
+            queue,
+            qidx: last.and_then(given).map_or(0, |i| i + 1),
+            buffered,
+        }
     }
 
     #[test]
     fn reshuffle_off_continues_in_plan_order_after_the_current_track() {
         let plan = files(&["a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.mp3"]);
         // c is playing, d is preloaded -> then e, then (repeat) a, b ...
-        let (q, i) = reshuffle_queue(&plan, &s(&["c.mp3", "d.mp3"]), false, |_| {});
+        let (q, i) = reshuffle_queue(&plan, at(&plan, &s(&["c.mp3", "d.mp3"])), false, |_| {});
         assert_eq!(q, plan);
         assert_eq!(i, 4);
         assert_eq!(q[i], PathBuf::from("e.mp3"));
         // Nothing buffered -> from the start.
-        let (_, i0) = reshuffle_queue(&plan, &[], false, |_| {});
+        let (_, i0) = reshuffle_queue(&plan, at(&plan, &[]), false, |_| {});
         assert_eq!(i0, 0);
     }
 
@@ -481,7 +510,9 @@ mod tests {
     fn reshuffle_on_keeps_buffered_tracks_first_and_mixes_the_rest() {
         let plan = files(&["a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.mp3"]);
         // Deterministic "shuffler": reverse.
-        let (q, i) = reshuffle_queue(&plan, &s(&["c.mp3", "d.mp3"]), true, |v| v.reverse());
+        let (q, i) = reshuffle_queue(&plan, at(&plan, &s(&["c.mp3", "d.mp3"])), true, |v| {
+            v.reverse()
+        });
         assert_eq!(q, files(&["c.mp3", "d.mp3", "e.mp3", "b.mp3", "a.mp3"]));
         assert_eq!(i, 2);
         // Every track exactly once (none lost, none duplicated).
@@ -610,8 +641,8 @@ mod tests {
     fn preview_shows_preloaded_then_queue_then_playlist() {
         let q = files(&["a.mp3", "b.mp3", "c.mp3"]);
         let uq = files(&["/m/library/x.mp3"]);
-        let up = upcoming_list(&s(&["b.mp3"]), &uq, &q, 2, true, false);
-        let names: Vec<(&str, bool)> = up.iter().map(|u| (u.file.as_str(), u.queued)).collect();
+        let up = upcoming(["b.mp3"].into_iter(), uq.iter(), &q, 2, true, false);
+        let names: Vec<(&str, bool)> = up.collect();
         assert_eq!(
             names,
             [
@@ -623,11 +654,16 @@ mod tests {
             ]
         );
         // Shuffle + repeat: the order after the end of the list is open -> not shown.
-        let up = upcoming_list(&[], &[], &q, 2, true, true);
-        assert_eq!(up.len(), 1);
+        let rest = |qidx, looping, shuffle| {
+            upcoming([].into_iter(), [].iter(), &q, qidx, looping, shuffle).count()
+        };
+        assert_eq!(rest(2, true, true), 1);
         // Without repeat the list ends.
-        let up = upcoming_list(&[], &[], &q, 3, false, false);
-        assert!(up.is_empty());
+        assert_eq!(rest(3, false, false), 0);
+        // Never more than the preview shows.
+        let long = files(&["a.mp3"; 200]);
+        let up = upcoming([].into_iter(), [].iter(), &long, 0, true, false);
+        assert_eq!(up.count(), UPCOMING_MAX);
     }
 
     #[test]
@@ -686,7 +722,7 @@ mod tests {
         // a is playing, b is preloaded; d is removed.
         let old = lib(&["a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.mp3"]);
         let new = lib(&["a.mp3", "b.mp3", "c.mp3", "e.mp3"]);
-        let (q, i, act) = requeue_plan(&new, &old, &s(&["a.mp3", "b.mp3"]), false);
+        let (q, i, act) = requeue_plan(&new, at(&old, &s(&["a.mp3", "b.mp3"])), false);
         assert_eq!(act, SinkAction::Keep);
         assert_eq!(q, new);
         assert_eq!(q[i], PathBuf::from("/m/library/c.mp3"), "continues after b");
@@ -696,7 +732,7 @@ mod tests {
     fn removing_the_preloaded_track_keeps_the_current_one_playing() {
         let old = lib(&["a.mp3", "b.mp3", "c.mp3"]);
         let new = lib(&["a.mp3", "c.mp3"]);
-        let (q, i, act) = requeue_plan(&new, &old, &s(&["a.mp3", "b.mp3"]), false);
+        let (q, i, act) = requeue_plan(&new, at(&old, &s(&["a.mp3", "b.mp3"])), false);
         assert_eq!(act, SinkAction::ResumeCurrent);
         assert_eq!(q[i], PathBuf::from("/m/library/c.mp3"), "c follows a");
     }
@@ -705,7 +741,7 @@ mod tests {
     fn removing_the_current_track_continues_with_its_successor() {
         let old = lib(&["a.mp3", "b.mp3", "c.mp3", "d.mp3"]);
         let new = lib(&["a.mp3", "b.mp3", "d.mp3"]);
-        let (q, i, act) = requeue_plan(&new, &old, &s(&["c.mp3", "d.mp3"]), false);
+        let (q, i, act) = requeue_plan(&new, at(&old, &s(&["c.mp3", "d.mp3"])), false);
         assert_eq!(act, SinkAction::Advance);
         assert_eq!(q[i], PathBuf::from("/m/library/d.mp3"));
     }
@@ -714,7 +750,7 @@ mod tests {
     fn removing_the_current_last_track_starts_over() {
         let old = lib(&["a.mp3", "b.mp3", "c.mp3"]);
         let new = lib(&["a.mp3", "b.mp3"]);
-        let (_, i, act) = requeue_plan(&new, &old, &s(&["c.mp3"]), false);
+        let (_, i, act) = requeue_plan(&new, at(&old, &s(&["c.mp3"])), false);
         assert_eq!(act, SinkAction::Advance);
         assert_eq!(i, 0);
     }
@@ -724,7 +760,7 @@ mod tests {
         // Shuffled queue d, a, c, b, e; d is playing, a is preloaded; c is removed.
         let old = lib(&["d.mp3", "a.mp3", "c.mp3", "b.mp3", "e.mp3"]);
         let new = lib(&["a.mp3", "b.mp3", "d.mp3", "e.mp3"]);
-        let (q, i, act) = requeue_plan(&new, &old, &s(&["d.mp3", "a.mp3"]), true);
+        let (q, i, act) = requeue_plan(&new, at(&old, &s(&["d.mp3", "a.mp3"])), true);
         assert_eq!(act, SinkAction::Keep);
         assert_eq!(q, lib(&["d.mp3", "a.mp3", "b.mp3", "e.mp3"]));
         assert_eq!(i, 2);
@@ -735,12 +771,85 @@ mod tests {
         // a is playing, b is preloaded; e is dragged up behind a.
         let old = lib(&["a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.mp3"]);
         let new = lib(&["a.mp3", "e.mp3", "b.mp3", "c.mp3", "d.mp3"]);
-        let (q, i, act) = requeue_plan(&new, &old, &s(&["a.mp3", "b.mp3"]), false);
+        let (q, i, act) = requeue_plan(&new, at(&old, &s(&["a.mp3", "b.mp3"])), false);
         assert_eq!(act, SinkAction::Keep, "sink stays: gapless");
         assert_eq!(
             q[i],
             PathBuf::from("/m/library/c.mp3"),
             "continues after b in the new order"
+        );
+    }
+
+    // ---- A track from the user's queue while the playlist changes ----
+
+    /// The playlist has given `given` tracks, then the queue filled the sink with `sink`.
+    fn requeued(
+        old: &[PathBuf],
+        given: usize,
+        sink: &[Buffered],
+        new: &[PathBuf],
+    ) -> (String, SinkAction) {
+        let was = Progress {
+            queue: old,
+            qidx: given,
+            buffered: sink,
+        };
+        let (q, i, action) = requeue_plan(new, was, false);
+        (name_of(&q[i]).to_string(), action)
+    }
+
+    #[test]
+    fn a_queued_track_plays_on_when_the_playlist_changes() {
+        let old = lib(&["a.mp3", "b.mp3", "c.mp3", "d.mp3"]);
+        let sink = [buffered("x.mp3", true)];
+        // b was the last track of the playlist; a, b itself or c is removed, or c moves up.
+        for (new, next) in [
+            (["b.mp3", "c.mp3", "d.mp3"].as_slice(), "c.mp3"),
+            (&["a.mp3", "c.mp3", "d.mp3"], "c.mp3"),
+            (&["a.mp3", "b.mp3", "d.mp3"], "d.mp3"),
+            (&["c.mp3", "a.mp3", "b.mp3", "d.mp3"], "d.mp3"),
+        ] {
+            let got = requeued(&old, 2, &sink, &lib(new));
+            assert_eq!(got, (next.to_string(), SinkAction::Keep), "{new:?}");
+        }
+        // The queued track is also in the playlist: that does not move the playlist there.
+        let got = requeued(
+            &old,
+            2,
+            &[buffered("d.mp3", true)],
+            &lib(&["b.mp3", "c.mp3", "d.mp3"]),
+        );
+        assert_eq!(got, ("c.mp3".to_string(), SinkAction::Keep));
+    }
+
+    #[test]
+    fn a_queued_track_in_the_sink_does_not_hide_a_removed_one() {
+        let old = lib(&["a.mp3", "b.mp3", "c.mp3", "d.mp3"]);
+        // b plays, the queued x is preloaded, c is removed: nothing in the sink is concerned.
+        let sink = [buffered("b.mp3", false), buffered("x.mp3", true)];
+        let got = requeued(&old, 2, &sink, &lib(&["a.mp3", "b.mp3", "d.mp3"]));
+        assert_eq!(got, ("d.mp3".to_string(), SinkAction::Keep));
+        // b itself is removed.
+        let got = requeued(&old, 2, &sink, &lib(&["a.mp3", "c.mp3", "d.mp3"]));
+        assert_eq!(got, ("c.mp3".to_string(), SinkAction::Advance));
+        // x plays and the preloaded c is removed.
+        let sink = [buffered("x.mp3", true), buffered("c.mp3", false)];
+        let got = requeued(&old, 3, &sink, &lib(&["a.mp3", "b.mp3", "d.mp3"]));
+        assert_eq!(got, ("d.mp3".to_string(), SinkAction::ResumeCurrent));
+    }
+
+    #[test]
+    fn shuffle_off_during_a_queued_track_continues_the_playlist_where_it_was() {
+        let plan = lib(&["a.mp3", "b.mp3", "c.mp3", "d.mp3"]);
+        let shuffled = lib(&["d.mp3", "b.mp3", "a.mp3", "c.mp3"]);
+        let was = Progress {
+            queue: &shuffled,
+            qidx: 2,
+            buffered: &[buffered("x.mp3", true)],
+        };
+        assert_eq!(
+            reshuffle_queue(&plan, was, false, |_| {}),
+            (plan.clone(), 2)
         );
     }
 }

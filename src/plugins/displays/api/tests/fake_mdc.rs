@@ -45,6 +45,8 @@ pub(super) struct FakeState {
     /// "Unreachable" until then: a frame is read and recorded, then the connection is closed
     /// without a reply (like port 1515 right after turning on).
     pub(super) down_until: Option<std::time::Instant>,
+    /// The next SET is carried out, but its answer gets lost.
+    pub(super) lose_answer: bool,
 }
 
 pub(super) type Shared = Arc<Mutex<FakeState>>;
@@ -69,6 +71,7 @@ pub(super) fn fake_mdc_ctl(
     let state: Shared = Arc::new(Mutex::new(FakeState {
         gets,
         down_until: None,
+        lose_answer: false,
     }));
     let st = state.clone();
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -105,6 +108,9 @@ pub(super) fn fake_mdc_ctl(
                     reply_frame(id, false, cmd, &[0x02])
                 } else {
                     hook(cmd, data, &mut st);
+                    if std::mem::take(&mut st.lose_answer) {
+                        break;
+                    }
                     reply_frame(id, true, cmd, data)
                 };
                 drop(st);

@@ -17,6 +17,7 @@ window.addEventListener("pagehide", stopPolling);
 
 let currentUrl = "";
 let videoUrl = ""; // clean canonical single-video URL, or "" if none
+let sending = false;
 
 // Validated again on every use, since storage.sync may have been changed from outside. An
 // invalid value falls back to the default instead of reaching an unknown host.
@@ -129,40 +130,54 @@ async function init() {
   await loadGroups();
 }
 
-async function loadGroups() {
-  const host = await getHost();
+async function fetchGroups(host) {
+  const r = await fetch(api(host, "/api/v1/playlists"), { cache: "no-store", headers: await keyHeaders() });
+  if (!r.ok) throw new Error(await httpErrorMessage(r));
+  return r.json();
+}
+
+function showGroups(pls) {
   const sel = $("group");
   const prev = sel.value; // keep the user's selection across refreshes
+  sel.innerHTML = "";
+  if (!pls.length) {
+    const o = document.createElement("option");
+    o.textContent = t("noList");
+    o.disabled = true;
+    o.selected = true;
+    sel.appendChild(o);
+  }
+  for (const p of pls) {
+    const o = document.createElement("option");
+    o.value = p.id;
+    // Live count: total songs, and "ready/total" while some are still caching.
+    const total = p.track_count || 0;
+    const ready = p.ready_count != null ? p.ready_count : total;
+    const n = total ? ` (${ready < total ? ready + "/" + total : total})` : "";
+    o.textContent = p.name + n;
+    sel.appendChild(o);
+  }
+  if (pls.length && prev) sel.value = prev;
+  $("sendBtn").disabled = sending || !videoUrl || !pls.length;
+}
+
+async function loadGroups() {
+  const host = await getHost();
   try {
-    const r = await fetch(api(host, "/api/v1/playlists"), { cache: "no-store", headers: await keyHeaders() });
-    if (!r.ok) throw new Error(await httpErrorMessage(r));
-    const pls = await r.json();
-    sel.innerHTML = "";
-    if (!pls.length) {
-      const o = document.createElement("option");
-      o.textContent = t("noList");
-      o.disabled = true;
-      o.selected = true;
-      sel.appendChild(o);
-      $("sendBtn").disabled = true;
-    } else {
-      for (const p of pls) {
-        const o = document.createElement("option");
-        o.value = p.id;
-        // Live count: total songs, and "ready/total" while some are still caching.
-        const total = p.track_count || 0;
-        const ready = p.ready_count != null ? p.ready_count : total;
-        const n = total ? ` (${ready < total ? ready + "/" + total : total})` : "";
-        o.textContent = p.name + n;
-        sel.appendChild(o);
-      }
-      if (prev) sel.value = prev;
-      $("sendBtn").disabled = !videoUrl;
-      if (videoUrl) status("", false);
-    }
+    showGroups(await fetchGroups(host));
   } catch (e) {
     status(e instanceof TypeError ? t("unreachableAt", host) : describeError(e), true);
     $("sendBtn").disabled = true;
+  }
+}
+
+// After sending, only the counts move: the message about the video stays, also when PiDash is
+// briefly away.
+async function refreshCounts() {
+  try {
+    showGroups(await fetchGroups(await getHost()));
+  } catch {
+    /* the next round tries again */
   }
 }
 
@@ -201,6 +216,7 @@ $("sendBtn").addEventListener("click", async () => {
     return;
   }
   const host = await getHost();
+  sending = true;
   $("sendBtn").disabled = true;
   status(t("sending"), false);
   try {
@@ -213,19 +229,19 @@ $("sendBtn").addEventListener("click", async () => {
     status(t("sent"), false);
     // Refresh the count immediately, then poll briefly so it ticks up live while
     // the popup stays open (closing the popup cancels the interval naturally).
-    await loadGroups();
-    status(t("sent"), false);
+    await refreshCounts();
     // Only one poller at a time: a second "Send" must not add another interval to the running one.
     stopPolling();
     let ticks = 0;
     pollTimer = setInterval(async () => {
       ticks += 1;
-      await loadGroups();
+      await refreshCounts();
       if (ticks >= 10) stopPolling();
     }, 2000);
   } catch (e) {
     status(t("failed", describeError(e)), true);
   }
+  sending = false;
   $("sendBtn").disabled = false;
 });
 

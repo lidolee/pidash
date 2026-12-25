@@ -91,11 +91,13 @@ apply_markers() {
 }
 
 # The directories stay: pidash.service hides them (InaccessiblePaths), which needs them to exist.
+# groups.json stays too, as when a single hub is removed: the owner wrote it by hand, and it holds
+# no secret.
 forget_hubs() {
     stop user "$LAMPS"
     # shellcheck disable=SC2016  # $1 belongs to the inner shell
     as_user sh -c 'cd -- "$1" 2>/dev/null || exit 0; shift; rm -rf -- "$@" tmp* cert.*' sh \
-        "$HOME_DIR/.config/dirigera" token ip cert.sha256 groups.json
+        "$HOME_DIR/.config/dirigera" token ip cert.sha256
     # shellcheck disable=SC2016
     as_user sh -c 'cd -- "$1" 2>/dev/null || exit 0; shift; rm -rf -- "$@" tmp* cert.*' sh \
         "$HOME_DIR/.config/hue" app.json ip cert.sha256

@@ -10,7 +10,7 @@ use chrono_tz::Tz;
 use rrule::{Frequency, RRule, RRuleSet};
 
 use super::fetch::Error;
-use super::google::api::{clean, day_start, sane, short_uid};
+use super::google::api::{clean, day_start, days_later, sane, short_uid};
 use super::zones::zone;
 use super::{Ev, ParseStats, MAX_APPTS};
 
@@ -79,12 +79,13 @@ fn tzid(params: &str, tz: Tz) -> Option<Tz> {
     Some(name.and_then(zone).unwrap_or(tz))
 }
 
-/// A line with `TZID` the way `rrule` reads it: with IANA names only.
-fn iana_line(line: &str, tz: Tz) -> Cow<'_, str> {
-    let zoned = split_prop(line).and_then(|(n, p, v)| Some((n, tzid(p, tz)?, v)));
-    match zoned {
-        Some((name, zone, value)) => Cow::Owned(format!("{name};TZID={zone}:{value}")),
-        None => Cow::Borrowed(line),
+/// The dates of `line` as property `name`, the way `rrule` reads them: with an IANA zone or
+/// without parameters, as it rejects those it does not know.
+fn date_line(name: &str, line: &str, tz: Tz) -> String {
+    let (_, params, value) = split_prop(line).unwrap_or_default();
+    match tzid(params, tz) {
+        Some(zone) => format!("{name};TZID={zone}:{value}"),
+        None => format!("{name}:{value}"),
     }
 }
 
@@ -181,8 +182,8 @@ struct Event<'a> {
     end: Option<DateTime<Utc>>,
     duration: Option<TimeDelta>,
     rule: Option<&'a str>,
-    /// `EXDATE` and `RDATE` lines, for the rule.
-    dates: Vec<&'a str>,
+    /// `EXDATE` and `RDATE` lines with their names.
+    dates: Vec<(&'a str, &'a str)>,
     /// A moved or changed instance of a series (`RECURRENCE-ID`) ...
     is_override: bool,
     /// ... and the original time of the instance it replaces, if readable.
@@ -211,7 +212,7 @@ impl<'a> Event<'a> {
                 "DTEND" => e.end = parse_dt(params, value, tz).map(|(d, _)| d),
                 "DURATION" => e.duration = parse_duration(value),
                 "RRULE" => e.rule = Some(l),
-                "EXDATE" | "RDATE" => e.dates.push(l),
+                "EXDATE" | "RDATE" => e.dates.push((name, l)),
                 _ => {}
             }
         }
@@ -221,34 +222,36 @@ impl<'a> Event<'a> {
         e
     }
 
-    /// The `DTSTART` and `RRULE` lines of a recurring event.
-    fn series(&self) -> Option<(&'a str, &'a str)> {
-        if self.is_override {
-            return None;
-        }
-        Some((self.start_line?, self.rule?))
+    /// The `DTSTART` line of a recurring event: it has a rule or further dates.
+    fn series(&self) -> Option<&'a str> {
+        let recurs = self.rule.is_some() || self.dates.iter().any(|(name, _)| *name == "RDATE");
+        self.start_line.filter(|_| recurs && !self.is_override)
     }
 }
 
-/// The rule of a series with its start and exceptions; `None` = unreadable or too expensive.
-fn rule_set(start_line: &str, rule: &str, dates: &[&str], tz: Tz) -> Option<RRuleSet> {
-    if rule.len() > MAX_RULE {
-        return None;
+/// The rule of a series with its start, exceptions and further dates; `None` = unreadable or too
+/// expensive.
+fn rule_set(start_line: &str, e: &Event, tz: Tz) -> Option<RRuleSet> {
+    let mut spec = date_line("DTSTART", start_line, tz);
+    match e.rule {
+        Some(rule) if rule.len() > MAX_RULE => return None,
+        Some(rule) => {
+            let (_, params, value) = split_prop(start_line).unwrap_or_default();
+            spec += &format!("\n{}", rule_line(rule, (params, value), tz));
+        }
+        // Without a rule `rrule` does not count the start itself.
+        None => spec += &format!("\n{}", date_line("RDATE", start_line, tz)),
     }
-    let start = split_prop(start_line).map_or(("", ""), |(_, params, value)| (params, value));
-    let mut spec = format!(
-        "{}\n{}",
-        iana_line(start_line, tz),
-        rule_line(rule, start, tz)
-    );
-    for d in dates {
-        spec.push('\n');
-        spec.push_str(&iana_line(d, tz));
+    for (name, line) in &e.dates {
+        spec += &format!("\n{}", date_line(name, line, tz));
     }
     let set = spec.parse::<RRuleSet>().ok()?;
     // `limit()`: the search for the next occurrence must end, too.
     set.get_rrule().iter().all(quick).then(|| set.limit())
 }
+
+/// Start and end of one occurrence.
+type Span = (DateTime<Utc>, DateTime<Utc>);
 
 /// The computation of one file.
 struct Run {
@@ -265,45 +268,52 @@ impl Run {
         }
     }
 
-    /// When the next occurrences of a series start, including one that is still running.
+    /// Start and end of the next occurrences of a series, including one that is still running,
+    /// without those that `replaced` names.
     ///
     /// `floating`: an all-day DATE, or local time without TZID/Z. rrule 0.14 places it in the time
     /// zone of the MACHINE (Tz::LOCAL), not the configured one. Each occurrence is therefore
     /// reinterpreted as wall-clock time in `tz` ([`floating_occurrence`]). Rewriting to TZID is not
     /// an option: with TZID, rrule requires UNTIL in UTC, so a floating UNTIL would drop the whole
     /// series.
-    fn next_starts(
+    fn next_occurrences(
         &self,
         set: &RRuleSet,
         floating: bool,
-        all_day: bool,
-        dur: TimeDelta,
-    ) -> Result<Vec<DateTime<Utc>>, Error> {
-        // Past occurrences are filtered out later. Floating series get one more day because the
-        // machine's zone and the target zone can be hours apart.
-        let mut from = series_window_start(self.now, dur);
+        length: Length,
+        replaced: impl Fn(DateTime<Utc>) -> bool,
+    ) -> Result<Vec<Span>, Error> {
+        // Floating series get one more day because the machine's zone and the target zone can be
+        // hours apart.
+        let mut from = self.now - length.at_most();
         if floating {
             from -= TimeDelta::days(1);
         }
         let horizon = self.now + HORIZON;
-        let mut starts = Vec::new();
-        let mut left = MAX_APPTS;
+        let mut next: Vec<Span> = Vec::new();
         for occ in set {
             self.in_time()?;
             if occ < from {
                 continue;
             }
-            if occ > horizon || left == 0 {
+            if occ > horizon || next.len() == MAX_APPTS {
                 break;
             }
-            left -= 1;
-            starts.extend(if floating {
+            let start = if floating {
+                let all_day = matches!(length, Length::Days(_));
                 floating_occurrence(occ.naive_local(), all_day, self.tz)
             } else {
                 Some(occ.with_timezone(&Utc))
-            });
+            };
+            let Some(start) = start.filter(|s| !replaced(*s)) else {
+                continue;
+            };
+            // A date can be listed twice.
+            let known = next.last().is_some_and(|(last, _)| *last == start);
+            let end = length.end(start, self.tz).filter(|end| *end >= self.now);
+            next.extend(end.filter(|_| !known).map(|end| (start, end)));
         }
-        Ok(starts)
+        Ok(next)
     }
 }
 
@@ -342,39 +352,29 @@ pub(super) fn parse_ics(
             continue;
         };
         let by_duration = || start.checked_add_signed(e.duration?).filter(sane);
-        let dur = event_duration(start, e.end.or_else(by_duration), all_day);
-        let uid = short_uid(e.uid);
-
-        let Some((start_line, rule)) = e.series() else {
-            // Single event (or a moved instance).
-            out.push(Ev {
-                start,
-                end: start + dur,
-                summary: e.summary,
-                all_day,
-                uid,
-            });
-            continue;
-        };
-        let Some(set) = rule_set(start_line, rule, &e.dates, tz) else {
-            stats.dropped_rrule += 1;
-            continue;
-        };
-        for start in run.next_starts(&set, is_floating(start_line), all_day, dur)? {
-            if overrides.contains(&(e.uid, start.timestamp())) {
-                continue;
+        let length = Length::new(start, e.end.or_else(by_duration), all_day);
+        let set = e.series().map(|line| (line, rule_set(line, &e, tz)));
+        let occurrences = match set {
+            Some((line, Some(set))) => {
+                let replaced = |at: DateTime<Utc>| overrides.contains(&(e.uid, at.timestamp()));
+                run.next_occurrences(&set, is_floating(line), length, replaced)?
             }
-            let Some(end) = start.checked_add_signed(dur).filter(sane) else {
-                continue;
-            };
-            out.push(Ev {
-                start,
-                end,
-                summary: e.summary.clone(),
-                all_day,
-                uid: uid.clone(),
-            });
-        }
+            unreadable => {
+                stats.dropped_rrule += usize::from(unreadable.is_some());
+                // The first date alone would be wrong for a rule: it may be years ago.
+                let single = e.rule.is_none() || e.is_override;
+                let end = length.end(start, tz).filter(|_| single);
+                end.map(|end| (start, end)).into_iter().collect()
+            }
+        };
+        let uid = short_uid(e.uid);
+        out.extend(occurrences.into_iter().map(|(start, end)| Ev {
+            start,
+            end,
+            summary: e.summary.clone(),
+            all_day,
+            uid: uid.clone(),
+        }));
     }
     Ok(stats)
 }
@@ -393,18 +393,39 @@ fn quick(rule: &RRule) -> bool {
     per_day <= 100 && !(fine && rule.to_string().contains(";BY"))
 }
 
-/// Duration of an event. All-day events last at least one day, even if `DTEND` is missing or
-/// equal to `DTSTART`: otherwise the event would count as over right after midnight. Negative
-/// durations (DTEND before DTSTART) become 0.
-fn event_duration(start: DateTime<Utc>, end: Option<DateTime<Utc>>, all_day: bool) -> TimeDelta {
-    let d = end
-        .map(|e| e - start)
-        .unwrap_or_default()
-        .max(TimeDelta::zero());
-    if all_day {
-        d.max(TimeDelta::days(1))
-    } else {
-        d
+/// How long an event lasts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Length {
+    /// All-day. Counted in days because a day can have 23 or 25 hours.
+    Days(i64),
+    Time(TimeDelta),
+}
+
+impl Length {
+    /// All-day events last at least one day, even if `DTEND` is missing or equal to `DTSTART`:
+    /// otherwise the event would count as over right after midnight. Negative durations (DTEND
+    /// before DTSTART) become 0.
+    fn new(start: DateTime<Utc>, end: Option<DateTime<Utc>>, all_day: bool) -> Self {
+        let time = end.map(|e| e - start).unwrap_or_default();
+        match all_day {
+            true => Self::Days((time + TimeDelta::hours(12)).num_days().max(1)),
+            false => Self::Time(time.max(TimeDelta::zero())),
+        }
+    }
+
+    fn end(self, start: DateTime<Utc>, tz: Tz) -> Option<DateTime<Utc>> {
+        match self {
+            Self::Days(days) => days_later(start, days, tz),
+            Self::Time(time) => start.checked_add_signed(time).filter(sane),
+        }
+    }
+
+    /// An occurrence that began at most this long ago can still be running.
+    fn at_most(self) -> TimeDelta {
+        match self {
+            Self::Days(days) => TimeDelta::days(days) + TimeDelta::hours(1),
+            Self::Time(time) => time,
+        }
     }
 }
 
@@ -457,12 +478,6 @@ fn floating_occurrence(wall: NaiveDateTime, all_day: bool, tz: Tz) -> Option<Dat
     tz.from_local_datetime(&wall)
         .earliest()
         .map(|d| d.with_timezone(&Utc))
-}
-
-/// Earliest start the RRULE expansion should return: an occurrence that began at most `dur` ago
-/// is still running.
-fn series_window_start(now: DateTime<Utc>, dur: TimeDelta) -> DateTime<Utc> {
-    now - dur
 }
 
 #[cfg(test)]
@@ -807,22 +822,36 @@ mod tests {
     }
 
     #[test]
-    fn event_duration_rules() {
-        let s = Utc.with_ymd_and_hms(2026, 11, 1, 9, 0, 0).unwrap();
-        let h = chrono::Duration::hours(1);
-        assert_eq!(event_duration(s, Some(s + h), false), h);
-        assert_eq!(event_duration(s, None, false), chrono::Duration::zero());
+    fn length_of_an_event() {
+        let s = Utc.with_ymd_and_hms(2026, 10, 31, 23, 0, 0).unwrap();
+        let of = |hours: Option<i64>, all_day| {
+            let end = hours.map(|h| s + TimeDelta::hours(h));
+            Length::new(s, end, all_day)
+        };
+        assert_eq!(of(Some(1), false), Length::Time(TimeDelta::hours(1)));
+        assert_eq!(of(None, false), Length::Time(TimeDelta::zero()));
         // DTEND before DTSTART -> 0 instead of negative.
-        assert_eq!(
-            event_duration(s, Some(s - h), false),
-            chrono::Duration::zero()
-        );
+        assert_eq!(of(Some(-1), false), Length::Time(TimeDelta::zero()));
         // All-day: at least one day; longer ones stay.
-        assert_eq!(event_duration(s, None, true), chrono::Duration::days(1));
-        assert_eq!(
-            event_duration(s, Some(s + chrono::Duration::days(3)), true),
-            chrono::Duration::days(3)
-        );
+        assert_eq!(of(None, true), Length::Days(1));
+        assert_eq!(of(Some(72), true), Length::Days(3));
+    }
+
+    /// The days of the clock change have 25 and 23 hours.
+    #[test]
+    fn all_day_events_end_with_their_day() {
+        for (day, start, end) in [
+            ("20261018", utc(10, 24, 22, 0), utc(10, 25, 23, 0)),
+            ("20260322", utc(3, 28, 23, 0), utc(3, 29, 22, 0)),
+        ] {
+            let ics = format!(
+                "BEGIN:VEVENT\nUID:s\nDTSTART;VALUE=DATE:{day}\nRRULE:FREQ=WEEKLY\nEND:VEVENT"
+            );
+            let mut evs = Vec::new();
+            assert!(parse_ics(&ics, TZ, start, &mut evs).is_ok());
+            let sunday = evs.iter().find(|e| e.start == start).unwrap();
+            assert_eq!(sunday.end, end, "{day}");
+        }
     }
 
     #[test]
@@ -852,14 +881,63 @@ mod tests {
         assert_eq!(floating_occurrence(gap, false, TZ), None);
     }
 
+    /// What is over or replaced by a cancelled instance takes no place from later occurrences.
     #[test]
-    fn series_window_start_goes_back_by_the_duration() {
-        let n = now();
-        assert_eq!(
-            series_window_start(n, chrono::Duration::hours(2)),
-            n - chrono::Duration::hours(2)
+    fn only_occurrences_that_are_shown_count() {
+        let of = |ics: &str| parse(ics).iter().filter(|e| e.end >= now()).count();
+        // Without a zone the expansion starts a day early.
+        let hourly = "BEGIN:VEVENT\nUID:h\nDTSTART:20261001T000000\nDURATION:PT1H\n\
+                      RRULE:FREQ=HOURLY;INTERVAL=3\nEND:VEVENT";
+        assert_eq!(of(hourly), MAX_APPTS);
+        let all_day = "BEGIN:VEVENT\nUID:d\nDTSTART;VALUE=DATE:20261001\nRRULE:FREQ=DAILY\n\
+                       END:VEVENT";
+        assert_eq!(of(all_day), MAX_APPTS);
+
+        let mut daily = String::from(
+            "BEGIN:VEVENT\nUID:m\nDTSTART:20261001T090000Z\nRRULE:FREQ=DAILY\nEND:VEVENT\n",
         );
-        assert_eq!(series_window_start(n, chrono::Duration::zero()), n);
+        for day in 1..=6 {
+            daily += &format!(
+                "BEGIN:VEVENT\nUID:m\nSTATUS:CANCELLED\nRECURRENCE-ID:2026110{day}T090000Z\n\
+                 DTSTART:2026110{day}T090000Z\nEND:VEVENT\n"
+            );
+        }
+        let evs = parse(&daily);
+        assert_eq!((evs.len(), evs[0].start), (MAX_APPTS, utc(11, 7, 9, 0)));
+    }
+
+    #[test]
+    fn further_dates_without_a_rule() {
+        let starts = |start: &str, dates: &str| -> Vec<_> {
+            let ics = format!("BEGIN:VEVENT\nUID:r\nDTSTART{start}\n{dates}\nEND:VEVENT");
+            parse(&ics).iter().map(|e| e.start).collect()
+        };
+        let past = starts(
+            ":20261001T080000Z",
+            "RDATE:20261105T080000Z,20261203T080000Z",
+        );
+        assert_eq!(past, [utc(11, 5, 8, 0), utc(12, 3, 8, 0)]);
+        let first = starts(
+            ";VALUE=DATE:20261103",
+            "RDATE;VALUE=DATE:20261103,20261110\nEXDATE;VALUE=DATE:20261110",
+        );
+        assert_eq!(first, [utc(11, 2, 23, 0)], "the start counts, once");
+        // Unreadable further dates do not cost the event itself.
+        let period = starts(
+            ":20261105T080000Z",
+            "RDATE;VALUE=PERIOD:20261203T080000Z/PT1H",
+        );
+        assert_eq!(period, [utc(11, 5, 8, 0)]);
+    }
+
+    /// RFC 5545 allows any further parameter on a date.
+    #[test]
+    fn unknown_parameters_do_not_cost_the_series() {
+        let ics = "BEGIN:VEVENT\nUID:p\nDTSTART;X-SOURCE=import;VALUE=DATE:20261103\n\
+                   RRULE:FREQ=WEEKLY;COUNT=3\nEXDATE;X-SOURCE=import;VALUE=DATE:20261110\n\
+                   END:VEVENT";
+        let starts: Vec<_> = parse(ics).iter().map(|e| e.start).collect();
+        assert_eq!(starts, [utc(11, 2, 23, 0), utc(11, 16, 23, 0)]);
     }
 
     // ---- Outlook, Apple and other sources ----

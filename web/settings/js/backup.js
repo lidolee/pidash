@@ -5,16 +5,21 @@ import { $, esc, setBoxHtml } from "./dom.js";
 import { fmtDay, fmtTs } from "./format.js";
 import { api, confirmedFor, signInFor } from "./api.js";
 import { openModal } from "./modal.js";
+import { failedLoad } from "./load-error.js";
 
 const URL_BASE = "/api/v1/backup";
 const FILE_MS = 60000;                     // transfer and check the file
 const RESTART_POLL_MS = 1500, RESTART_TRIES = 60;
 
-let status = null, msg = "", working = false;
+let status = null;
 
-async function send(path, init){
-  const r = await fetch(URL_BASE + path, Object.assign({ signal: AbortSignal.timeout(FILE_MS) }, init));
-  if (r.ok) return r;
+/** `read` takes what is needed out of the answer; without it only the success counts. */
+async function send(path, init, read = () => null){
+  let r;
+  try {
+    r = await fetch(URL_BASE + path, Object.assign({ signal: AbortSignal.timeout(FILE_MS) }, init));
+    if (r.ok) return await read(r);
+  } catch(_){ throw new Error(T.errNetwork); }   // the browser words it for programmers
   let err = null;
   try { err = (await r.json()).error; } catch(_){ /* not JSON */ }
   if (err) signInFor(err.code, URL_BASE);
@@ -27,39 +32,50 @@ function copyText(c){
   return c.last.ok ? c.dir + " – " + fmtTs(c.last.at) : said(c.last, "message");
 }
 
-function html(){
-  const t = T.backup, s = status || {}, l = s.last_restore;
-  const row = (k, v) => '<div class="sysdl__row"><dt>' + k + '</dt><dd>' + esc(v) + '</dd></div>';
-  const off = working ? " disabled" : "";
+/** Drawn once, so that a button keeps the focus and the dialog finds back to it. The file input stays
+ *  too: it would otherwise lose the selection. */
+function frame(){
+  const t = T.backup, button = (what, text, cls = "", more = "") => '<button type="button" class="btn' + cls + '" data-bak="' + what + '"' + more + '>' + text + '</button>';
   return '<h2 class="st-section__title">' + t.title + '</h2>' +
     '<p class="st-hint">' + t.about + '</p>' +
     '<div class="cfg-io" style="margin:var(--sp-4) 0">' +
-      '<button type="button" class="btn btn--primary" data-bak="download"' + off + '>' + t.download + '</button>' +
-      '<button type="button" class="btn" data-bak="choose"' + off + '>' + t.choose + '</button>' +
-      (s.safety_copy ? '<button type="button" class="btn" data-bak="safety-copy"' + off + '>' + t.safety + '</button>' : "") +
-      '<span class="st-hint" style="margin:0" role="status">' + esc(msg) + '</span></div>' +
-    (status ? '<dl class="sysdl">' +
-      row(t.daily, s.daily_latest ? t.dailyLast(fmtTs(s.daily_latest)) : t.dailyNone) +
-      row(t.copy, copyText(s.copy)) +
-      (l ? row(t.last, (l.ok ? t.lastOk : t.lastFailed)(fmtTs(l.at))) : "") + '</dl>' : "") +
-    (l && !l.ok ? '<p class="st-hint" role="alert">' + t.failed + '</p>' : "");
+      button("download", t.download, " btn--primary") + button("choose", t.choose) + button("safety-copy", t.safety, "", " hidden") +
+      '<span class="st-hint" style="margin:0" id="bak-msg" role="status"></span></div>' +
+    '<div id="bak-state"></div>' +
+    '<input type="file" accept=".pidash-backup" aria-label="' + esc(t.file) + '" hidden>';
 }
 
-function render(){ setBoxHtml($("sys-backup").children[0], html()); }
-function show(text, busy){ msg = text; working = !!busy; render(); }
+function stateHtml(){
+  const t = T.backup, l = status.last_restore;
+  const row = (k, v) => '<div class="sysdl__row"><dt>' + k + '</dt><dd>' + esc(v) + '</dd></div>';
+  return '<dl class="sysdl">' +
+      row(t.daily, status.daily_latest ? t.dailyLast(fmtTs(status.daily_latest)) : t.dailyNone) +
+      row(t.copy, copyText(status.copy)) +
+      (l ? row(t.last, (l.ok ? t.lastOk : t.lastFailed)(fmtTs(l.at))) : "") + '</dl>' +
+    (l && !l.ok ? '<p class="st-hint" role="alert">' + t.failed + '</p>' : "");
+}
+function render(){
+  $("sys-backup").querySelector('[data-bak="safety-copy"]').hidden = !status.safety_copy;
+  setBoxHtml($("bak-state"), stateHtml());
+}
+/** What is going on. While it works, the buttons only say so: disabled, one would lose the focus. */
+function show(text, busy){
+  $("bak-msg").textContent = text;
+  for (const b of $("sys-backup").querySelectorAll("[data-bak]")) b.setAttribute("aria-disabled", String(!!busy));
+}
 
 async function refresh(){
   try { status = await api.get(URL_BASE); }
-  catch(e){ if (!msg) msg = e.message; }
+  catch(e){ return failedLoad(e, !!status, $("bak-state"), "backup", T.load.backup, refresh); }
   render();
 }
 
 async function download(path){
   show(T.backup.preparing, true);
   try {
-    const r = await send("/" + path);
-    const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "");
-    const url = URL.createObjectURL(await r.blob());
+    const { name, file } = await send("/" + path, {}, async r => ({
+      name: /filename="([^"]+)"/.exec(r.headers.get("content-disposition") || ""), file: await r.blob() }));
+    const url = URL.createObjectURL(file);
     const a = document.createElement("a");
     a.href = url; a.download = name ? name[1] : "pidash.pidash-backup";
     document.body.appendChild(a); a.click(); a.remove();
@@ -78,6 +94,7 @@ async function waitForRestart(before){
     if (!s.last_restore || s.last_restore.at === before) continue;
     if (s.last_restore.ok){ location.reload(); return; }
     status = s;
+    render();
     show("");
     return;
   }
@@ -87,7 +104,7 @@ async function waitForRestart(before){
 async function choose(file){
   show(T.backup.checking, true);
   let sum;
-  try { sum = await (await send("/check", { method: "POST", body: file })).json(); }
+  try { sum = await send("/check", { method: "POST", body: file }, r => r.json()); }
   catch(e){ show(e.message); return; }
   show("");
   const t = T.backup, before = status && status.last_restore ? status.last_restore.at : 0;
@@ -108,18 +125,17 @@ async function choose(file){
 export function init(){
   const box = $("sys-backup");
   if (!box) return;
-  // The file input sits next to the content: a rebuild would otherwise lose the selection.
-  box.innerHTML = '<div></div><input type="file" accept=".pidash-backup" aria-label="' + esc(T.backup.file) + '" hidden>';
+  box.innerHTML = frame();
   const input = box.lastElementChild;
   box.addEventListener("click", e => {
     const b = e.target.closest("[data-bak]"), what = b && b.getAttribute("data-bak");
+    if (!b || b.getAttribute("aria-disabled") === "true") return;
     if (what === "choose") input.click();
-    else if (what) download(what);
+    else download(what);
   });
   input.addEventListener("change", () => {
     const f = input.files && input.files[0];
     if (f) choose(f).finally(() => { input.value = ""; });   // the same file can be chosen again
   });
-  render();
   refresh().then(() => { if (confirmedFor(URL_BASE)) box.scrollIntoView({ block: "start" }); });
 }

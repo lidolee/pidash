@@ -2,7 +2,7 @@
 // neither ask for calendars nor stumble over what is missing.
 import { Doc } from "./dom.ts";
 import { pageHtml } from "./texts.ts";
-import { eq, flush, setGlobals } from "./fakes.ts";
+import { eq, loadSteps, setGlobals, settle } from "./fakes.ts";
 
 const doc = new Doc();
 const asked: string[] = [], went: string[] = [];
@@ -36,7 +36,6 @@ function load(file: string){
   const html = pageHtml(file, "en", "calendar");
   doc.body.innerHTML = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>") + 7);
 }
-const settle = async () => { for (let i = 0; i < 8; i++) await flush(); };
 const calendars = () => asked.filter((url) => /appointments|connections|outlook/.test(url));
 const JS = "../../web/settings/js/";
 
@@ -58,6 +57,7 @@ Deno.test("settings: no row, no page, no card and no request", async () => {
 Deno.test("setup wizard: the step is missing, also in the overview at the end", async () => {
   load("start.html");
   here.pathname = "/start";
+  await loadSteps();
   await import("../../web/pages/start/start.js");
   await settle();
   eq(doc.getElementById("step-calendar"), null);

@@ -15,6 +15,7 @@
 - [Architecture](architecture/overview.md)
 - [Audio path](architecture/audio.md)
 - [Multi-room sync](architecture/multiroom-sync.md)
+- [Wi-Fi setup](architecture/wifi-setup.md)
 - [Media library](media-library.md)
 - [Plugin architecture](architecture/plugins.md)
 

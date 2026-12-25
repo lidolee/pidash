@@ -1,7 +1,6 @@
 //! Shared application state: [`AppState`] (used by web server, background tasks and handlers)
 //! and the live snapshot of the volumes ([`AudioSnapshot`]).
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
@@ -13,7 +12,7 @@ use crate::{announce, audio, bus, db, infra, plugins};
 /// Live snapshot of the volumes, pushed to open pages (server-sent events). `master` = engine
 /// gain (settings), `bt_*` = real level of the Bluetooth speaker (Snapcast client `geb-bt`),
 /// `bt_ok` = snapserver reachable. Every change, wherever it comes from, is sent exactly once.
-#[derive(Clone, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct AudioSnapshot {
     pub master: u8,
     pub bt_percent: u8,
@@ -36,8 +35,8 @@ pub struct AppState {
     pub plan: Arc<RwLock<audio::AmbientPlan>>,
     // Current ambient track and pause state (written by the engine, read by the player).
     pub now_playing: audio::NowShared,
-    // Ids of the groups with a blink signal in progress (coalesces duplicate calls).
-    pub blinking: Mutex<HashSet<String>>,
+    // Groups with a blink signal in progress (coalesces duplicate calls).
+    pub blinking: crate::lights::blinking::Blinking,
     // Live volume: last known state and broadcast to SSE subscribers. Written by the snapserver
     // watcher and when saving the settings.
     pub audio_state: RwLock<AudioSnapshot>,
@@ -61,16 +60,24 @@ impl AppState {
         self.infra.live.publish(bus::LiveEvent::Playlists(reason));
     }
 
+    /// Changes the live volume and pushes it if it is different now. Returns the state before. Sent
+    /// while the lock is held (which never waits): otherwise a page could get two changes in the
+    /// wrong order and keep the older one.
+    fn change_audio(&self, change: impl FnOnce(&mut AudioSnapshot)) -> AudioSnapshot {
+        let mut now = self.audio_state.write();
+        let before = now.clone();
+        change(&mut now);
+        if *now != before {
+            let _ = self.audio_tx.send(now.clone());
+        }
+        before
+    }
+
     /// Updates the master volume (engine gain) and pushes a change.
     pub fn set_master(&self, percent: u8) {
-        let mut s = self.audio_state.write();
-        if s.master != percent {
-            s.master = percent;
-            let snap = s.clone();
-            drop(s);
-            let _ = self.audio_tx.send(snap);
-        }
+        self.change_audio(|s| s.master = percent);
     }
+
     /// Notes that PiDash itself is about to change the volume, so that the snapserver
     /// observation that follows is attributed to the right actor.
     pub fn note_vol_cmd(&self, actor: &'static str) {
@@ -79,35 +86,28 @@ impl AppState {
 
     /// Updates the Bluetooth level (Snapcast `geb-bt`) and pushes a change.
     pub fn set_bt(&self, percent: u8, muted: bool, ok: bool) {
-        let mut s = self.audio_state.write();
-        if s.bt_percent != percent || s.bt_muted != muted || s.bt_ok != ok {
-            // Only a change of a known level or mute is an observed action for the audit log.
-            // The first measurement (bt_ok: false -> true) is the initial state, and a mere
-            // change of reachability is no action either.
-            let was_ok = s.bt_ok;
-            let vol_changed = s.bt_percent != percent || s.bt_muted != muted;
-            s.bt_percent = percent;
-            s.bt_muted = muted;
-            s.bt_ok = ok;
-            let snap = s.clone();
-            drop(s);
-            let _ = self.audio_tx.send(snap);
-            if ok && was_ok && vol_changed && !crate::output::duck::caused(percent, muted) {
-                // If PiDash caused this change itself (dashboard, Stream Deck), use the real
-                // actor, otherwise `external` (another device such as the Snapcast app). The
-                // note is not consumed: while the slider is dragged, several observations
-                // closely follow several own commands.
-                let actor = match *self.last_vol_cmd.lock() {
-                    Some((a, t)) if t.elapsed().as_secs() < 2 => a,
-                    _ => "external",
-                };
-                let detail = if muted {
-                    format!("{percent}% · muted")
-                } else {
-                    format!("{percent}%")
-                };
-                db::log_volume(&self.db, actor, &detail);
-            }
+        let before = self.change_audio(|s| {
+            (s.bt_percent, s.bt_muted, s.bt_ok) = (percent, muted, ok);
+        });
+        // Only a change of a known level or mute is an observed action for the audit log. The
+        // first measurement (bt_ok: false -> true) is the initial state, and a mere change of
+        // reachability is no action either.
+        let changed = (before.bt_percent, before.bt_muted) != (percent, muted);
+        if ok && before.bt_ok && changed && !crate::output::duck::caused(percent, muted) {
+            // If PiDash caused this change itself (dashboard, Stream Deck), use the real
+            // actor, otherwise `external` (another device such as the Snapcast app). The
+            // note is not consumed: while the slider is dragged, several observations
+            // closely follow several own commands.
+            let actor = match *self.last_vol_cmd.lock() {
+                Some((a, t)) if t.elapsed().as_secs() < 2 => a,
+                _ => "external",
+            };
+            let detail = if muted {
+                format!("{percent}% · muted")
+            } else {
+                format!("{percent}%")
+            };
+            db::log_volume(&self.db, actor, &detail);
         }
     }
 }
@@ -170,5 +170,21 @@ mod tests {
     fn notify_playlists_changed_without_subscribers_is_a_noop() {
         let (state, _rx) = crate::test_support::test_state();
         state.notify_playlists_changed("nobody_listens"); // must not panic
+    }
+
+    /// The last thing a page hears is the state that holds.
+    #[test]
+    fn simultaneous_changes_arrive_in_their_order() {
+        let (state, _audio) = crate::test_support::test_state();
+        for round in 0..300u16 {
+            let mut rx = state.audio_tx.subscribe();
+            let (a, b) = (1 + (round % 90) as u8, 2 + (round % 90) as u8);
+            std::thread::scope(|s| {
+                s.spawn(|| state.set_master(a));
+                s.spawn(|| state.set_bt(b, false, true));
+            });
+            let last = std::iter::from_fn(|| rx.try_recv().ok()).last().unwrap();
+            assert_eq!(last, *state.audio_state.read());
+        }
     }
 }

@@ -75,6 +75,8 @@ async fn access_token(state: &Ctx, id: &str, grant: &Grant) -> Result<String, Er
         }
         Err(Refused::Offline) => Err(Error::Offline),
         Err(Refused::Client) => Err(Error::Setup),
+        // The token stays: disconnecting revokes the consent with it.
+        Err(Refused::OtherClient) => Err(Error::Reconnect),
         Err(Refused::Revoked) => {
             accounts.renew(id, refresh, "");
             Err(Error::Reconnect)

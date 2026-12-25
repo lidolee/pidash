@@ -1,10 +1,12 @@
 use super::*;
+use crate::announce::{FRIDAY_MORNING, SALAWAT};
 use crate::audio::NowPlaying;
 use crate::media::pipeline::Status;
 use crate::test_support::{request, test_state, TestApp};
 use axum::http::{Method, StatusCode};
 use chrono::{NaiveDate, TimeZone};
 use chrono_tz::Tz;
+use std::time::Instant;
 
 const ZH: Tz = chrono_tz::Europe::Zurich;
 
@@ -117,13 +119,6 @@ fn wants(state: &Arc<AppState>) -> bool {
 fn shows(state: &Arc<AppState>) -> Option<bool> {
     dto(state).map(|d| d.show)
 }
-/// Skips the time bridged by [`GAP`].
-fn gap_over(state: &Arc<AppState>) {
-    let mecca = of(state).mecca;
-    let mut n = mecca.now.lock();
-    n.hold = n.hold.map(|_| Instant::now());
-}
-
 #[test]
 fn preloaded_shown_during_the_call_and_gone_afterwards() {
     let (state, _rx) = test_state();
@@ -141,6 +136,7 @@ fn preloaded_shown_during_the_call_and_gone_afterwards() {
     assert_eq!(shows(&state), Some(true), "with the first sound");
     tick(f + sec(60));
     event(&state, None);
+    state.now_playing.write().event_next = Some("Salawat".into());
     tick(f + sec(200));
     assert!(wants(&state));
     assert_eq!(shows(&state), Some(true), "gap before salawat");
@@ -200,7 +196,6 @@ fn own_picture_takes_precedence_on_fridays_and_mecca_returns() {
         "the call to prayer also takes precedence over live TV",
     );
     event(&state, None);
-    gap_over(&state);
     check(false, "live TV again afterwards");
     state.plan.write().source = "nasheed".into();
     check(true, "live TV ended");
@@ -371,7 +366,10 @@ async fn the_names_are_those_the_prayer_times_use() {
     for call in calls {
         assert_eq!(call.then.map(|t| t.label), Some(SALAWAT), "{}", call.label);
     }
-    // As a test, the Friday morning sound carries its other label.
+    // As a test, the Friday morning sound carries its other label. Without a place no call is near,
+    // which would refuse the test.
+    app.state.settings.write().latitude = 0.0;
+    app.state.settings.write().longitude = 0.0;
     let uri = format!("/api/test/{}", FRIDAY_MORNING[1]);
     let (status, _) = request(&app.router, Method::POST, &uri, None).await;
     assert_eq!(status, StatusCode::OK);

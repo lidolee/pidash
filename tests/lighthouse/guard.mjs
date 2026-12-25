@@ -1,11 +1,12 @@
-// Lighthouse check of every page in German and English, without a Rust build: a small server delivers
+// Lighthouse check of every page in every language, without a Rust build: a small server delivers
 // web/ and recorded API answers (api.json), and Lighthouse measures with the installed Chrome.
 //
 // It only fails on values that do not depend on the speed of the machine: accessibility, best
 // practices, SEO, layout shifts, amount of data, number of requests. The performance score is
 // informational.
 //
-// api.json is made up (no real devices, places or addresses) and fills every list with more than ten rows.
+// api.json is made up (no real devices, places or addresses) and fills every list, the long ones with
+// more than ten rows. tests/web/recorded-api.test.ts compares its fields with those of the server.
 //
 // Locally: npm ci --prefix tests/lighthouse && node tests/lighthouse/guard.mjs [page … | --serve]
 //
@@ -28,29 +29,37 @@ const CLI = path.join(import.meta.dirname, "node_modules/lighthouse/cli/index.js
 // cls = allowed layout shift, kb = transfer (gzip) without /media, req = requests.
 // kb about 10 % above the current state, req exactly the current state: a page that loads one more
 // file shows up here. Raise a value deliberately and say what the page needs it for.
+// The files are small on purpose (no build step); what only one page, step or rare state needs is
+// loaded there with import(). cls: the wall display on a phone moves when a warning appears at the top,
+// and /settings/screens (0.018) when the devices are known later than the screens.
+// Measured like on a phone, or on a screen of the size that follows the address: the wall display
+// has a layout of its own for each of the three.
 const PAGES = {
-  "/": { file: "index.html", cls: 0.05, kb: 300, req: 42 },
+  "/": { file: "index.html", cls: 0.05, kb: 300, req: 45 },
+  // Asks for the background video as well.
+  "/ 1920x1080": { cls: 0.05, kb: 300, req: 46 },
+  "/ 1080x1920": { cls: 0.05, kb: 300, req: 46 },
   // Three weights of the font: field names are medium, the rest regular and bold.
-  "/login": { file: "login.html", cls: 0.05, kb: 140, req: 16 },
-  // Loads settings/js/plugins.js too: the steps follow what is switched on.
-  "/start": { file: "start.html", cls: 0.05, kb: 162, req: 43 },
+  "/login": { file: "login.html", cls: 0.03, kb: 135, req: 18 },
+  // Every step is a file of its own, loaded when it is opened.
+  "/start": { file: "start.html", cls: 0.03, kb: 155, req: 30 },
   // All of them load settings/js/plugins.js (which features are off).
   ...Object.fromEntries([
-    ["/home", 270, 64],
-    ["/listen", 260, 67],
-    ["/devices", 245, 57],
-    ["/settings", 238, 72],
-    ["/settings/prayer", 238, 65],
-    ["/settings/calendars", 238, 65],
-    ["/settings/speakers", 238, 65],
-    ["/settings/screens", 238, 67], // also the medium font, for field names
-    ["/settings/devices", 238, 65],
-    ["/settings/features", 238, 65],
-    ["/settings/appearance", 385, 78], // every font shows itself
-    ["/settings/account", 238, 66],
-    ["/settings/system", 255, 65],
-    ["/settings/help", 238, 65],
-  ].map(([p, kb, req]) => [p, { file: "settings/app.html", cls: 0.05, kb, req }])),
+    ["/home", 240, 69],
+    ["/listen", 230, 68],
+    ["/devices", 200, 59],
+    ["/settings", 190, 61],
+    ["/settings/prayer", 205, 60],
+    ["/settings/calendars", 195, 57],
+    ["/settings/speakers", 185, 56],
+    ["/settings/screens", 210, 59], // also the medium font, for field names
+    ["/settings/devices", 185, 53],
+    ["/settings/features", 185, 55],
+    ["/settings/appearance", 385, 72], // every font shows itself
+    ["/settings/account", 195, 58],
+    ["/settings/system", 185, 56],
+    ["/settings/help", 205, 57],
+  ].map(([p, kb, req]) => [p, { file: "settings/app.html", cls: 0.03, kb, req }])),
 };
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -63,14 +72,14 @@ const TYPES = {
   ".webmanifest": "application/manifest+json",
 };
 
-const LANGUAGES = ["en", "de"];
+const LANGUAGES = fs.readdirSync(path.join(STATIC, "settings/js/i18n")).map((f) => path.basename(f, ".js"));
 const TEXTS = Object.fromEntries(LANGUAGES.map((lang) => {
   const file = fs.readFileSync(path.join(STATIC, `settings/js/i18n/${lang}.js`), "utf8");
   return [lang, JSON.parse(file.slice(file.indexOf("{"), file.lastIndexOf("}") + 1))];
 }));
-/** Page with its texts filled in like the server does (src/i18n.rs); always in the browser's language. */
+/** Page with its texts filled in like the server does (src/i18n.rs), with every plugin on; always in the browser's language. */
 function filled(html, lang) {
-  return html.replace(/\{\{([\w.-]+)((?: \w+=[^ }]+)*)\}\}/g, (_, key, values) => {
+  return html.replace(/<!--without [^]*?<!--\/plugin-->/g, "").replace(/<!--\/?plugin[^>]*-->/g, "").replace(/\{\{([\w.-]+)((?: \w+=[^ }]+)*)\}\}/g, (_, key, values) => {
     if (key === "lang") return lang;
     let text = key.split(".").reduce((o, k) => o[k], TEXTS[lang]);
     for (const [, name, value] of values.matchAll(/(\w+)=(\S+)/g)) text = text.replaceAll(`{${name}}`, value);
@@ -85,7 +94,7 @@ function filled(html, lang) {
 function withFreeFont(html) {
   const fonts = ["Latin", "Arabic"].map((part) => `<link rel="preload" href="/fonts/GoogleSans-${part}.woff2" as="font" type="font/woff2" crossorigin>\n`);
   return html.replace(/<link rel="preload" href="\/fonts\/.*\n/g, "")
-    .replace(/(<link rel="stylesheet" href="\/pages\/dashboard\/dashboard.css">\n)/, '$1<link data-font rel="stylesheet" href="/fonts/google-sans.css">\n')
+    .replace(/(<link rel="stylesheet" href="\/pages\/dashboard\/dashboard.css">\n)/, '<link data-font rel="stylesheet" href="/fonts/google-sans.css">\n$1')
     .replace("</head>", `${fonts.join("")}</head>`);
 }
 
@@ -115,14 +124,18 @@ function serve(req, res) {
     return send(404, "text/plain", "");
   }
   let body = fs.readFileSync(file);
-  if (/\.(html|webmanifest)$/.test(file)) body = filled(body.toString(), /^de/.test(req.headers["accept-language"]) ? "de" : "en");
+  if (/\.(html|webmanifest)$/.test(file)) body = filled(body.toString(), LANGUAGES.find((l) => req.headers["accept-language"]?.startsWith(l)) ?? "en");
   if (url === "/") body = withFreeFont(body);
   const type = TYPES[path.extname(file)] ?? "application/octet-stream";
   if (/html|css|javascript|svg|json/.test(type)) return send(200, type, zlib.gzipSync(body), { "content-encoding": "gzip" });
   send(200, type, body);
 }
 
-function lighthouse(url, lang) {
+function lighthouse(url, lang, screen) {
+  const [width, height] = screen?.split("x") ?? [];
+  const form = screen
+    ? ["--form-factor=desktop", "--screenEmulation.mobile=false", `--screenEmulation.width=${width}`, `--screenEmulation.height=${height}`, "--screenEmulation.deviceScaleFactor=1"]
+    : [];
   return new Promise((done) => {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "lighthouse-"));
     const p = spawn(process.execPath, [
@@ -132,6 +145,7 @@ function lighthouse(url, lang) {
       "--output=json",
       "--only-categories=performance,accessibility,best-practices,seo",
       "--skip-audits=screenshot-thumbnails,final-screenshot,bf-cache",
+      ...form,
       ...FLAGS,
       `--chrome-flags=--headless=new --no-sandbox --user-data-dir=${profile} --accept-lang=${lang}`,
     ], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LIGHTHOUSE_ERROR_REPORTING: "false" } });
@@ -188,7 +202,7 @@ if (wanted[0] === "--serve") { // only the server, for viewing in a browser
   console.log(base);
   await new Promise(() => {});
 }
-const queue = Object.keys(PAGES).filter((p) => !wanted.length || wanted.includes(p))
+const queue = Object.keys(PAGES).filter((p) => !wanted.length || wanted.includes(p.split(" ")[0]))
   .flatMap((p) => LANGUAGES.flatMap((lang) => Array(RUNS).fill([p, lang])));
 let failed = queue.length === 0;
 
@@ -196,7 +210,8 @@ let failed = queue.length === 0;
 await Promise.all([0, 1].map(async () => {
   while (queue.length) {
     const [page, lang] = queue.shift();
-    const { errors, info } = check(await lighthouse(base + page, lang), PAGES[page]);
+    const [address, screen] = page.split(" ");
+    const { errors, info } = check(await lighthouse(base + address, lang, screen), PAGES[page]);
     console.log(`${errors.length ? "FAILED" : "ok    "} ${page} ${lang}  ${info}`);
     for (const e of errors) console.log(process.env.GITHUB_ACTIONS ? `::error title=Lighthouse ${page} ${lang}::${e}` : `       ${e}`);
     failed ||= errors.length > 0;

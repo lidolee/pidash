@@ -17,6 +17,8 @@
 #
 # Allowed keys:
 #   PIDASH_BT_MAC  MAC address of the Bluetooth speaker, format AA:BB:CC:DD:EE:FF
+#                  Without it the speaker chosen in the web interface counts, see
+#                  pidash_load_speaker.
 #   PIDASH_OUTPUT  pipewire (default) or direct: PiDash writes to the Snapcast FIFO itself.
 #                  src/audio/conf.rs reads the file by the same rules.
 
@@ -78,4 +80,16 @@ pidash_load_audio_conf() {
         esac
     done < "$_conf"
     return 0
+}
+
+# After pidash_load_audio_conf: without a PIDASH_BT_MAC there, takes the speaker that was chosen
+# in the web interface. pidash-speaker.sh writes it as root, in the same format and under the
+# same rules. A line that the owner wrote into audio.conf by hand always wins.
+# $1 = file, $2 = expected uid (only for tests).
+pidash_load_speaker() {
+    [ -z "${PIDASH_BT_MAC:-}" ] || return 0
+    _output=$PIDASH_OUTPUT
+    pidash_load_audio_conf "$1" "${2:-0}" || true
+    # Only the speaker comes from this file.
+    PIDASH_OUTPUT=$_output
 }

@@ -1,7 +1,8 @@
 #!/bin/sh
-# Connects the configured Bluetooth speaker if it is not connected (any more). Runs as a root
-# system service on a timer (at boot and every 30 s), because `bluetoothctl connect` needs
-# access to bluez over D-Bus. Does nothing if the speaker is already connected.
+# Connects the Bluetooth speaker if it is not connected (any more): the one set by hand in
+# audio.conf, else the one chosen in the web interface. Runs as a root system service on a timer
+# (at boot and every 30 s), because `bluetoothctl connect` needs access to bluez over D-Bus.
+# Does nothing if the speaker is already connected.
 #
 # The configuration is NOT sourced but strictly parsed as data, see pidash-audio-conf.sh, so
 # write access to the file does not lead to code running as root.
@@ -13,6 +14,7 @@ CONF=/etc/pidash/audio.conf
 . /usr/libexec/pidash/pidash-audio-conf.sh
 
 pidash_load_audio_conf "$CONF" || true
+pidash_load_speaker /var/lib/pidash-speaker/speaker.conf
 MAC="${PIDASH_BT_MAC:-}"
 
 if [ -z "$MAC" ]; then

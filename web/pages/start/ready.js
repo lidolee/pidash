@@ -5,8 +5,7 @@ import { $, esc } from "../../settings/js/dom.js";
 import { inTime } from "../../settings/js/format.js";
 import { T } from "../../settings/js/i18n.js";
 import { isOff, STEPS } from "../../settings/js/plugins.js";
-import { CHEVRON } from "./devices.js";
-import { fail, flow, run, START } from "./flow.js";
+import { CHEVRON, fail, flow, run, START } from "./flow.js";
 
 const S = T.start.ready;
 const times = !isOff("prayer");

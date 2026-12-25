@@ -7,21 +7,20 @@ use crate::dl_progress::{Phase, TrackProgress};
 use crate::library;
 
 use super::ctx::{acquire_permit, SyncCtx, SyncError};
-use super::fetch::nonempty_len;
 use super::listing::{enumerate, FlatEntry};
 use crate::media::link::validate_youtube_url;
 
 /// Default limit of tracks per sync (overridden by kv `ambient_max_tracks`).
 const DEFAULT_MAX_TRACKS: usize = 100;
 
-/// Shared pipeline core of [`sync`] (`replace=true`: REBUILD the playlist from exactly one URL)
-/// and [`add_url`] (`replace=false`: APPEND at the end).
+/// Shared pipeline core of [`sync`] (`replace=true`: bring the playlist in line with exactly one
+/// URL) and [`add_url`] (`replace=false`: APPEND at the end).
 ///
-/// Steps: quickly enumerate the ids (flat-playlist), atomically create ALL placeholders
-/// ([`db::sync_playlist_tracks`]), with `replace` release files no longer contained
-/// ([`library::release`]), rebuild the plan, then wake the [`download_worker`]. That is where
-/// tracks are downloaded one by one, with progress; each finished song is appended without
-/// interruption.
+/// Steps: quickly enumerate the ids (flat-playlist), atomically enter them
+/// ([`db::sync_playlist_tracks`]: new ones as placeholders, the others keep their file), with
+/// `replace` release files no longer contained ([`library::release_all`]), rebuild the plan, then
+/// wake the [`download_worker`]. That is where tracks are downloaded one by one, with progress;
+/// each finished song is appended without interruption.
 async fn cache_pipeline(ctx: SyncCtx, id: PlaylistId, source_url: String, replace: bool) {
     if validate_youtube_url(&source_url).is_err() {
         tracing::warn!(playlist = %id, "sync: dropped an invalid source URL");
@@ -86,7 +85,7 @@ async fn run_pipeline(
             .into_iter()
             .filter(|y| !kept.contains(y.as_str()))
             .collect();
-        let removed = library::release(&ctx.db, &ctx.media, &gone)?;
+        let removed = library::release_all(&ctx.db, ctx.media.clone(), gone).await?;
         if removed > 0 {
             tracing::info!(playlist = %id, removed, "library: removed files no longer in use");
         }
@@ -94,27 +93,30 @@ async fn run_pipeline(
     if replace || !fresh_ids.is_empty() {
         ctx.notify("tracks_added");
     }
-    // With `replace`, this makes the engine leave the deleted old files; with append it is a
-    // no-op (`file=""` is filtered in `resolve_plan`).
-    ctx.rebuild_if_active(id)?;
-    recount(ctx, id).await?;
+    // With `replace` the order may have changed and songs may be gone; with append it changes
+    // nothing (`file=""` is filtered in `resolve_plan`).
+    ctx.rebuild_if_playing(id)?;
+    recount(ctx, id)?;
     ctx.wake();
     Ok(())
 }
 
-/// The playlists that have an address and never got their songs: created while nothing
-/// fetched (a playlist file taken in with YouTube off), or just before a restart.
-pub(super) fn never_synced(db: &Db) -> Vec<PlaylistId> {
-    let all = db::try_list_playlists(db).unwrap_or_else(|e| {
-        tracing::error!(error = %e, "could not read the playlists");
-        Vec::new()
-    });
-    let waiting = all
-        .into_iter()
-        .filter(|p| p.status == "new" && p.track_count == 0 && !p.url.trim().is_empty());
-    waiting
-        .filter_map(|p| PlaylistId::parse(&p.id).ok())
-        .collect()
+/// Returns the playlists that have an address and never got any songs: created while nothing
+/// fetched (a playlist file taken in with YouTube off), or waiting for their listing when the
+/// service ended. Nothing is being listed at the start, so any other playlist that still says
+/// `syncing` was interrupted too and gets the status that fits its songs, even if it has none.
+pub(super) fn never_synced(db: &Db) -> db::DbResult<Vec<PlaylistId>> {
+    let mut waiting = Vec::new();
+    for p in db::try_list_playlists(db)? {
+        let interrupted = p.status == "syncing";
+        let can_be_listed = p.track_count == 0 && !p.url.trim().is_empty();
+        if can_be_listed && (interrupted || p.status == "new") {
+            waiting.extend(PlaylistId::parse(&p.id));
+        } else if interrupted {
+            db::try_refresh_stats(db, &p.id, None)?;
+        }
+    }
+    Ok(waiting)
 }
 
 /// Limit of tracks per sync (kv `ambient_max_tracks`, otherwise 100).
@@ -124,7 +126,7 @@ fn max_tracks(db: &Db) -> db::DbResult<usize> {
         .unwrap_or(DEFAULT_MAX_TRACKS))
 }
 
-/// REBUILDS a playlist from its (single) URL: placeholders here, downloading in the worker.
+/// Brings a playlist in line with its (single) URL: listing here, downloading in the worker.
 /// Manual playlists (empty URL, only additions from the extension) have no source to rebuild
 /// from; for them a sync resets failed downloads and wakes the worker, see [`retry_failed`].
 pub(super) async fn sync(ctx: SyncCtx, id: PlaylistId) {
@@ -137,7 +139,7 @@ pub(super) async fn sync(ctx: SyncCtx, id: PlaylistId) {
         }
     };
     if url.trim().is_empty() {
-        if let Err(e) = retry_failed(&ctx, &id).await {
+        if let Err(e) = retry_failed(&ctx, &id) {
             tracing::error!(playlist = %id, error = %e, "retrying failed downloads aborted");
             ctx.set_status(&id, "error", Some(&e.user_message()));
         }
@@ -154,7 +156,7 @@ pub(super) async fn add_url(ctx: SyncCtx, id: PlaylistId, source_url: String) {
 
 /// Resets all permanently failed downloads of a playlist (new attempts) and wakes the worker.
 /// Missing files without an error are in the queue anyway.
-async fn retry_failed(ctx: &SyncCtx, id: &PlaylistId) -> Result<(), SyncError> {
+fn retry_failed(ctx: &SyncCtx, id: &PlaylistId) -> Result<(), SyncError> {
     if db::try_get_playlist(&ctx.db, id.as_str())?.is_none() {
         return Ok(());
     }
@@ -165,7 +167,7 @@ async fn retry_failed(ctx: &SyncCtx, id: &PlaylistId) -> Result<(), SyncError> {
                 .update(TrackProgress::phase_only(&t.yt_id, Phase::Queued));
         }
     }
-    recount(ctx, id).await?;
+    recount(ctx, id)?;
     ctx.notify("tracks_added");
     ctx.wake();
     Ok(())
@@ -185,39 +187,9 @@ pub(super) fn retry_track(ctx: &SyncCtx, yt_id: &str) -> db::DbResult<bool> {
     Ok(n > 0)
 }
 
-/// Recounts the tracks and bytes of a playlist (DB plus sizes of the library files) and sets
-/// the status: `syncing` while downloads are waiting, otherwise `ready` or `error`.
-pub(super) async fn recount(ctx: &SyncCtx, id: &PlaylistId) -> Result<(), SyncError> {
-    let tracks = db::try_tracks_for(&ctx.db, id.as_str())?;
-    let count = i64::try_from(tracks.len()).unwrap_or(i64::MAX);
-    let mut bytes = 0i64;
-    let mut ready = 0i64;
-    for t in &tracks {
-        let Some(path) = library::file_path(&ctx.media, &t.file) else {
-            continue; // empty (placeholder) or not a plain file name
-        };
-        if let Some(n) = nonempty_len(&path).await {
-            bytes = bytes.saturating_add(i64::try_from(n).unwrap_or(i64::MAX));
-            ready += 1;
-        }
-    }
-    db::try_update_stats(&ctx.db, id.as_str(), count, bytes, db::now())?;
-    let pending = db::try_pending_count(&ctx.db, id.as_str())?;
-    if pending > 0 {
-        ctx.set_status(
-            id,
-            "syncing",
-            Some(&format!("downloading {ready}/{count} …")),
-        );
-    } else if ready > 0 {
-        let msg = if ready < count {
-            format!("{ready} of {count} songs")
-        } else {
-            format!("{count} songs")
-        };
-        ctx.set_status(id, "ready", Some(&msg));
-    } else {
-        ctx.set_status(id, "error", Some("no songs downloaded"));
-    }
+/// Brings size and status of a playlist in line with its songs and tells the open pages.
+pub(super) fn recount(ctx: &SyncCtx, id: &PlaylistId) -> db::DbResult<()> {
+    db::try_refresh_stats(&ctx.db, id.as_str(), Some(db::now()))?;
+    ctx.notify("sync_status");
     Ok(())
 }

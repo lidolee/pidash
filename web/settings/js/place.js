@@ -6,8 +6,12 @@ import { T } from "./i18n.js";
 
 const TYPE_MS = 400;
 
-/** Hits for a name or for coordinates ("47.377, 8.542"); the time zone comes from the place. */
-export const findPlace = q => api.getLatest("geocode", "/api/v1/geocode?q=" + encodeURIComponent(q));
+/** Hits for a name or for coordinates ("47.377, 8.542"); the time zone comes from the place. That
+ *  of this browser says in which country to look first. */
+export const findPlace = q => {
+  const zone = browserZone();
+  return api.getLatest("geocode", "/api/v1/geocode?q=" + encodeURIComponent(q) + (zone && "&zone=" + encodeURIComponent(zone)));
+};
 /** Name to store and show, e.g. "Bern, Canton of Bern". */
 export const placeName = h => h.region ? h.name + ", " + h.region : h.name;
 
@@ -22,6 +26,7 @@ export function placeSearch(el, box, pick){
   async function search(){
     const q = el.value.trim();
     if (q.length < 2){ api.cancel("geocode"); hits = []; show(""); return; }
+    show(note(T.start.town.searching));
     try { hits = await findPlace(q); }
     catch(e){ if (!e.aborted){ hits = []; show(note(e.message, " err")); } return; }
     if (!Array.isArray(hits)) hits = [];

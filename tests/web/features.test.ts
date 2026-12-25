@@ -77,7 +77,7 @@ Deno.test("features: every switch has a name and a description", async () => {
 Deno.test("features: why something is off, and what is not set up", async () => {
   await open([plugin("mecca", { needs: "prayer" }), plugin("snapcast", { missing: true }), plugin("ikea"), plugin("hue"), plugin("sunrise", { on: false })]);
   eq(line("mecca"), "Turn on “Prayer Times” first");
-  eq(line("snapcast"), "Its package is not installed");
+  eq(line("snapcast"), "Not installed on this device");
   eq([line("ikea"), line("hue")], ["Lamps, sensors, air quality", "Not set up yet"]);
   eq(line("sunrise"), "Swiss TV with your subscription", "off: nobody knows whether it is set up");
   eq(["mecca", "snapcast", "ikea"].map((id) => [$("#feature-" + id).checked, $("#feature-" + id).disabled]), [[false, true], [false, true], [true, false]]);

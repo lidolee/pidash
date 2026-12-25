@@ -7,13 +7,14 @@ import { api } from "./api.js";
 import { state } from "./state.js";
 import { setListHtml } from "./limit.js";
 import { showLoadError } from "./load-error.js";
+import { named } from "./format.js";
 import { hay, match } from "./text.js";
 import { rowState, playButton } from "./tv.js";
 import { STAR_SVG, STAR_OUTLINE_SVG, CHEVRON_SVG, EQ_HTML, LI, listIcon } from "./icons.js";
 
 export function starButton(id, title, on){
   const label = on ? T.favRemove : T.favAdd;
-  return '<button type="button" class="trk__fav" data-ltv-fav="'+esc(id)+'" aria-pressed="'+on+'" title="'+esc(label)+'" aria-label="'+esc(label+': '+title)+'">'+(on ? STAR_SVG : STAR_OUTLINE_SVG)+'</button>';
+  return '<button type="button" class="trk__fav" data-ltv-fav="'+esc(id)+'" aria-pressed="'+on+'" title="'+esc(label)+'" aria-label="'+esc(named(label, title))+'">'+(on ? STAR_SVG : STAR_OUTLINE_SVG)+'</button>';
 }
 
 export const loadBar = s => s.starting

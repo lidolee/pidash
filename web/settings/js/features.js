@@ -7,9 +7,9 @@ import { api, draft } from "./api.js";
 import { has, loadDevices } from "./devices-state.js";
 import { LI, listIcon, rowIcon, svg } from "./icons.js";
 import { showLoadError } from "./load-error.js";
+import { setMsg } from "./message.js";
 import { pageVisible } from "./nav.js";
 import { isOff, works } from "./plugins.js";
-import { setMsg } from "./settings-form.js";
 
 const URL = "/api/v1/plugins", PAGE = "/settings/features", PLACE = "pd-features";
 const POLL_MS = 1000, SLOW_MS = 90000;

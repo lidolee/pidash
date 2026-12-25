@@ -58,11 +58,10 @@ export function show(){
     return;
   }
   // A device this household does not have loads nothing; `false` would say that its load failed.
-  const wanted = tabInAddress();
-  tabs.set(deviceTabs(), wanted);
+  tabs.set(deviceTabs(), tabInAddress());
   const loaded = Promise.all([has("lights") ? load.lamps() : null, has("desk") ? load.desk() : null, has("displays") ? load.displays() : null]);
-  // The kinds of lamps are known only now.
-  loaded.then(() => tabs.set(deviceTabs(), wanted), () => {});
+  // The kinds of lamps are known only now. A tab chosen meanwhile is in the address.
+  loaded.then(() => tabs.set(deviceTabs(), tabInAddress()), () => {});
   revealAfter("lamps-box", loaded, "desk-box", "displays-box");
   toHash(loaded);
 }

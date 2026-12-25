@@ -10,7 +10,7 @@ function meta(w){
   const p = w.name ? [w.address] : [];
   p.push(w.connected ? T.climate.connected : T.climate.away);
   if (w.temp_c != null) p.push(w.temp_c.toFixed(1) + " °C");
-  if (w.humidity != null) p.push(Math.round(w.humidity) + " %");
+  if (w.humidity != null) p.push(T.percent(Math.round(w.humidity)));
   if (w.room && w.temp_c == null && w.humidity == null) p.push(T.climate.noValue);
   return p.join(" · ");
 }

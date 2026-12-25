@@ -72,16 +72,25 @@ async fn api_set(
         }
     }
     let now = Appearance::of(&state.db);
-    if now != before {
+    let log = |action, detail: &str| {
+        let actor = declared_actor(&ap);
         db::log_event(
             &state.db,
-            declared_actor(&ap),
+            actor,
             "settings",
-            "font",
-            Some(&format!("app {}, screens {}", now.app, now.screens)),
+            action,
+            Some(detail),
             Some("ok"),
             "intern",
         );
+    };
+    if (now.app, now.screens) != (before.app, before.screens) {
+        log("font", &format!("app {}, screens {}", now.app, now.screens));
+    }
+    if now.accent != before.accent {
+        log("color", &now.accent.to_string());
+    }
+    if now != before {
         state.infra.live.publish(LiveEvent::Appearance(now));
     }
     Ok(Json(now))
@@ -186,6 +195,25 @@ mod tests {
         }
         request(&app.router, Method::POST, URI, set("")).await;
         assert_eq!(page(&app, "/home").await, before.0);
+    }
+
+    #[tokio::test]
+    async fn the_history_names_what_was_changed() {
+        let app = TestApp::new();
+        for body in [
+            json!({"accent": "#0b63ce"}),
+            json!({"accent": "#0b63ce"}),
+            json!({"app": "rubik"}),
+        ] {
+            request(&app.router, Method::POST, URI, Some(body)).await;
+        }
+        let events = db::try_list_events(&app.state.db, 9, None, None).unwrap();
+        let said: Vec<_> = events
+            .iter()
+            .map(|e| (&*e.action, e.detail.as_deref()))
+            .collect();
+        let fonts = format!("app rubik, screens {}", screens_default());
+        assert_eq!(said, [("font", Some(&*fonts)), ("color", Some("#0b63ce"))]);
     }
 
     #[tokio::test]

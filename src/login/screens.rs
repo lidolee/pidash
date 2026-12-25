@@ -4,7 +4,7 @@
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 
 use super::clients::{clean_name, Kind};
 use super::cookies::{cookie, cookies, session_cookie, SCREEN_COOKIE};
@@ -18,6 +18,10 @@ const TTL: Duration = Duration::from_secs(600);
 const PER_IP: usize = 3;
 /// Few, otherwise a typo by the owner could easily hit someone else's code.
 const TOTAL: usize = 50;
+/// How long the only code of an address is safe from other addresses, so that the owner can type it:
+/// a device with more than [`TOTAL`] addresses would otherwise displace every new one at once. An
+/// address with several codes loses its oldest first, at any age.
+const SAFE: Duration = Duration::from_secs(120);
 
 struct Waiting {
     /// Six digits.
@@ -46,13 +50,7 @@ impl Screens {
                 self.0.remove(i);
             }
         } else if self.0.len() >= TOTAL {
-            // The oldest from the address with the most: whoever requests many codes displaces their
-            // own.
-            let count = |ip| self.0.iter().filter(|w| w.ip == ip).count();
-            let most = self.0.iter().map(|w| count(w.ip)).max();
-            if let Some(i) = self.0.iter().position(|w| Some(count(w.ip)) == most) {
-                self.0.remove(i);
-            }
+            self.make_room(now)?;
         }
         let code = loop {
             let code = format!("{:06}", u32::from_be_bytes(random()?) % 1_000_000);
@@ -68,6 +66,27 @@ impl Screens {
             at: now,
         });
         Ok((code, secret))
+    }
+
+    /// Removes the oldest code from the address with the most: whoever requests many displaces their
+    /// own. If every address has only one, a code the owner may be typing right now stays.
+    fn make_room(&mut self, now: Instant) -> Result<(), AppError> {
+        let count = |ip| self.0.iter().filter(|w| w.ip == ip).count();
+        let most = self.0.iter().map(|w| count(w.ip)).max().unwrap_or(0);
+        let oldest = self.0.iter().position(|w| count(w.ip) == most);
+        let goes = oldest.filter(|i| {
+            let age = now.saturating_duration_since(self.0[*i].at);
+            most > 1 || age >= SAFE
+        });
+        let i = goes.ok_or_else(|| {
+            AppError::coded(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too_many_screens",
+                "Too many screens are waiting for a code. PiDash tries again by itself.",
+            )
+        })?;
+        self.0.remove(i);
+        Ok(())
     }
 
     pub(super) fn waits(&mut self, secret: &str, ip: IpAddr, now: Instant) -> bool {
@@ -138,21 +157,26 @@ impl Gate {
         code: &str,
         name: &str,
     ) -> Result<bool, AppError> {
-        let now = Instant::now();
-        if !self.code_tries.lock().take(ip, now) {
+        if !self.code_tries.lock().take(ip, Instant::now()) {
             return Ok(false);
         }
+        self.pair(code, name)?;
+        self.code_tries.lock().clear(ip);
+        Ok(true)
+    }
+
+    /// Turns the browser that shows `code` into a screen.
+    pub(super) fn pair(&self, code: &str, name: &str) -> Result<(), AppError> {
         let name = clean_name(name);
         // Hold the lock to the end: the browser polls and must not see the entry as gone.
         let mut screens = self.screens.lock();
-        let (hash, addr) = screens.take(code, now).ok_or_else(|| {
+        let (hash, addr) = screens.take(code, Instant::now()).ok_or_else(|| {
             AppError::NotFound("This code is wrong or no longer valid. Check the screen.".into())
         })?;
         self.edit(|s| s.add(Kind::Screen, &name, hash, Some(addr)))?;
         drop(screens);
-        self.code_tries.lock().clear(ip);
         self.log("screen added", &name);
-        Ok(true)
+        Ok(())
     }
 }
 
@@ -180,7 +204,27 @@ mod tests {
         assert!(s.take(&code, t + TTL).is_none());
     }
 
-    /// Many addresses cannot keep anyone from pairing.
+    /// A device with as many addresses as it likes: the code on the wall stays long enough to be typed.
+    #[test]
+    fn more_addresses_than_places_do_not_displace_a_fresh_code() {
+        let ip = |n| IpAddr::from([10, 0, 0, n]);
+        let t = Instant::now();
+        let mut s = Screens::default();
+        let (_, first) = s.begin(ip(200), t).unwrap();
+        for n in 1..TOTAL as u8 {
+            s.begin(ip(n), t).unwrap();
+        }
+        let just_before = t + SAFE - Duration::from_secs(1);
+        let refused = s.begin(ip(201), just_before).unwrap_err();
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(s.waits(&first, ip(200), just_before));
+        // The others do not hold their places for the whole ten minutes either.
+        let (_, late) = s.begin(ip(201), t + SAFE).unwrap();
+        assert_eq!(s.0.len(), TOTAL);
+        assert!(s.waits(&late, ip(201), t + SAFE));
+    }
+
+    /// Many codes from the same addresses cannot keep anyone from pairing.
     #[test]
     fn full_list_displaces_the_address_with_the_most_codes() {
         let ip = |n| IpAddr::from([10, 0, 0, n]);

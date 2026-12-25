@@ -16,8 +16,15 @@ pub enum AudioCmd {
     /// delivers it sample-synchronously to ALL clients. Only used to measure latency (see
     /// `snapctl::set_latency`).
     Calibrate,
+    /// Plays the test sound ([`super::chime`]) once.
+    Chime,
     /// Pause (true) or resume (false) the ambient music.
     AmbientPause(bool),
+    /// Pause until [`AudioCmd::AmbientRelease`]. Music that is paused anyway is not held.
+    AmbientHold,
+    /// Resume what [`AudioCmd::AmbientHold`] has paused, unless someone chose play, pause or stop
+    /// since then.
+    AmbientRelease,
     /// Skip to the next ambient track.
     AmbientSkip,
     /// Restart the current track. The engine only feeds forward, so "previous" means this.
@@ -78,9 +85,21 @@ impl AudioHandle {
     pub fn calibrate(&self) {
         let _ = self.tx.send(AudioCmd::Calibrate);
     }
+    /// Plays the test sound once.
+    pub fn chime(&self) {
+        let _ = self.tx.send(AudioCmd::Chime);
+    }
     /// Pauses or resumes the ambient music.
     pub fn ambient_pause(&self, paused: bool) {
         let _ = self.tx.send(AudioCmd::AmbientPause(paused));
+    }
+    /// Pauses the ambient music until it is released.
+    pub fn ambient_hold(&self) {
+        let _ = self.tx.send(AudioCmd::AmbientHold);
+    }
+    /// Ends the hold; music paused for another reason stays paused.
+    pub fn ambient_release(&self) {
+        let _ = self.tx.send(AudioCmd::AmbientRelease);
     }
     /// Skips to the next ambient track.
     pub fn ambient_skip(&self) {

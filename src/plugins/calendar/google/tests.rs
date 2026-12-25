@@ -370,6 +370,21 @@ async fn two_accounts_and_disconnecting() {
     assert!(disconnect(&state, &second).await.is_err());
 }
 
+/// Another client on this device cannot use the consent, but the consent is still there: only
+/// Google can say that it is revoked.
+#[tokio::test]
+async fn after_a_change_of_the_client_disconnecting_still_asks_google() {
+    let (state, http) = start().await;
+    connect(&state, "former".into(), SUB.into(), REFRESH.into()).unwrap();
+    assert_eq!(go(&state).await, Some(Error::Reconnect));
+    assert_eq!(grant(&state).refresh_token, REFRESH);
+    http.script.lock().revoke_status = 503;
+    let gone = disconnect(&state, &id(&state)).await.unwrap();
+    assert_eq!(gone, (Provider::Google, false));
+    let asked = http.script.lock().asked.last().unwrap().clone();
+    assert_eq!(asked["token"], REFRESH);
+}
+
 #[tokio::test]
 async fn outage_keeps_events_and_shows_in_the_profile() {
     let (state, http) = setup(&[ME]).await;

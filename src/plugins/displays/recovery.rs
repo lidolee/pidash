@@ -19,7 +19,7 @@
 //! is confirmed or the limit is reached, because the display would otherwise stay off.
 //! Exception: if the user switches it off, it stays off ([`Recoveries::cancel`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -88,6 +88,8 @@ pub struct Recoveries {
     running: Mutex<HashMap<String, u64>>,
     /// Display ID -> start of the last power cycle.
     last_cycle: Mutex<HashMap<String, Instant>>,
+    /// Displays that the user switched off: the power cycle must not switch them on again.
+    kept_off: Mutex<HashSet<String>>,
     /// Display ID -> visible alert (stays until `clear_alert`).
     alerts: Mutex<HashMap<String, &'static str>>,
     next_gen: AtomicU64,
@@ -120,6 +122,7 @@ impl Recoveries {
             times: Mutex::new(RecoveryTimes::default()),
             running: Mutex::new(HashMap::new()),
             last_cycle: Mutex::new(HashMap::new()),
+            kept_off: Mutex::new(HashSet::new()),
             alerts: Mutex::new(HashMap::new()),
             next_gen: AtomicU64::new(1),
             dark: AtomicUsize::new(0),
@@ -183,10 +186,17 @@ impl Recoveries {
     /// The user switches the display off: a running recovery ends and does not switch it back
     /// on, even in the middle of the power cycle.
     pub fn cancel(&self, id: &str) {
-        self.running.lock().remove(id);
+        let mut running = self.running.lock();
+        running.remove(id);
+        self.kept_off.lock().insert(id.to_string());
     }
 
-    /// Claims the power cycle: atomically "still current" and "no cycle within the window".
+    fn is_kept_off(&self, id: &str) -> bool {
+        self.kept_off.lock().contains(id)
+    }
+
+    /// Claims the power cycle: atomically "still current" and "no cycle within the window". What
+    /// the user switched off before the source change no longer counts.
     fn claim_cycle(&self, id: &str, gen: u64, window: Duration) -> Claim {
         let running = self.running.lock();
         if running.get(id) != Some(&gen) {
@@ -197,6 +207,7 @@ impl Recoveries {
             return Claim::Recent;
         }
         last.insert(id.to_string(), Instant::now());
+        self.kept_off.lock().remove(id);
         Claim::Granted
     }
 }
@@ -269,44 +280,17 @@ async fn power(t: &Target, io: Duration, on: bool) -> Result<(), MdcError> {
         .map(|_| ())
 }
 
-/// The actual procedure. `None` = replaced or ended by the user (not logged).
-async fn recover(
-    reg: &Recoveries,
-    id: &str,
-    gen: u64,
-    t: &Target,
-) -> Option<(&'static str, String)> {
+/// How a recovery ended: result and detail for the event log. `None` = replaced or ended by the
+/// user (not logged).
+type End = Option<(&'static str, String)>;
+
+/// The actual procedure.
+async fn recover(reg: &Recoveries, id: &str, gen: u64, t: &Target) -> End {
     let tm = *reg.times.lock();
-    let started = Instant::now();
-    // 1) Wait for the signal.
-    let last = loop {
-        if !reg.is_current(id, gen) {
-            return None;
-        }
-        let r = signal(t, tm.io).await;
-        match r {
-            Ok(Some(true)) => {
-                let s = started.elapsed().as_secs_f32();
-                return Some(("ok", format!("signal after {s:.1} s")));
-            }
-            // ERROR_STATUS not supported: nothing to decide.
-            Ok(None) => {
-                return Some((
-                    "skipped-no-signal-status",
-                    "display does not report signal status".into(),
-                ))
-            }
-            _ => {}
-        }
-        if started.elapsed() >= tm.signal_wait {
-            break r;
-        }
-        tokio::time::sleep(tm.poll).await;
-    };
-    if let Err(e) = last {
-        return Some(("unreachable", e.to_string()));
+    if let Some(end) = await_signal(reg, id, gen, t, &tm).await {
+        return end;
     }
-    // 2) No signal: power cycle only with network standby.
+    // No signal: power cycle only with network standby.
     let ns = get(t, tm.io, cmd::NETWORK_STANDBY)
         .await
         .ok()
@@ -329,43 +313,10 @@ async fn recover(
         }
         Claim::Granted => {}
     }
-    let dark = Dark::new(reg);
-    if let Err(e) = power(t, tm.io, false).await {
-        return Some(("no-signal", format!("no signal; power off failed: {e}")));
+    if let Some(end) = power_cycle(reg, id, t, &tm).await {
+        return end;
     }
-    tokio::time::sleep(tm.off_hold).await;
-    // 3) Switch back on: repeat until "on" is confirmed, for at most `power_on_limit`. Being
-    // replaced is not checked here: a new source change must not abort this, or the display
-    // would stay off. Only a user switching it off ends it.
-    let off_at = Instant::now();
-    let mut delay = tm.backoff_start;
-    let mut attempts = 0u32;
-    loop {
-        if !reg.is_recovering(id) {
-            return None;
-        }
-        attempts += 1;
-        match power(t, tm.io, true).await {
-            Ok(()) => break,
-            Err(e) => {
-                let spent = off_at.elapsed();
-                if spent >= tm.power_on_limit {
-                    reg.set_alert(id, ALERT_OFF_AFTER_RECOVERY);
-                    return Some((
-                        "power-on-failed",
-                        format!(
-                            "display stays OFF: power on not confirmed after {attempts} attempts in {:.0} s ({e}) – please check",
-                            spent.as_secs_f32()
-                        ),
-                    ));
-                }
-                tokio::time::sleep(delay.min(tm.power_on_limit - spent)).await;
-                delay = next_backoff(delay, tm.backoff_max);
-            }
-        }
-    }
-    drop(dark);
-    // 4) Only after a confirmed "on": wait up to `after_wait` for the port and the signal (port
+    // Only after a confirmed "on": wait up to `after_wait` for the port and the signal (port
     // 1515 is gone for ~15–17 s). From here on, this recovery may be replaced.
     let on_at = Instant::now();
     loop {
@@ -380,6 +331,85 @@ async fn recover(
             return Some(("no-signal", "no signal after power cycle".into()));
         }
         tokio::time::sleep(tm.poll).await;
+    }
+}
+
+/// Waits up to `signal_wait` for the signal. `Some` = the recovery ends here, `None` = the display
+/// answers, but has no signal.
+async fn await_signal(
+    reg: &Recoveries,
+    id: &str,
+    gen: u64,
+    t: &Target,
+    tm: &RecoveryTimes,
+) -> Option<End> {
+    let started = Instant::now();
+    loop {
+        if !reg.is_current(id, gen) {
+            return Some(None);
+        }
+        let r = signal(t, tm.io).await;
+        match r {
+            Ok(Some(true)) => {
+                let s = started.elapsed().as_secs_f32();
+                return Some(Some(("ok", format!("signal after {s:.1} s"))));
+            }
+            // ERROR_STATUS not supported: nothing to decide.
+            Ok(None) => {
+                return Some(Some((
+                    "skipped-no-signal-status",
+                    "display does not report signal status".into(),
+                )))
+            }
+            _ => {}
+        }
+        if started.elapsed() >= tm.signal_wait {
+            let e = r.err()?;
+            return Some(Some(("unreachable", e.to_string())));
+        }
+        tokio::time::sleep(tm.poll).await;
+    }
+}
+
+/// Switches the display off and on again. `Some` = the recovery ends here, `None` = "on" is
+/// confirmed.
+///
+/// "On" is repeated for at most `power_on_limit`. Being replaced is not checked here: a new source
+/// change must not abort this, or the display would stay off. Only a user switching it off ends it.
+async fn power_cycle(reg: &Recoveries, id: &str, t: &Target, tm: &RecoveryTimes) -> Option<End> {
+    let _dark = Dark::new(reg);
+    match power(t, tm.io, false).await {
+        // Without its answer the display may be off all the same; switching on one that is still
+        // on does no harm.
+        Err(e) if !e.may_have_worked() => {
+            let detail = format!("no signal; power off failed: {e}");
+            return Some(Some(("no-signal", detail)));
+        }
+        _ => {}
+    }
+    tokio::time::sleep(tm.off_hold).await;
+    let off_at = Instant::now();
+    let mut delay = tm.backoff_start;
+    let mut attempts = 0u32;
+    loop {
+        if reg.is_kept_off(id) {
+            return Some(None);
+        }
+        attempts += 1;
+        let e = power(t, tm.io, true).await.err()?;
+        let spent = off_at.elapsed();
+        if spent >= tm.power_on_limit {
+            reg.set_alert(id, ALERT_OFF_AFTER_RECOVERY);
+            return Some(Some((
+                "power-on-failed",
+                format!(
+                    "display stays OFF: power on not confirmed after {attempts} attempts in {:.0} s ({e}) – please check",
+                    spent.as_secs_f32()
+                ),
+            )));
+        }
+        tokio::time::sleep(delay.min(tm.power_on_limit - spent)).await;
+        delay = next_backoff(delay, tm.backoff_max);
     }
 }
 

@@ -207,10 +207,14 @@ pub fn today_view_at(s: &Settings, now: DateTime<Utc>) -> TodayView {
     }
 }
 
-/// Prayer audio is playing, or a prayer is closer than `margin` seconds.
+/// Why something has to wait while a call plays.
+pub const PLAYING: &str = "The call to prayer is playing. Please try again when it has ended.";
+
+/// Prayer audio is in progress, also in the silence between two sounds, or a prayer is closer than
+/// `margin` seconds.
 pub fn busy_until(state: &AppState, now: DateTime<Utc>, margin: i64) -> Option<String> {
-    if state.now_playing.read().event.is_some() {
-        return Some("The call to prayer is playing. Please try again when it has ended.".into());
+    if state.now_playing.read().announcing() {
+        return Some(PLAYING.into());
     }
     prayer_near(&state.settings.read(), now, margin)
 }
@@ -228,7 +232,7 @@ fn prayer_near(s: &Settings, now: DateTime<Utc>, margin: i64) -> Option<String> 
     let events = audio_events_at(&all, now);
     let near = |t: i64| events.iter().find(|e| (e.epoch - t).abs() < margin);
     let first = near(now.timestamp())?;
-    // If the next event follows right away (salawat, Friday), the release moves back.
+    // If the next event follows right away (Friday morning), the release moves back.
     let mut free = now.timestamp();
     while let Some(e) = near(free) {
         free = e.epoch + margin;
@@ -818,6 +822,17 @@ mod tests {
     fn current_prayer_audio_blocks() {
         let (state, _rx) = crate::test_support::test_state();
         state.now_playing.write().event = Some("Fajr".into());
+        assert!(busy_until(&state, Utc::now(), 0)
+            .unwrap()
+            .contains("playing"));
+    }
+
+    /// The salawat follows the call after a few seconds of silence. A restart in between would cut
+    /// it off, although the time of the prayer is long past.
+    #[test]
+    fn the_silence_before_the_salawat_blocks() {
+        let (state, _rx) = crate::test_support::test_state();
+        state.now_playing.write().event_next = Some("Salawat".into());
         assert!(busy_until(&state, Utc::now(), 0)
             .unwrap()
             .contains("playing"));

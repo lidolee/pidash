@@ -79,6 +79,9 @@ impl Endpoints {
 pub(crate) enum Refused {
     /// Google no longer accepts the consent: reconnect.
     Revoked,
+    /// The consent was given to another client than the one this device has now: reconnect. It is
+    /// still valid at Google.
+    OtherClient,
     /// Google does not know this device's client, or the file is missing.
     Client,
     Offline,
@@ -264,7 +267,7 @@ impl Google {
     ) -> Result<(String, u64), Refused> {
         let client = self.client().ok_or(Refused::Client)?;
         if client.id != client_id {
-            return Err(Refused::Revoked);
+            return Err(Refused::OtherClient);
         }
         let form = [
             ("grant_type", "refresh_token"),

@@ -14,6 +14,7 @@ use crate::test_support::write_script;
 
 use super::worker::process_job;
 use super::*;
+use crate::library;
 use crate::tools::Tools;
 
 /// Fake yt-dlp and fake ffmpeg as shell scripts.
@@ -401,6 +402,121 @@ async fn blocked_starts_no_yt_dlp() {
     );
     assert!(db::try_pending_downloads(&db).unwrap().is_empty());
     assert!(!media.join("calls").exists());
+}
+
+/// A song whose file is already there is playable at once, however long YouTube is paused, and it
+/// does not wait behind one that has to be downloaded.
+#[tokio::test]
+async fn songs_in_the_library_do_not_wait_for_youtube() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path();
+    let db = db::open_in_memory();
+    db::try_insert_playlist(&db, "p", "P", URL).unwrap();
+    let ctx = ctx_for(&db, media, Arc::new(DownloadTracker::new()));
+    sync(ctx.clone(), PlaylistId::parse("p").unwrap()).await;
+    std::fs::create_dir_all(media.join("library")).unwrap();
+    std::fs::write(media.join("library/bbbbbbbbbbb.mp3"), "audio-data").unwrap();
+    ctx.tools.gate().trip_now();
+    let worker = tokio::spawn(download_worker(ctx));
+    wait_until(|| file_in(&db, "p", "bbbbbbbbbbb").file == "bbbbbbbbbbb.mp3").await;
+    worker.abort();
+    assert_eq!(file_in(&db, "p", "aaaaaaaaaaa").file, "");
+    assert!(!media.join("calls").exists(), "nothing was downloaded");
+}
+
+/// Titles are asked for on the side: while that request hangs, a song that is added later and is in
+/// the library already becomes playable all the same.
+#[tokio::test]
+async fn a_hanging_title_request_does_not_hold_up_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path();
+    let db = db::open_in_memory();
+    db::try_insert_playlist(&db, "p", "P", "").unwrap();
+    let ctx = ctx_for(&db, media, Arc::new(DownloadTracker::new()));
+    let asked = media.join("asked");
+    let curl = format!("#!/bin/sh\ntouch '{}'\nexec sleep 60\n", asked.display());
+    write_script(&media.join("no-curl"), &curl);
+    std::fs::create_dir_all(media.join("library")).unwrap();
+    let add = |id: &str| {
+        std::fs::write(media.join(format!("library/{id}.mp3")), "audio-data").unwrap();
+        db::try_upsert_track(&db, "p", id, None, "", 0, None).unwrap();
+        ctx.wake();
+    };
+    add("aaaaaaaaaaa");
+    let worker = tokio::spawn(download_worker(ctx.clone()));
+    wait_until(|| asked.exists()).await;
+    add("bbbbbbbbbbb");
+    wait_until(|| !file_in(&db, "p", "bbbbbbbbbbb").file.is_empty()).await;
+    worker.abort();
+}
+
+/// Syncing again changes nothing for songs that stay: the plan keeps its files, whether the
+/// playlist itself or the favorites are playing, and a favorite that is gone leaves the plan.
+#[tokio::test]
+async fn sync_again_keeps_the_music_playing() {
+    // The plan reads the library of the process, not that of the fake tools.
+    let library = library::library_dir(&audio::media_dir());
+    std::fs::create_dir_all(&library).unwrap();
+    let ids = [
+        format!("keep{}", std::process::id()),
+        format!("gone{}", std::process::id()),
+    ];
+    let files = ids.clone().map(|id| library.join(format!("{id}.mp3")));
+    files.iter().for_each(|f| std::fs::write(f, "mp3").unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path();
+    for source in ["p", audio::FAVORITES_SOURCE] {
+        let db = db::open_in_memory();
+        db::try_insert_playlist(&db, "p", "P", URL).unwrap();
+        for id in &ids {
+            let file = format!("{id}.mp3");
+            db::try_upsert_track(&db, "p", id, Some("T"), &file, 3, Some(9)).unwrap();
+            db::try_set_track_favorite(&db, "p", id, true).unwrap();
+        }
+        db::kv_set(&db, db::AMBIENT_SOURCE, source);
+        let ctx = ctx_for(&db, media, Arc::new(DownloadTracker::new()));
+        audio::rebuild_plan(&db, &ctx.plan);
+        assert_eq!(ctx.plan.read().files, files, "{source}");
+        let list = |ids: &[String]| {
+            let lines = ids.iter().map(|id| format!("{id}\tT\t9\n"));
+            std::fs::write(media.join("flat"), lines.collect::<String>()).unwrap();
+        };
+        list(&ids);
+        sync(ctx.clone(), PlaylistId::parse("p").unwrap()).await;
+        assert_eq!(ctx.plan.read().files, files, "{source}: nothing changed");
+        let p = db::try_get_playlist(&db, "p").unwrap().unwrap();
+        assert_eq!((p.status.as_str(), p.ready_count), ("ready", 2));
+        list(&ids[..1]);
+        sync(ctx.clone(), PlaylistId::parse("p").unwrap()).await;
+        assert_eq!(ctx.plan.read().files, files[..1], "{source}: one is gone");
+    }
+    files.iter().for_each(|f| drop(std::fs::remove_file(f)));
+}
+
+/// The service ended while a playlist was waiting for its listing, or was being listed again.
+#[test]
+fn an_interrupted_listing_is_made_up_for_at_the_start() {
+    let db = db::open_in_memory();
+    for (id, url, status) in [
+        ("fresh", URL, "new"),
+        ("listing", URL, "syncing"),
+        ("again", URL, "syncing"),
+        ("by-hand", "", "new"),
+        // Waited for the listing of the first song added to it.
+        ("by-hand-interrupted", "", "syncing"),
+        ("empty", URL, "error"),
+    ] {
+        db::try_insert_playlist(&db, id, id, url).unwrap();
+        db::try_set_status(&db, id, status, None).unwrap();
+    }
+    db::try_upsert_track(&db, "again", "a", None, "a.mp3", 3, None).unwrap();
+    let waiting = never_synced(&db).unwrap();
+    let waiting: Vec<_> = waiting.iter().map(PlaylistId::as_str).collect();
+    assert_eq!(waiting, ["fresh", "listing"]);
+    let status = |id: &str| db::try_get_playlist(&db, id).unwrap().unwrap().status;
+    assert_eq!(status("again"), "ready", "it has its songs");
+    assert_eq!(status("by-hand"), "new");
+    assert_eq!(status("by-hand-interrupted"), "ready", "nothing is loading");
 }
 
 /// Two downloads are at least the minimum gap apart.

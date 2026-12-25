@@ -1,8 +1,9 @@
-//! Starts the built program on an empty device: the startup sequence (`main.rs`) and all
-//! background tasks run as shipped. No network: every outgoing request ends at a proxy that
-//! does not exist.
+//! Starts the built program on an empty device: the startup sequence (`main.rs`) runs as shipped,
+//! and with it every background task that begins at once. Rounds with a first delay (backup,
+//! tidying, update check) lie beyond these tests. No network: every outgoing request ends at a
+//! proxy that does not exist.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -152,7 +153,7 @@ fn empty_device_starts_twice_without_errors() {
         let (status, page) = device.get("/");
         assert_eq!(status, 200, "{round}: start page");
         assert!(page.contains("<title>"), "{round}: {page}");
-        // The background tasks have finished their first round.
+        // Time for the background tasks that begin at once.
         std::thread::sleep(Duration::from_secs(3));
         assert_eq!(device.get("/healthz").0, 200, "{round}: healthy");
         let log = device.log();
@@ -222,52 +223,188 @@ fn free_disk_space_needs_no_tool() {
     }
 }
 
+/// A device whose `curl` answers questions about places like `script`, which sees the name and the
+/// address in `$*`. The address of each question is recorded in the returned file.
+fn with_places(dir: &Path, script: &str) -> (Device, PathBuf) {
+    let asked = dir.join("asked");
+    let head = r#"#!/bin/sh
+case "$*" in *geocoding*) ;; *) exit 7;; esac
+echo "$*" >> ASKED
+hit() { echo "{\"results\":[{\"name\":\"$1\",\"country_code\":\"$2\",\"feature_code\":\"PPL\",\"latitude\":$3,\"longitude\":1,\"timezone\":\"UTC\",\"population\":$4}]}"; exit; }
+"#;
+    let head = head.replace("ASKED", &format!("'{}'", asked.display()));
+    write_script(&dir.join("curl"), &format!("{head}{script}\necho '{{}}'\n"));
+    let device = Device::with_account(dir, &format!("{}:{}", dir.display(), tools()));
+    let _ = std::fs::remove_file(&asked);
+    (device, asked)
+}
+
+/// Names of the places found for `query`, asked from a browser in `lang`.
+fn found(device: &Device, query: &str, lang: &str) -> Vec<String> {
+    let (status, body) = device.get_in(&format!("/api/v1/geocode?q={query}"), lang);
+    assert_eq!(status, 200, "{body}");
+    let hits: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
+    let name = |h: &serde_json::Value| h["name"].as_str().unwrap().to_string();
+    hits.iter().map(name).collect()
+}
+
 #[test]
 fn place_search_asks_in_the_language_of_the_browser() {
     let dir = tempfile::tempdir().unwrap();
-    // Stands in for curl and records the address. It knows "Mecca" in Saudi Arabia only in
-    // English, and every answer waits until the other question has arrived.
-    let (tool, asked) = (dir.path().join("curl"), dir.path().join("asked"));
-    let script = r#"#!/bin/sh
-case "$*" in *geocoding*) ;; *) exit 7;; esac
-echo "$*" >> ASKED
-hit() { echo "{\"results\":[{\"name\":\"Mecca\",\"country\":\"$1\",\"latitude\":$2,\"longitude\":1,\"timezone\":\"UTC\",\"population\":$3}]}"; }
+    // It knows "Mecca" in Saudi Arabia only in English, and the answer in German waits until the
+    // other question has arrived.
+    let script = r#"
 case "$*" in
-*language=en*) hit "Saudi Arabia" 21 1500000 ;;
-*) for i in 1 2 3 4 5 6 7 8 9 10; do grep -q language=en ASKED && hit "United States" 33 8000 && exit; sleep 0.2; done; exit 7 ;;
-esac
-"#;
-    let script = script.replace("ASKED", &format!("'{}'", asked.display()));
-    write_script(&tool, &script);
-    let device = Device::with_account(dir.path(), &format!("{}:{}", dir.path().display(), tools()));
-    // Browser language, languages asked for, hits.
-    for (sent, langs, found) in [
-        (
-            "de-CH,de;q=0.9",
-            &["de", "en"][..],
-            &["Saudi Arabia", "United States"][..],
-        ),
-        ("de&count=99", &["en"], &["Saudi Arabia"]),
+*language=en*) hit "Mecca" SA 21 1500000 ;;
+*language=de*) for i in 1 2 3 4 5 6 7 8 9 10; do grep -q language=en ASKED && hit "Mecca" US 33 8000; sleep 0.2; done; exit 7 ;;
+esac"#;
+    let asked = dir.path().join("asked").display().to_string();
+    let (device, asked) = with_places(dir.path(), &script.replace("ASKED", &asked));
+    for (sent, langs, places) in [
+        ("de-CH,de;q=0.9", &["de", "en"][..], 2),
+        ("de&count=99", &["en"], 1),
     ] {
         let _ = std::fs::remove_file(&asked);
-        let (status, body) = device.get_in("/api/v1/geocode?q=Mecca", sent);
-        assert_eq!(status, 200, "{body}");
-        let hits: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
-        let regions: Vec<_> = hits.iter().map(|h| h["region"].as_str().unwrap()).collect();
-        assert_eq!(regions, found, "{sent}");
+        assert_eq!(found(&device, "Mecca", sent).len(), places, "{sent}");
         let log = std::fs::read_to_string(&asked).unwrap();
-        let mut seen: Vec<_> = log
-            .lines()
-            .map(|l| {
-                l.split_once("&language=")
-                    .unwrap()
-                    .1
-                    .split('&')
-                    .next()
-                    .unwrap()
-            })
-            .collect();
+        let lang = |l: &str| l.split_once("&language=").unwrap().1[..2].to_string();
+        let mut seen: Vec<_> = log.lines().map(lang).collect();
         seen.sort_unstable();
+        seen.dedup(); // once more for the own country
         assert_eq!(seen, langs, "{sent}");
     }
+}
+
+/// Ctrl-C while a page is open: its event stream never ends by itself.
+#[test]
+fn an_open_page_does_not_hold_up_the_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = Device::with_account(dir.path(), &tools());
+    let mut page = Command::new("curl")
+        .args(["-sN", "--max-time", "60", "--noproxy", "*"])
+        .args(["-H", &format!("Authorization: Bearer {TOKEN}")])
+        .args(["-D", dir.path().join("head").to_str().unwrap()])
+        .args(["-o", "/dev/null"])
+        .arg(format!("{}/api/v1/audio/events", device.base))
+        .spawn()
+        .expect("curl");
+    let head = || std::fs::read_to_string(dir.path().join("head")).unwrap_or_default();
+    let end = Instant::now() + Duration::from_secs(20);
+    while !head().contains("text/event-stream") {
+        assert!(Instant::now() < end, "no stream: {}", head());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let pid = device.child.id().to_string();
+    let asked = Command::new("kill").args(["-INT", &pid]).status();
+    assert!(asked.expect("kill").success());
+    let end = Instant::now() + Duration::from_secs(10);
+    let exit = loop {
+        if let Some(exit) = device.child.try_wait().unwrap() {
+            break exit;
+        }
+        assert!(Instant::now() < end, "still running:\n{}", device.log());
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let _ = page.kill();
+    let _ = page.wait();
+    assert_eq!(exit.code(), Some(0), "{}", device.log());
+}
+
+/// The provider finds "Zurigo" only in Italian, no "Zuerich", and nothing with a letter missing.
+#[test]
+fn place_search_finds_other_languages_and_spellings() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = r#"
+case "$*" in
+*name=Zurigo*language=it*) hit Zurigo CH 47.3 415367 ;;
+*name=Zürich*) hit Zürich CH 47.3 415367 ;;
+*name=Win\ *) hit Winterthur CH 47.5 111840 ;;
+*name=Winterthur*) hit Winterthur CH 47.5 111840 ;;
+*name=8400*) hit Winterthur CH 47.5 111840 ;;
+esac"#;
+    let (device, asked) = with_places(dir.path(), script);
+    for (typed, place) in [
+        ("Zurigo", "Zurigo"),
+        ("Zuerich", "Zürich"),
+        ("Wintertur", "Winterthur"),
+        ("8400", "Winterthur"),
+        ("8400%20Winterthur", "Winterthur"),
+    ] {
+        let query = format!("{typed}&zone=Europe/Zurich");
+        assert_eq!(found(&device, &query, "de-CH"), [place], "{typed}");
+    }
+    assert!(found(&device, "Xyzxyz&zone=nowhere", "de-CH").is_empty());
+    let log = std::fs::read_to_string(&asked).unwrap();
+    assert!(!log.contains("nowhere"), "the zone stays here: {log}");
+}
+
+#[test]
+fn place_search_without_internet_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let (device, asked) = with_places(dir.path(), "exit 6");
+    let (status, body) = device.get("/api/v1/geocode?q=Lugano");
+    let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        (status, &body["error"]["code"]),
+        (503, &"place_down".into())
+    );
+    let log = std::fs::read_to_string(&asked).unwrap();
+    assert!(log.lines().count() <= 2, "no further rounds: {log}");
+}
+
+/// The page gives up its question as soon as someone types on; the processes for it must not pile up.
+#[test]
+fn a_place_search_given_up_ends_its_questions() {
+    let dir = tempfile::tempdir().unwrap();
+    let pids = dir.path().join("pids");
+    let script = format!("echo $$ >> '{}'; exec sleep 60", pids.display());
+    let (device, _) = with_places(dir.path(), &script);
+    let mut page = Command::new("curl")
+        .args(["-s", "--max-time", "30", "--noproxy", "*", "-H"])
+        .arg(format!("Authorization: Bearer {TOKEN}"))
+        .arg(format!("{}/api/v1/geocode?q=Lugano", device.base))
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("curl");
+    let running = || -> Vec<String> {
+        let all = std::fs::read_to_string(&pids).unwrap_or_default();
+        let alive = |pid: &&str| Path::new("/proc").join(pid).exists();
+        all.lines().filter(alive).map(String::from).collect()
+    };
+    let within = |secs, done: &dyn Fn() -> bool| {
+        let end = Instant::now() + Duration::from_secs(secs);
+        while !done() {
+            assert!(Instant::now() < end, "still running: {:?}", running());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    within(10, &|| !running().is_empty());
+    page.kill().unwrap();
+    page.wait().unwrap();
+    within(5, &|| running().is_empty());
+}
+
+/// Someone sets up a new device in Italian: the wall speaks Italian too, without a further question.
+#[test]
+fn the_wall_takes_the_language_of_the_first_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = Device::with_account(dir.path(), "");
+    let step = |step: &str, lang: &str| {
+        let out = Command::new("curl")
+            .args(["-sf", "--max-time", "10", "--noproxy", "*"])
+            .args(["--json", &format!(r#"{{"step":"{step}"}}"#), "-H"])
+            .arg(format!("Accept-Language: {lang}"))
+            .args(["-H", &format!("Authorization: Bearer {TOKEN}")])
+            .arg(format!("{}/api/v1/start", device.base))
+            .output()
+            .expect("curl");
+        assert!(out.status.success(), "{step}: {}", device.log());
+        let settings = device.get("/api/settings").1;
+        let settings: serde_json::Value = serde_json::from_str(&settings).expect("settings");
+        settings["screen_language"].as_str().unwrap().to_string()
+    };
+    assert_eq!(step("sound", "it-CH"), "it", "{}", device.log());
+    assert_eq!(step("done", "it-CH"), "it", "{}", device.log());
+    // Finished: opening the setup in another language changes nothing.
+    assert_eq!(step("place", "de"), "it", "{}", device.log());
 }

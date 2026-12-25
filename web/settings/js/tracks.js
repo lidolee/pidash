@@ -2,19 +2,18 @@
    pointer sorting and playing marker (equalizer). */
 import { T, said } from "./i18n.js";
 import { esc, ytSel } from "./dom.js";
-import { fmtDur, songThumb } from "./format.js";
+import { fmtDur, named, songThumb } from "./format.js";
 import { api } from "./api.js";
 import { sortable } from "./sortable.js";
 import { state, FAV_ID } from "./state.js";
 import { GRIP_SVG, OPEN_NEW_SVG, STAR_SVG, STAR_OUTLINE_SVG, DEL_SVG, EQ_HTML } from "./icons.js";
 import { DUR_CACHE, PENDING_T, PENDING_D, wantsTitle, displayTitle, fetchTitle, fetchDuration, ytPage } from "./titles.js";
 import { lists } from "./lists.js";
-import { playTrack } from "./player.js";
 import { loadView, retryButton } from "./downloads.js";
 import { menuItemHtml } from "./menu.js";
 import { songMenuHtml } from "./queue.js";
 import { expandList, setListHtml } from "./limit.js";
-import { showLoadError } from "./load-error.js";
+import { failedLoad } from "./load-error.js";
 import { isOff } from "./plugins.js";
 
 const NO_DRAG = 'draggable="false" ';   // otherwise the browser drags the picture instead of the row
@@ -39,11 +38,7 @@ export async function renderTracks(plId){
   try {
     tracks = await api.getLatest("tracks:"+plId, "/api/v1/playlists/"+encodeURIComponent(plId)+"/tracks");
   } catch(e){
-    if (e.aborted) return;
-    if (!box.isConnected || sortable.busy()) return;
-    // A load or network error is not the same as "no songs" -> its own state; rows already loaded
-    // stay.
-    if (!box.querySelector(".trk")) showLoadError(box, "trk-"+plId, T.load.songs, () => renderTracks(plId));
+    if (box.isConnected && !sortable.busy()) failedLoad(e, !!box.querySelector(".trk"), box, "trk-"+plId, T.load.songs, () => renderTracks(plId));
     return;
   }
   // While waiting, the card may have been rebuilt or a drag may have started.
@@ -67,18 +62,18 @@ export async function renderTracks(plId){
     // nested interactive elements under role=button would be invalid. Grip, star, YouTube link and ×
     // keep their own action. The title is deliberately not a link.
     return '<div class="trk'+(caching?' '+view.cls:'')+'" data-yt="'+esc(yt)+'" data-pl="'+esc(plId)+'"'+(dlErr?' data-dlerr="'+esc(dlErr)+'"':'')+'>'+
-      '<span class="trk__grip" role="button" tabindex="0" title="'+esc(T.dragTrack)+'" aria-label="'+esc(T.dragTrack)+'">'+GRIP_SVG+'</span>'+
+      '<span class="trk__grip" role="button" tabindex="0" title="'+esc(T.dragTrack)+'" aria-label="'+esc(named(T.dragTrack, title))+'">'+GRIP_SVG+'</span>'+
       songThumb(t, secs, NO_DRAG)+
       '<div class="trk__body">'+
         '<div class="trk__line"><span class="trk__title" role="button" tabindex="0" aria-label="'+esc(T.playTrack(title))+'">'+esc(title)+'</span></div>'+
         // Downloaded is the normal case and is not mentioned; only downloading and errors.
         (caching ? '<span class="trk__meta">'+esc(view.meta)+'</span>'+view.bar : '')+
       '</div>'+
-      (page ? '<a class="trk__yt" href="'+esc(page)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(T.openYoutube)+'" title="'+esc(T.openYoutube)+'" draggable="false">'+OPEN_NEW_SVG+'</a>' : "")+
-      '<button class="trk__fav" type="button" data-trkfav="'+esc(yt)+'" aria-pressed="'+(fav?'true':'false')+'" title="'+esc(fav?T.favRemove:T.favAdd)+'" aria-label="'+esc(fav?T.favRemove:T.favAdd)+'">'+(fav?STAR_SVG:STAR_OUTLINE_SVG)+'</button>'+
+      (page ? '<a class="trk__yt" href="'+esc(page)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(named(T.openYoutube, title))+'" title="'+esc(T.openYoutube)+'" draggable="false">'+OPEN_NEW_SVG+'</a>' : "")+
+      '<button class="trk__fav" type="button" data-trkfav="'+esc(yt)+'" aria-pressed="'+(fav?'true':'false')+'" title="'+esc(fav?T.favRemove:T.favAdd)+'" aria-label="'+esc(named(fav?T.favRemove:T.favAdd, title))+'">'+(fav?STAR_SVG:STAR_OUTLINE_SVG)+'</button>'+
       songMenuHtml(yt, title, { queue: !caching, phone: phoneItemsHtml(yt, plId, fav) })+
-      (caching && view.retry ? retryButton(yt, plId) : '')+
-      '<button class="trk__x" type="button" data-trkdel="'+esc(yt)+'" data-pl="'+esc(plId)+'" title="'+esc(T.removeSong)+'" aria-label="'+esc(T.removeSong)+'">×</button>'+
+      (caching && view.retry ? retryButton(yt, plId, title) : '')+
+      '<button class="trk__x" type="button" data-trkdel="'+esc(yt)+'" data-pl="'+esc(plId)+'" title="'+esc(T.removeSong)+'" aria-label="'+esc(named(T.removeSong, title))+'">×</button>'+
     '</div>';
   }).join("");
   setListHtml(box, html);
@@ -91,7 +86,7 @@ export async function renderTracks(plId){
     if (wantsTitle(yt, t.title)){
       PENDING_T.add(yt);
       fetchTitle(yt).then(title => {
-        if (title){ const el = box.querySelector('.trk[data-yt="'+ytSel(yt)+'"] .trk__title'); if (el) el.textContent = title; }
+        if (title) nameRow(box.querySelector('.trk[data-yt="'+ytSel(yt)+'"]'), title);
         else { box._html = null; renderTracks(plId); }   // failure: show the ID instead of "Loading…"
       }).finally(() => PENDING_T.delete(yt));
     }
@@ -106,6 +101,14 @@ export async function renderTracks(plId){
       }).finally(() => PENDING_D.delete(yt));
     }
   }
+}
+
+/** The title of a song has arrived: its row and the names of its buttons take it over. */
+function nameRow(row, title){
+  if (!row) return;
+  row.querySelector(".trk__title").textContent = title;
+  for (const el of row.querySelectorAll("[aria-label]"))
+    el.setAttribute("aria-label", el.getAttribute("aria-label").replace(T.loadingTitle, () => title));
 }
 
 /* Sets trk--playing (and the equalizer) by class change only, without a rebuild: scroll position and
@@ -134,9 +137,10 @@ export function markPlayingTracks(){
 function paintFav(btn, fav){
   btn.setAttribute("aria-pressed", fav ? "true" : "false");
   const label = fav ? T.favRemove : T.favAdd;
-  btn.title = label; btn.setAttribute("aria-label", label);
+  const row = btn.closest(".trk");
+  btn.title = label; btn.setAttribute("aria-label", named(label, row.querySelector(".trk__title").textContent));
   btn.innerHTML = fav ? STAR_SVG : STAR_OUTLINE_SVG;
-  const item = btn.closest(".trk").querySelector("[data-favitem]");
+  const item = row.querySelector("[data-favitem]");
   if (item) item.outerHTML = favItemHtml(item.getAttribute("data-favitem"), fav);
 }
 export async function toggleFavorite(btn){
@@ -154,20 +158,6 @@ export async function toggleFavorite(btn){
   if (row.getAttribute("data-favpl")) lists.reload();   // removed from the favorites list
   // box._html stays: the next render delivers the server value; if it changes, the HTML comparison
   // rebuilds. This way the star keeps the focus.
-}
-
-/** Keyboard: Enter or Space on the focused title plays the song. */
-export function initTracks(){
-  // Only on the title, not on grip, star, link or ×.
-  document.addEventListener("keydown", e => {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    const t = e.target;
-    if (!t || !t.classList || !t.classList.contains("trk__title")) return;
-    const row = t.closest(".tracks .trk[data-yt]");
-    if (!row) return;
-    e.preventDefault();
-    playTrack(row);
-  });
 }
 
 export function attachTrackSort(box, plId){
@@ -189,7 +179,7 @@ async function renderFavorites(box){
   let list;
   try { list = await api.getLatest("favorites-list", "/api/v1/favorites"); }
   catch(e){
-    if (!e.aborted && box.isConnected && !box.querySelector(".trk")) showLoadError(box, "trk-"+FAV_ID, T.load.favorites, () => renderFavorites(box));
+    if (box.isConnected) failedLoad(e, !!box.querySelector(".trk"), box, "trk-"+FAV_ID, T.load.favorites, () => renderFavorites(box));
     return;
   }
   if (!box.isConnected) return;
@@ -209,7 +199,7 @@ async function renderFavorites(box){
         '<span class="trk__meta">'+esc(pname)+'</span>'+
       '</div>'+
       songMenuHtml(yt, title, { phone: favItemHtml(yt, true) })+
-      '<button class="trk__fav" type="button" data-trkfav="'+esc(yt)+'" aria-pressed="true" title="'+esc(T.favRemove)+'" aria-label="'+esc(T.favRemove)+'">'+STAR_SVG+'</button>'+
+      '<button class="trk__fav" type="button" data-trkfav="'+esc(yt)+'" aria-pressed="true" title="'+esc(T.favRemove)+'" aria-label="'+esc(named(T.favRemove, title))+'">'+STAR_SVG+'</button>'+
     '</div>';
   }).join("");
   setListHtml(box, html);

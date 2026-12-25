@@ -66,7 +66,7 @@ const ANSWER_MS = 30000, QUEUE_MS = 20000, QUEUE_SIZE = 4, BODY_MS = 30000;
 
 /* One wrapper for all requests: throws ApiError on network errors and on !r.ok. An expired timeout
    is a network error (not `aborted`).
-   - get/post/del: throw (for callers that show the error themselves, e.g. a modal)
+   - get/post/put/patch/del: throw (for callers that show the error themselves, e.g. a modal)
    - mutate:       catches, shows a toast and returns {ok, data}
    - getLatest:    only the newest request per key runs; an older one is aborted or its response
                    dropped (aborted), so an outdated poll cannot overwrite fresher UI state.
@@ -164,6 +164,7 @@ export const api = (() => {
     get: url => request("GET", url),
     post: (url, body) => request("POST", url, body),
     put: (url, body) => request("PUT", url, body),
+    patch: (url, body) => request("PATCH", url, body),
     del: url => request("DELETE", url),
     getLatest, cancel, mutate,
     failing: () => [...misses.keys()], recheck, onFailing(){},

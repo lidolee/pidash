@@ -140,6 +140,12 @@ pub fn step(db: &Db) -> Step {
     raw.as_deref().and_then(Step::named).unwrap_or(Step::Done)
 }
 
+/// Is a new device in its first setup right now? Not once it was closed, or started again from the
+/// settings.
+pub(crate) fn is_first_run(db: &Db) -> bool {
+    step(db) != Step::Done && db::kv_get(db, RUN).is_none() && !is_set(db, PAUSED)
+}
+
 fn is_set(db: &Db, key: &str) -> bool {
     db::kv_get(db, key).as_deref() == Some("1")
 }

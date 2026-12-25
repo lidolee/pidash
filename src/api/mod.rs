@@ -1,5 +1,5 @@
-//! HTTP handlers. [`router`] returns all `/api` and `/api/v1` routes; `main` merges them into
-//! the complete router.
+//! HTTP handlers. [`router`] returns all `/api` and `/api/v1` routes; `router.rs` merges them
+//! into the complete router.
 //!
 //! There is one submodule per domain; [`shared`] holds the helpers used by several of them.
 
@@ -10,6 +10,7 @@ use crate::AppState;
 pub(crate) mod appearance;
 pub(crate) mod audio;
 mod backup;
+mod bluetooth;
 mod devices;
 mod events;
 mod library;
@@ -23,7 +24,7 @@ mod start;
 mod system;
 mod update;
 
-/// All API routes (need the `AppState`, which `main` sets with `with_state`).
+/// All API routes (need the `AppState`, which `router.rs` sets with `with_state`).
 pub fn router() -> axum::Router<Arc<AppState>> {
     axum::Router::new()
         // For external monitoring: 200 or 503, see `health::healthz`.
@@ -33,6 +34,7 @@ pub fn router() -> axum::Router<Arc<AppState>> {
         .merge(audio::router())
         .merge(lights::router())
         .merge(devices::router())
+        .merge(bluetooth::router())
         .merge(start::router())
         .merge(events::router())
         .merge(library::router())
@@ -143,9 +145,10 @@ mod tests {
         let (s, b) = post(json!({"actor":"routine","category":"desk","action":"   "})).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
         assert_eq!(b["error"]["message"], "action is missing");
-        // Missing field: deserialization error from the extractor (422).
-        let (s, _) = post(json!({"actor":"routine","category":"desk"})).await;
-        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+        // Missing field: rejected by the extractor in the same envelope.
+        let (s, b) = post(json!({"actor":"routine","category":"desk"})).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(b["error"]["message"].is_string(), "{b}");
         // None of these were stored.
         let (_, list) = request(&app.router, Method::GET, "/api/v1/events", None).await;
         assert_eq!(list, json!([]));

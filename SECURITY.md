@@ -19,13 +19,18 @@ a VPN into your home network.
 
 ### What is protected
 
-- **Sign-in.** There is one account per device. Without it, only the sign-in page and a health check answer. The password is stored as an
-  Argon2id hash.
+- **Sign-in.** There is one account per device. Without it, only the sign-in page with its files, the packed extension for
+  Sunrise TV and a health check answer; two more addresses answer the device itself ([list](docs/api.md#who-may-call-what)).
+  The password is stored as an Argon2id hash.
 - **First account.** It requires a code that only the device itself shows. Nobody else in the network can take over a new device.
-- **Guessing.** After five failed attempts within 15 minutes an address is blocked. Other addresses are not affected.
+- **Guessing.** After five wrong passwords or codes within 15 minutes an address is blocked. Other addresses are not affected.
+  Attempts at API keys are not limited: a key from `pidash key add` has 256 random bits. If you set `PIDASH_API_TOKEN` yourself,
+  [make it as strong](docs/configuration.md#access).
 - **Sessions.** Cookies are `HttpOnly` and `SameSite=Strict` and are valid only from the address that received them. PiDash stores only
   hashes of cookies and keys.
-- **Wall displays** are paired with a code and may only display. The one exception is what the Sunrise TV extension reports.
+- **A forgotten password** is replaced with a code that only the device's own screen shows ([below](#a-forgotten-password)).
+- **Wall displays** are paired with a code and may only display. The screen connected to the device is paired without one, once,
+  within ten minutes after the first account was created. The one exception is what the Sunrise TV extension reports.
 - **API keys** can control PiDash, but not create keys, pair devices, install updates, or read the calendar connections or a backup. They are
   created on the device; the signed-in owner can also remove them in the settings.
 - **Sensitive actions**, such as downloading a backup, require the password again if it was entered more than 15 minutes ago.
@@ -49,15 +54,43 @@ barrier: the service reaches the user session it needs for audio and could start
   it open a port on the device or connect to another address. This reaches files that every user of the device may read. It does not
   reach PiDash's data in `/var/lib/pidash`, the home directories, or the Wi-Fi password on the image, which only root may read. If you
   do not trust everyone in your network, close ports 1704 and 1780 in the firewall; sound then plays on the device itself only.
-- **A proxy on the device itself** makes every request look local. It must pass on `Host` or `X-Forwarded-For`; otherwise PiDash would show the
-  setup code to the network.
+- **A proxy on the device itself** makes every request look local. It must send `X-Forwarded-For`. If it passes on neither that nor the
+  original `Host`, PiDash takes every visitor for the device's own screen: anyone in the network can then read the code for the first
+  account and, at any time later, the one for a [forgotten password](#a-forgotten-password), and take over the account.
 - **Access to the device.** Whoever is root on it, or holds its drive, has all data. Nothing is encrypted there.
 - **The boot partition of the Raspberry Pi image.** At every start the device takes SSH keys for `root` from a file
   `authorized_keys` on it and removes the account if there is a file `reset-login` (`pidash-boot-access.service`). This is
   how an owner who is locked out gets back in, and it gives away nothing new: whoever can write that partition holds
   the drive. The files are parsed, never executed, and only the type and the key of a line are kept. To turn it off:
   `systemctl disable pidash-boot-access`.
+- **The Wi-Fi password.** The owner writes it into `wifi.txt` on the same partition. The device moves it into a file only
+  `root` may read (`pidash-wifi.service`) and puts an empty `wifi.txt` in its place; only if the drive cannot store it does the
+  password stay there. This hides it from the next person who
+  opens that drive on a computer, not from someone who examines it: nothing on the drive is encrypted, and deleted text can
+  be recovered.
 - **Backup files** contain the history and links from `calendars.txt`. Anyone with such a link can read the calendar.
+
+### A forgotten password
+
+"Forgot your password?" on the sign-in page makes the device show an eight-digit code on its own screen. Whoever enters it sets a
+new password. All browsers are then signed out; screens, API keys and calendars stay. This is what others could try:
+
+- **A guest who cannot see the screen** gains nothing. Only a page of PiDash in the browser on the device itself gets the
+  code: the connection must come from the device, address `localhost`, and carry no sign of a proxy or of another website.
+  Paired screens elsewhere, phones and API keys do not get it, and neither do programs on the device that merely fetch an address.
+  This does not hold behind a proxy on the device that hides where a request comes from; see
+  [What is not protected](#what-is-not-protected).
+- **Guessing** is limited to five codes per address in 15 minutes and to ten wrong ones in total. After that the code is gone, and
+  there is a new one only when its ten minutes are over. Somebody who guesses without a pause hits once in about 70,000 days, with
+  the code on the wall all that time.
+- **A guest who can see the screen and is in your network can take over the account**, just as somebody in front of a new device can
+  create the first one. This is the price for getting back in without a terminal. You would notice: your own phone is
+  signed out, and the event log names the address that asked and the one that set the password. You get back in the same way. To rule
+  it out, put guests in a guest network that does not reach PiDash, or do without the screen on the device
+  (`systemctl disable --now pidash-screen`): then nobody gets a code.
+- **A nuisance** remains: anyone in the network can make the code appear, or use it up with wrong guesses so that you wait ten
+  minutes. Asking changes nothing by itself: your password stays valid until the code is used. The code is a line of its own in
+  the banner of the wall and hides no warning. `sudo pidash login-reset` always works.
 
 ### SELinux
 
@@ -70,8 +103,7 @@ What limits the web service is therefore only what is described above: its own u
 (`packaging/systemd/system/pidash.service`). In one place SELinux even stands in the way of that sandbox: the unit cannot hide
 the session bus of its user, which is the gap named above.
 
-We read this from the spec and the image scripts. Which domain each process really has (`ps -eZ`) was not checked on a
-device.
+This follows from the spec and the image scripts. Not yet tested on the image: which domain each process really has (`ps -eZ`).
 
 ### Whom an update trusts
 
@@ -125,7 +157,9 @@ PiDash sends no usage data. It contacts the following services, most of them onl
 | Radio stations and TV channels | The station you play |
 | Relay page | "Use my location" in the setup and connecting a Google account, see below |
 | Sunrise TV | Program guide, if turned on |
-| The package sources of the system | Search for updates |
+| GitHub | Search for new versions of PiDash and Snapcast once a day, and their download |
+| The package sources of the system | Search for system updates, and their download |
+| Google | Download of Chrome for the device's own screen, only if you turn it on |
 
 ### The relay page
 
@@ -155,6 +189,8 @@ small page on the internet, the relay page. Its source is the folder `relay/` of
 
 ## If something was lost
 
-- Password or a phone lost: `sudo pidash login-reset` removes the account, all sessions and all keys. Without a way to
-  sign in on the Raspberry Pi image: see [SSH](docs/install.md#ssh).
+- Password forgotten: [set a new one](docs/install.md#forgot-the-password) with the code on the device's own screen.
+- A phone lost, or no screen on the device: `sudo pidash login-reset` removes the account, all sessions, all keys, the
+  connected calendars and the pairing with IKEA and Philips Hue hubs
+  ([full list](docs/troubleshooting.md#passing-the-device-on)). Without a way to sign in on the Raspberry Pi image: see [SSH](docs/install.md#ssh).
 - A single key: `sudo pidash key remove <id>`, or in the settings.

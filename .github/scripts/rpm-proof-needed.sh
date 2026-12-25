@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Decides whether a pull request needs the RPM test build (rpm-build.yml, about 8 min).
+# Decides whether a pull request needs the RPM test build (rpm-build.yml, about 8 min) and the
+# updates end to end (tests/packaging/test-repo.sh).
 #
 # A plain path filter does not work: every pull request that changes the product bumps the
 # version in Cargo.toml, Cargo.lock and pidash.spec (+ %changelog) and would trigger the
@@ -7,6 +8,7 @@
 #
 # Prints "true" if any of these changed compared to the base:
 #   * packaging/, scripts/, .github/ (in the spec: only outside Version: and %changelog)
+#   * the end-to-end test itself; the other tests in tests/packaging always run
 #   * the dependencies (cargo-deps-hash.sh)
 #   * web/: files added, deleted or renamed (the spec installs from there); changes to
 #     the content alone do not count
@@ -23,7 +25,7 @@ git rev-parse --verify --quiet "${base}^{commit}" >/dev/null \
 yes() { echo "RPM test build needed: $1" >&2; echo true; exit 0; }
 
 files="$(git diff --name-only "$base" HEAD -- packaging scripts .github \
-  ':(exclude)packaging/rpm/pidash.spec')"
+  tests/packaging/test-repo.sh tests/packaging/repo ':(exclude)packaging/rpm/pidash.spec')"
 [ -z "$files" ] || yes "$(head -n 3 <<< "$files" | tr '\n' ' ')"
 
 files="$(git diff --name-only --diff-filter=ADR "$base" HEAD -- web)"
@@ -43,5 +45,5 @@ a="$(bash "$here/cargo-deps-hash.sh" "$tmp")"
 b="$(bash "$here/cargo-deps-hash.sh" "$tmp/head")"
 [ "$a" = "$b" ] || yes "dependencies/manifest changed"
 
-echo "RPM test build not needed: no packaging or dependency change" >&2
+echo "RPM test build not needed: no change to packaging, its end-to-end test or a dependency" >&2
 echo false

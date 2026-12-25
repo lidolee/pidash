@@ -11,7 +11,8 @@
 //!   and is discarded at startup.
 //! - **Reversible:** [`prepare`] adopts existing files from the older per-playlist directories
 //!   `<media>/ambient/<playlist>/` as hard links (no extra space); those directories stay so that
-//!   an older binary keeps playing after a rollback. New downloads only go to the library.
+//!   an older binary keeps playing after a rollback; only [`release`] deletes a file there too. New
+//!   downloads only go to the library.
 
 pub(crate) mod fetch;
 
@@ -86,23 +87,20 @@ pub fn prepare(db: &Db, media: &Path) -> io::Result<PrepareReport> {
     }
 
     let mut report = PrepareReport::default();
-    let legacy = media.join(LEGACY_DIR);
-    if let Ok(dirs) = std::fs::read_dir(&legacy) {
-        for pl in dirs.flatten() {
-            let Ok(files) = std::fs::read_dir(pl.path()) else {
-                continue;
-            };
-            for f in files.flatten() {
-                let name = f.file_name().to_string_lossy().into_owned();
-                match adopt_legacy(&lib, &f.path(), &name) {
-                    Ok(true) => report.linked += 1,
-                    Ok(false) => {}
-                    Err(e) => tracing::warn!(
-                        file = %f.path().display(),
-                        error = %e,
-                        "library: could not adopt an existing file"
-                    ),
-                }
+    for dir in legacy_dirs(media) {
+        let Ok(files) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for f in files.flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            match adopt_legacy(&lib, &f.path(), &name) {
+                Ok(true) => report.linked += 1,
+                Ok(false) => {}
+                Err(e) => tracing::warn!(
+                    file = %f.path().display(),
+                    error = %e,
+                    "library: could not adopt an existing file"
+                ),
             }
         }
     }
@@ -169,11 +167,13 @@ pub fn store(media: &Path, id: &YtId, tmp: &Path) -> io::Result<(String, u64)> {
     Ok((name, len))
 }
 
-/// Releases library files: deletes each of the `yt_ids` that NO track row uses any more. Call
-/// it AFTER deleting the rows (track or playlist deleted, replace sync). Errors of single files
-/// are logged. Returns the number of deleted files.
+/// Releases library files: deletes each of the `yt_ids` that NO track row uses any more, also
+/// from the old per-playlist directories. Call it AFTER deleting the rows (track or playlist
+/// deleted, replace sync). Errors of single files are logged. Returns the number of deleted
+/// library files.
 pub fn release(db: &Db, media: &Path, yt_ids: &[String]) -> db::DbResult<usize> {
     let mut removed = 0;
+    let legacy = legacy_dirs(media);
     for yt in yt_ids {
         if db::try_yt_referenced(db, yt)? {
             continue;
@@ -181,20 +181,44 @@ pub fn release(db: &Db, media: &Path, yt_ids: &[String]) -> db::DbResult<usize> 
         let Ok(id) = YtId::parse(yt) else {
             continue;
         };
-        let path = library_dir(media).join(id.mp3_name());
-        match std::fs::remove_file(&path) {
-            Ok(()) => {
-                removed += 1;
-                // The measurement belongs to the file: remove it as well, or it goes stale.
-                db::try_loudness_delete(db, id.as_str())?;
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => {
-                tracing::warn!(file = %path.display(), error = %e, "library: could not delete the file")
-            }
+        if remove_file(&library_dir(media).join(id.mp3_name())) {
+            removed += 1;
+            // The measurement belongs to the file: remove it as well, or it goes stale.
+            db::try_loudness_delete(db, id.as_str())?;
+        }
+        // The next start would adopt what is left in the old folders again.
+        for dir in &legacy {
+            remove_file(&dir.join(id.mp3_name()));
         }
     }
     Ok(removed)
+}
+
+/// [`release`] for async code: with many songs on a slow card it takes a while.
+pub async fn release_all(db: &Db, media: PathBuf, yt_ids: Vec<String>) -> db::DbResult<usize> {
+    let db = db.clone();
+    let work = tokio::task::spawn_blocking(move || release(&db, &media, &yt_ids));
+    work.await
+        .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()))
+}
+
+/// `true` if the file was there and is gone now; an error is logged.
+fn remove_file(path: &Path) -> bool {
+    match std::fs::remove_file(path) {
+        Ok(()) => true,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(e) => {
+            tracing::warn!(file = %path.display(), error = %e, "library: could not delete the file");
+            false
+        }
+    }
+}
+
+/// The folders of the playlists from before the library existed.
+fn legacy_dirs(media: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(media.join(LEGACY_DIR))
+        .map(|dirs| dirs.flatten().map(|d| d.path()).collect())
+        .unwrap_or_default()
 }
 
 /// Folder of a playlist from before the library existed. Only callable with a checked
@@ -250,6 +274,26 @@ mod tests {
         for bad in ["", ".", "..", "../x.mp3", "/etc/passwd", "a/b.mp3", "a\\b"] {
             assert_eq!(safe_file_name(bad), None, "{bad:?}");
         }
+    }
+
+    /// A deleted song stays deleted: the next start must not find it in the old folders.
+    #[test]
+    fn a_released_file_does_not_come_back_at_the_next_start() {
+        let (dir, db) = setup();
+        let media = dir.path();
+        for pl in ["a", "gone"] {
+            std::fs::create_dir_all(media.join("ambient").join(pl)).unwrap();
+            std::fs::write(media.join("ambient").join(pl).join("x.mp3"), "mp3").unwrap();
+        }
+        std::fs::write(media.join("ambient/a/y.mp3"), "mp3").unwrap();
+        db::try_upsert_track(&db, "a", "y", None, "y.mp3", 3, None).unwrap();
+        prepare(&db, media).unwrap();
+        let both = ["x".to_string(), "y".to_string()];
+        assert_eq!(release(&db, media, &both).unwrap(), 1);
+        assert_eq!(prepare(&db, media).unwrap(), PrepareReport::default());
+        assert!(!library_dir(media).join("x.mp3").exists());
+        assert!(library_dir(media).join("y.mp3").exists(), "still in use");
+        assert!(media.join("ambient/a/y.mp3").exists());
     }
 
     #[test]
@@ -322,6 +366,29 @@ mod tests {
         let empty = media.join("empty.mp3");
         std::fs::write(&empty, b"").unwrap();
         assert!(store(media, &id, &empty).is_err());
+    }
+
+    /// Everything else on this thread goes on meanwhile.
+    #[tokio::test]
+    async fn releasing_many_files_does_not_hold_up_the_service() {
+        let (dir, db) = setup();
+        std::fs::create_dir_all(library_dir(dir.path())).unwrap();
+        let file = library_dir(dir.path()).join("abc.mp3");
+        std::fs::write(&file, "x").unwrap();
+        let (held, is_held) = std::sync::mpsc::channel();
+        let (let_go, wait) = std::sync::mpsc::channel::<()>();
+        let own = db.clone();
+        let slow = std::thread::spawn(move || {
+            let _held = own.lock();
+            held.send(()).unwrap();
+            wait.recv().unwrap();
+        });
+        is_held.recv().unwrap();
+        let release = release_all(&db, dir.path().into(), vec!["abc".into()]);
+        let other = async { let_go.send(()).unwrap() };
+        let (removed, ()) = tokio::join!(release, other);
+        assert_eq!((removed.unwrap(), file.exists()), (1, false));
+        slow.join().unwrap();
     }
 
     #[test]

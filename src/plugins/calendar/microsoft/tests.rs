@@ -446,6 +446,9 @@ fn events_are_translated() {
         ((e.end - e.start).num_days(), e.all_day, e.uid.as_str()),
         (2, true, "u")
     );
+    let short = json!({"isAllDay": true, "start": at("2026-03-29T00:00:00", "UTC")});
+    let e = ev(short).unwrap();
+    assert_eq!((e.end - e.start).num_hours(), 23, "the clock change");
     let timed = |extra: Value| {
         let mut v =
             json!({"subject": "", "start": at("2026-11-05T09:00:00", "Eastern Standard Time")});

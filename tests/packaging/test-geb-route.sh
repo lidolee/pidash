@@ -13,6 +13,7 @@ FAIL=0
 
 sed -e "s#/usr/libexec/pidash/#$HERE/../../packaging/libexec/#" \
     -e "s#/etc/pidash/audio.conf#$T/audio.conf $(id -u)#" \
+    -e "s#/var/lib/pidash-speaker/speaker.conf#$T/speaker.conf $(id -u)#" \
     "$HERE/../../packaging/libexec/geb-route.sh" > "$T/run.sh"
 mkdir "$T/bin"
 
@@ -115,9 +116,35 @@ check "configured speaker: the engine plays into the sink only" "$TO_SNAP"
 
 world $ENG snapcast $BT alsa_output.hdmi
 link $ENG output alsa_output.hdmi playback
+echo alsa_output.hdmi > "$T/default"
 run "$MAC" 1
-check "configured speaker: a link to the sound card stays" \
-    "$ENG:output_FL alsa_output.hdmi:playback_FL,$ENG:output_FL snapcast:playback_FL,$ENG:output_FR alsa_output.hdmi:playback_FR,$ENG:output_FR snapcast:playback_FR,"
+check "configured speaker, connected: nothing plays twice, whatever the default output is" "$TO_SNAP"
+
+# A speaker with one channel, and another end of the name: geb-snapclient plays there too.
+MONO=${BT%.1}.3
+world $ENG snapcast alsa_output.hdmi
+echo "$MONO:playback_MONO" >> "$T/in"
+for ch in FL FR; do echo "$ENG:output_$ch $MONO:playback_MONO" >> "$T/links"; done
+echo alsa_output.hdmi > "$T/default"
+run "$MAC" 2
+check "configured speaker with one channel: nothing plays twice" "$TO_SNAP"
+
+# Its speaker is switched off: a call to prayer from the TV is better than none.
+AND_TV="$ENG:output_FL alsa_output.hdmi:playback_FL,$ENG:output_FL snapcast:playback_FL,$ENG:output_FR alsa_output.hdmi:playback_FR,$ENG:output_FR snapcast:playback_FR,"
+world $ENG snapcast alsa_output.hdmi
+link $ENG output alsa_output.hdmi playback
+run "$MAC" 2
+check "configured speaker, away: a link to the sound card stays" "$AND_TV"
+
+world $ENG snapcast alsa_output.hdmi
+echo alsa_output.hdmi > "$T/default"
+run "$MAC" 3
+check "configured speaker, away: the engine also plays on the default output, once" "$AND_TV"
+
+world $ENG snapcast
+echo snapcast > "$T/default"
+run "$MAC" 2
+check "configured speaker, away, no other output: the sink only" "$TO_SNAP"
 
 world $ENG snapcast alsa_output.hdmi
 link $ENG output alsa_output.hdmi playback

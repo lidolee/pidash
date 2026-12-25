@@ -5,8 +5,8 @@
 //! and the first song appeared only after ~92 KB of the stream: a new connection every 5 s
 //! would use more data than the stream itself. The task therefore reads along on ONE permanent
 //! connection (`curl -i -L` with `Icy-MetaData: 1`) while radio is playing (≈ stream bitrate,
-//! 16 KB/s) and reports every title change immediately. When the station changes or stops, curl
-//! is ended; after a dropped connection it retries after [`RETRY_SECS`] s. A source change is
+//! 16 KB/s) and reports every title change immediately. When the station changes or the user
+//! pauses, curl is ended; after a dropped connection it retries after [`RETRY_SECS`] s. Both are
 //! checked every [`CHECK_SECS`] s.
 
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use tokio::io::AsyncReadExt;
 
 use crate::AppState;
 
-/// Check interval for source changes.
+/// Check interval for another source and pause.
 pub const CHECK_SECS: u64 = 1;
 /// Wait after a dropped connection.
 const RETRY_SECS: u64 = 10;
@@ -52,14 +52,14 @@ fn split_headers(buf: &[u8]) -> Option<(usize, Option<usize>)> {
     }
 }
 
-/// Value of `StreamTitle='…';` from a metadata block.
+/// Value of `StreamTitle='…';` from a metadata block, empty if the station plays no song right now.
+/// `None` = the block says nothing about the title.
 pub fn parse_stream_title(meta: &[u8]) -> Option<String> {
     let s = String::from_utf8_lossy(meta);
     let start = s.find("StreamTitle='")? + "StreamTitle='".len();
     let rest = &s[start..];
     let end = rest.find("';").unwrap_or(rest.len());
-    let t = rest[..end].trim();
-    (!t.is_empty()).then(|| t.to_string())
+    Some(rest[..end].trim().to_string())
 }
 
 /// All titles from header + body (in order); test oracle for [`IcyReader`].
@@ -246,12 +246,19 @@ async fn follow(
     let _ = child.kill().await;
 }
 
+/// The station that plays. None while the user has paused: the engine has hung up then as well, and
+/// reading on would cost over a gigabyte a day.
+fn on_air(state: &AppState) -> Option<&'static crate::radio::Station> {
+    let n = state.now_playing.read();
+    let source = (!n.user_paused).then_some(&n.source);
+    source.and_then(|s| crate::radio::station(s))
+}
+
 /// Background task: while a radio station is playing, reads its titles and stores them in
 /// `now_playing.stream_title` (+ `stream_title_for`).
 pub async fn run(state: Arc<AppState>) {
     loop {
-        let source = state.now_playing.read().source.clone();
-        let Some(st) = crate::radio::station(&source) else {
+        let Some(st) = on_air(&state) else {
             {
                 let mut n = state.now_playing.write();
                 if n.stream_title.is_some() {
@@ -263,21 +270,19 @@ pub async fn run(state: Arc<AppState>) {
             continue;
         };
         let st_state = state.clone();
-        let src = source.clone();
-        let keep = move || st_state.now_playing.read().source == src;
+        let keep = move || on_air(&st_state).is_some_and(|now| now.id == st.id);
         let set_state = state.clone();
-        let src2 = source.clone();
         follow(st.url, st.name, keep, move |t| {
             // A station name block means "no song known"; the old title does not stay.
             let mut n = set_state.now_playing.write();
-            if n.source == src2 && (n.stream_title != t || n.stream_title_for != src2) {
+            if n.source == st.id && (n.stream_title != t || n.stream_title_for != st.id) {
                 n.stream_title = t;
-                n.stream_title_for = src2.clone();
+                n.stream_title_for = st.id.into();
             }
         })
         .await;
-        // Ended: station change (continue immediately) or dropped connection (wait briefly).
-        if state.now_playing.read().source == source {
+        // Dropped connection: wait briefly. Otherwise another station or a pause.
+        if on_air(&state).is_some_and(|now| now.id == st.id) {
             tokio::time::sleep(Duration::from_secs(RETRY_SECS)).await;
         }
     }
@@ -339,6 +344,27 @@ mod tests {
         assert_eq!(song(b"HTTP/1.1 200 OK\r\n\r\nabc", "SRF 1"), None);
         let buf = stream(SRF_HDR, 32, &["StreamTitle='';"]);
         assert_eq!(song(&buf, "SRF 1"), None);
+    }
+
+    /// For the news a station sends an empty title: the song before it is over. A block about
+    /// something else says nothing.
+    #[test]
+    fn an_empty_title_ends_the_song() {
+        let song = "StreamTitle='SCORPIONS - WIND OF CHANGE';";
+        let buf = stream(SRF_HDR, 32, &[song, "StreamUrl='x';", "StreamTitle='';"]);
+        assert_eq!(titles(&buf), ["SCORPIONS - WIND OF CHANGE", ""]);
+        assert!(is_station_name("", "SRF 1"), "reported as no song known");
+    }
+
+    #[tokio::test]
+    async fn a_paused_station_is_not_read() {
+        let app = crate::test_support::TestApp::new();
+        let on_air = || on_air(&app.state).map(|s| s.id);
+        assert_eq!(on_air(), None);
+        app.state.now_playing.write().source = "radio:srf1".into();
+        assert_eq!(on_air(), Some("radio:srf1"));
+        app.state.now_playing.write().user_paused = true;
+        assert_eq!(on_air(), None);
     }
 
     #[test]

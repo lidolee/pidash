@@ -2,7 +2,7 @@
 // check, the wall shows the clock of the place, and nothing asks for times.
 import { Doc, loadApp } from "./dom.ts";
 import { pageHtml } from "./texts.ts";
-import { eq, FakeClock, flush, setGlobals } from "./fakes.ts";
+import { eq, FakeClock, flush, loadSteps, setGlobals, settle as rest, testsAfter } from "./fakes.ts";
 
 const doc = new Doc(), clock = new FakeClock();
 doc.documentElement.dataset.off = "prayer";
@@ -10,8 +10,8 @@ const asked: string[] = [], sent: [string, Record<string, unknown>][] = [], went
 const here = { pathname: "/settings/prayer", host: "pidash.local", origin: "http://pidash.local", hash: "", search: "", replace: (to: string) => went.push(to) };
 const steps = ["place", "calendar", "screens", "devices", "ready"];
 const bern = { name: "Bern", region: "Canton of Bern, Switzerland", latitude: 46.948, longitude: 7.447, timezone: "Europe/Zurich" };
-let settings: Record<string, unknown> = { place: "Oslo", latitude: 59.9, longitude: 10.7, timezone: "Europe/Oslo", madhab: "hanafi", enable_fajr: true };
-let step = "place";
+const oslo = { place: "Oslo", latitude: 59.9, longitude: 10.7, timezone: "Europe/Oslo", madhab: "hanafi", enable_fajr: true };
+let settings: Record<string, unknown> = oslo, step = "place";
 Date.now = () => clock.now;
 setGlobals({
   document: doc,
@@ -32,7 +32,7 @@ setGlobals({
     const path = url.split("?")[0], body = init.body && JSON.parse(init.body);
     asked.push(url);
     if (body) sent.push([path, body]);
-    if (body && path === "/api/settings") settings = body;
+    if (body && path === "/api/settings") settings = { ...settings, ...body };
     if (body?.step) step = body.step;
     const out = path === "/api/settings" ? settings
       : path === "/api/v1/start" ? { step, steps, paused: false, have: { place: true } }
@@ -45,13 +45,19 @@ setGlobals({
 const JS = "../../web/settings/js/";
 const $ = (id: string) => doc.getElementById(id);
 /** Including the longest wait of a step for its data (ENTER_MS in start.js). */
-const settle = async () => { await flush(); await clock.advance(1500); for (let i = 0; i < 12; i++) await flush(); };
+const settle = async () => { await flush(); await clock.advance(1500); await rest(); };
 const ofPrayer = () => asked.filter((url) => /today|\/test\/|start\/(times|methods|sound)|api\/stop/.test(url));
 
-Deno.test("settings: place and time zone are left, and saving keeps everything else", async () => {
+const test = testsAfter(() => {
+  settings = oslo;
+  step = "place";
+  asked.length = sent.length = went.length = 0;
+});
+
+test("settings: place and time zone are left, and saving keeps everything else", async () => {
   loadApp(doc, "/settings/prayer");
   eq([$("page-title")!.textContent, $("events"), $("madhab"), $("fajr_angle"), $("next-prayer")], ["Location", null, null, null, null]);
-  const { initSettingsForm, loadSettings } = await import(JS + "settings-form.js");
+  const { init: initSettingsForm, loadSettings } = await import(JS + "settings-form.js");
   initSettingsForm();
   await loadSettings();
   await (await import(JS + "prayers.js")).loadPrayerTimes();
@@ -59,7 +65,7 @@ Deno.test("settings: place and time zone are left, and saving keeps everything e
   $("timezone")!.value = "Europe/Zurich";
   $("timezone")!.fire("change");
   await settle();
-  eq(sent, [["/api/settings", { ...settings, timezone: "Europe/Zurich", madhab: "hanafi", enable_fajr: true }]]);
+  eq(sent, [["/api/settings", { timezone: "Europe/Zurich" }]]);
   await (await import(JS + "menu-state.js")).loadMenu();
   eq($("menu-prayer")!.textContent, "Oslo", "no number of calls");
   const home = await import(JS + "home.js");
@@ -69,12 +75,12 @@ Deno.test("settings: place and time zone are left, and saving keeps everything e
   eq(ofPrayer(), []);
 });
 
-Deno.test("wizard: the place alone, no sound check, no next call", async () => {
+test("wizard: the place alone, no sound check, no next call", async () => {
   const html = pageHtml("start.html", "en", "prayer");
   doc.body.innerHTML = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>") + 7);
   here.pathname = "/start";
   settings = { ...settings, place: "", latitude: 0, longitude: 0 };
-  sent.length = 0;
+  await loadSteps();
   await import("../../web/pages/start/start.js");
   await settle();
   eq([$("step-place")!.hidden, $("step-sound"), $("today"), $("place-ok")!.hidden], [false, null, null, true]);
@@ -87,7 +93,7 @@ Deno.test("wizard: the place alone, no sound check, no next call", async () => {
   $("place-ok")!.click();
   await settle();
   const saved = sent.find(([path]) => path === "/api/settings")![1];
-  eq([saved.place, saved.timezone, saved.madhab, saved.enable_fajr], ["Bern, Canton of Bern, Switzerland", "Europe/Zurich", "hanafi", true]);
+  eq([Object.keys(saved), saved.place, saved.timezone], [["latitude", "longitude", "timezone", "place"], "Bern, Canton of Bern, Switzerland", "Europe/Zurich"]);
   eq([step, $("step-calendar")!.hidden], ["calendar", false], "past the sound check");
   for (const p of ["screens", "devices", "ready"]){
     doc.querySelectorAll(`#step-${step} [data-next]`).at(-1)!.click();
@@ -98,7 +104,7 @@ Deno.test("wizard: the place alone, no sound check, no next call", async () => {
   eq([$("next"), doc.querySelector("#ready-list .start__what")!.textContent.startsWith("Town and"), went, ofPrayer()], [null, false, [], []]);
 });
 
-Deno.test("wall: the clock follows the configured place; no table, no heading of the times", async () => {
+test("wall: the clock follows the configured place; no table, no heading of the times", async () => {
   const html = pageHtml("index.html", "en", "prayer");
   doc.body.innerHTML = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>") + 7);
   eq([doc.querySelectorAll(".p-row").length, $("p-table"), $("prayers")!.childNodes.join("").trim()], [0, null, ""]);
@@ -113,7 +119,7 @@ Deno.test("wall: the clock follows the configured place; no table, no heading of
   eq(ofPrayer(), []);
 });
 
-Deno.test("devices: the empty page does not mention prayer times", async () => {
+test("devices: the empty page does not mention prayer times", async () => {
   loadApp(doc, "/settings/devices");
   doc.documentElement.dataset.has = "";
   (await import(JS + "devices.js")).show();

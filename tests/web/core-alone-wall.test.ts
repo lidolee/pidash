@@ -39,6 +39,9 @@ setGlobals({
   },
 });
 
+await import("../../web/pages/dashboard/main.js");
+await clock.advance(3 * 60 * 1000);
+
 Deno.test("the routes helper tells a core route from one of a plugin", () => {
   eq([answered("GET", "/api/time?zone=true"), answered("GET", "/api/v1/radio"), answered("GET", "/media/bg.mp4")], [true, true, true]);
   eq([answered("GET", "/api/today"), answered("GET", "/api/weather"), answered("GET", "/api/v1/livetv"), answered("GET", "/api/v1/nothing")], [false, false, false, false]);
@@ -51,9 +54,7 @@ Deno.test("wall: the page has no part of a plugin left", () => {
   for (const part of ["p-table", "wx-temp", "appts", "mecca-tv", "livetv"]) eq(html.includes(`id="${part}"`), false, part);
 });
 
-Deno.test("wall: starts, shows the time of the place and asks only the core", async () => {
-  await import("../../web/pages/dashboard/main.js");
-  await clock.advance(3 * 60 * 1000);
+Deno.test("wall: starts, shows the time of the place and asks only the core", () => {
   eq((globalThis as unknown as { pidashStarted: boolean }).pidashStarted, true);
   eq(dom.get("clock").textContent, "19:08", "the zone of the place, three minutes later");
   eq(gone(asked), []);

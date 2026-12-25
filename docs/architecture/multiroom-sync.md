@@ -25,15 +25,15 @@ PiDash refuses with 409 if a prayer, a Friday event or a test event is less than
 
 ## Correction
 
-A client with a positive latency plays **earlier** by that many milliseconds: it shortens its buffer of
-1000 ms. From the measured arrival times follows for each client *i*:
+A client with a positive latency plays **earlier** by that many milliseconds: it shortens its buffer,
+which is 1000 ms unless `buffer` in `snapserver.conf` says otherwise. From the measured arrival times follows for each client *i*:
 
 ```
 new_i = current_i + (arrival_i − earliest arrival)
 ```
 
-The client that arrives first keeps its value; the others are moved forward. PiDash accepts 0 to 800 ms, so
-that enough buffer remains.
+The client that arrives first keeps its value; the others are moved forward. PiDash accepts 0 up
+to the buffer minus 200 ms, so that enough buffer remains; with the usual buffer that is 0 to 800 ms.
 
 ## Procedure
 
@@ -58,11 +58,11 @@ curl -X POST -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json'
 
 | Endpoint | Success | Errors |
 |---|---|---|
-| `POST /api/v1/audio/calibrate` | 202 `{"dauer_s":0.813,"status":"calibration click started"}` | 409 too close to an event |
+| `POST /api/v1/audio/calibrate` | 202 `{"duration_s":0.813,"status":"calibration click started"}` | 409 too close to an event |
 | `GET /api/v1/audio/sync` | 200 `{"baseline":{"<id>":{"latency_ms","ts"}}\|null,"clients":[{"connected","host","id","latency_ms","name"}]}` | 503 snapserver not reachable |
-| `POST /api/v1/audio/sync` `{"id","latency_ms"}` | 200 `{"id","latency_ms"}` | 400 outside 0–800, 404 unknown client, 409 not connected, 503 |
+| `POST /api/v1/audio/sync` `{"id","latency_ms"}` | 200 `{"id","latency_ms"}` | 400 outside the limits above, 404 unknown client, 409 not connected, 503 |
 
-`dauer_s` is the length in seconds.
+`duration_s` is the length in seconds. The answer also has it as `dauer_s`; that name is deprecated.
 
 ## Where the values live
 

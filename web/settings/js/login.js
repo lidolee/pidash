@@ -6,6 +6,7 @@ import { fmtDay } from "./format.js";
 import { api, confirmedFor } from "./api.js";
 import { openModal } from "./modal.js";
 import { toast } from "./toast.js";
+import { failedLoad } from "./load-error.js";
 
 const URL_BASE = "/api/v1/login";
 const POLL_MS = 15000;
@@ -40,8 +41,7 @@ async function refresh(){
   try {
     clients = (await api.get(URL_BASE + "/clients")).clients;
   } catch(e){
-    if (!clients) setBoxHtml(box, '<h2 class="st-section__title">'+T.acc.title+'</h2><p class="st-hint" role="alert">'+esc(e.message)+'</p>');
-    return false;
+    return failedLoad(e, !!clients, box, "login", T.load.signIns, refresh);
   }
   setBoxHtml(box, html());
   onOld(undecided().length);

@@ -5,8 +5,9 @@ use axum::Json;
 
 use crate::error::AppError;
 
-/// JSON body whose rejection (syntax, type, missing content type) is always a 400 in the JSON
-/// envelope. axum would answer 400, 415 or 422 in plain text, depending on the case.
+/// JSON body of every handler. Its rejection (syntax, type, missing content type) is always a
+/// 400 in the JSON envelope; axum's own `Json` would answer 400, 415 or 422 in plain text,
+/// depending on the case.
 pub(crate) struct JsonBody<T>(pub T);
 
 impl<S, T> FromRequest<S> for JsonBody<T>

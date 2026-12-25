@@ -1,6 +1,6 @@
 // Fonts: every file named by pages and stylesheets is in web/fonts/, as .woff2, and nothing else is.
 import { eq } from "./fakes.ts";
-import { catalogue } from "./texts.ts";
+import { catalogue, LANGUAGES } from "./texts.ts";
 
 const STATIC = new URL("../../web/", import.meta.url);
 const read = (p: string) => Deno.readTextFileSync(new URL(p, STATIC));
@@ -121,6 +121,6 @@ Deno.test("appearance: cards and server know the same fonts", () => {
   }
   // The cards only show what the preview files contain.
   const preview = Deno.readTextFileSync(new URL("../scripts/build-fonts.py", STATIC)).match(/^PREVIEW = "(.*)"$/m)![1];
-  const shown = Object.values<string>({ ...CHOICES.app, ...CHOICES.screens }).join("") + catalogue("de").look.evening + catalogue("en").look.evening + "17:48";
+  const shown = Object.values<string>({ ...CHOICES.app, ...CHOICES.screens }).join("") + LANGUAGES.map((l) => catalogue(l).look.evening).join("") + "17:48";
   eq([...shown].filter((c) => !preview.includes(c)), [], "characters");
 });

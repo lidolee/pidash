@@ -12,9 +12,11 @@ use rusqlite::{Connection, OpenFlags};
 
 use super::clients::{clean_name, Client, Kind};
 use super::rules::SETUP_CODE;
+use super::run_as;
 use super::secret::{hash, random_hex};
 use super::stored::{parse, to_json, State, Stored, KV_KEY};
 use crate::db::{self, Db};
+use crate::env_config::DEFAULT_PORT;
 use crate::error::AppError;
 
 const HELP: &str = "Usage: pidash [command]
@@ -50,7 +52,8 @@ pub(crate) fn run(args: &[String]) -> Option<i32> {
     if crate::env_config::global().db_override().is_none() && !path.exists() {
         path = "/var/lib/pidash/broker.db".into();
     }
-    Some(show(command(&path, &args[1..])))
+    let done = run_as::owner_of_data(&path, &args).and_then(|()| command(&path, &args[1..]));
+    Some(show(done))
 }
 
 /// Arguments that run no command: a question about one, or more than it takes. Whoever asks what
@@ -80,9 +83,23 @@ fn show(result: Result<String, String>) -> i32 {
     }
 }
 
+/// Defines `pidash_port`, which prints the port of the installed service.
+const PORT_SCRIPT: &str = "/usr/libexec/pidash/pidash-port.sh";
+
+/// The port the unit of the service sets; the usual one where there is no package.
+pub(super) fn service_port(script: &Path) -> u16 {
+    let mut sh = std::process::Command::new("sh");
+    sh.args(["-c", ". \"$1\" && pidash_port", "sh"]).arg(script);
+    let said = sh.output().map(|out| out.stdout).unwrap_or_default();
+    let port = String::from_utf8_lossy(&said).trim().parse();
+    port.unwrap_or(DEFAULT_PORT)
+}
+
 /// The code exists only in the memory of the running service, which shows it to the device itself.
 fn setup_code() -> Result<String, String> {
-    let port = crate::env_config::global().port();
+    // `sudo` does not pass on the environment of the service.
+    let port = crate::env_config::global().port_set();
+    let port = port.unwrap_or_else(|| service_port(Path::new(PORT_SCRIPT)));
     let url = format!("http://127.0.0.1:{port}{SETUP_CODE}");
     let mut curl = std::process::Command::new("curl");
     curl.args(["-q", "-s", "--noproxy", "*", "--max-time", "10", &url]);
@@ -90,9 +107,17 @@ fn setup_code() -> Result<String, String> {
     code_text(&out.stdout)
 }
 
+/// `sudo` prints this in a terminal of root, but the service that says it runs without rights: a
+/// control character could draw a false prompt.
+fn printable(text: &str) -> String {
+    let shown = text.chars().filter(|c| !c.is_control());
+    shown.take(500).collect()
+}
+
 pub(super) fn code_text(answer: &[u8]) -> Result<String, String> {
     let v: serde_json::Value = serde_json::from_slice(answer).unwrap_or_default();
-    if let Some(code) = v["code"].as_str().filter(|c| c.is_ascii()) {
+    let is_code = |c: &&str| c.len() <= 20 && c.chars().all(|c| c.is_ascii_alphanumeric());
+    if let Some(code) = v["code"].as_str().filter(is_code) {
         let half = code.len() / 2;
         let url = v["url"].as_str().unwrap_or_default();
         let scan = match crate::qr::terminal(url).filter(|_| !url.is_empty()) {
@@ -106,9 +131,9 @@ pub(super) fn code_text(answer: &[u8]) -> Result<String, String> {
         ));
     }
     let why = v["error"]["message"].as_str();
-    Err(why
-        .unwrap_or("PiDash does not answer. Is it running?")
-        .into())
+    Err(printable(
+        why.unwrap_or("PiDash does not answer. Is it running?"),
+    ))
 }
 
 /// Changes the stored state; an unreadable one is an error unless `f` replaces it.

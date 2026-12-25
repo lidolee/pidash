@@ -1,0 +1,7 @@
+{
+  "description": { "message": "Mostra Sunrise TV sugli schermi a parete di PiDash, su tutti nello stesso momento (solo nella rete di casa)." },
+  "wait": { "message": "Collegamento con PiDash…" },
+  "down": { "message": "PiDash non risponde. Nuovo tentativo…" },
+  "denied": { "message": "PiDash non conosce più questo schermo. Chiudi questa finestra, ricarica PiDash e abbina di nuovo lo schermo." },
+  "silent": { "message": "Lo schermo a parete di PiDash qui non si carica. Nuovo tentativo…" }
+}

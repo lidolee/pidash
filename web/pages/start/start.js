@@ -1,32 +1,44 @@
 /* start.js – the setup wizard (/start): leads from the account to "Ready". The server says which
    steps exist and which one is next (src/start.rs); after a reload or on another phone it
-   continues there. Every step has its own file: init() once, enter() on every opening. `?again`
-   starts over (from the settings), `?check=sound` shows only the sound check. */
+   continues there. Every step has its own file, loaded when it is first opened: init() once, enter()
+   on every opening. `?again` starts over (from the settings), `?check=sound` shows only the sound
+   check. */
 import { api } from "../../settings/js/api.js";
 import { $ } from "../../settings/js/dom.js";
 import { T } from "../../settings/js/i18n.js";
 import { openModal } from "../../settings/js/modal.js";
 import { STEPS } from "../../settings/js/plugins.js";
+import { initBack, record } from "../../settings/js/back.js";
 import { fail, flow, LINKS, run, START } from "./flow.js";
 import { initLang, saveLanguage } from "../../settings/js/lang.js";
-import * as calendar from "./calendar.js";
-import * as devices from "./devices.js";
-import * as keys from "./keys.js";
-import * as place from "./place.js";
-import * as ready from "./ready.js";
-import * as screens from "./screens.js";
-import * as sound from "./sound.js";
 
 const S = T.start;
 initLang(lang => saveLanguage("language", lang));
 /** Without the steps of plugins that are off; the page and the server leave them out too. */
-const PAGES = Object.fromEntries(Object.entries({ keys, place, sound, calendar, screens, devices, ready })
-  .filter(([id]) => id === "keys" || id === "ready" || STEPS.includes(id)));
+const PAGES = Object.fromEntries(Object.entries({
+  keys: () => import("./keys.js"), place: () => import("./place.js"), sound: () => import("./sound.js"),
+  calendar: () => import("./calendar.js"), screens: () => import("./screens.js"),
+  devices: () => import("./devices.js"), ready: () => import("./ready.js"),
+}).filter(([id]) => id === "keys" || id === "ready" || STEPS.includes(id)));
 const query = new URLSearchParams(location.search);
 const only = query.get("check") === "sound";
 /** How long a step waits for its data before it appears, so that nothing jumps. */
 const ENTER_MS = 1500;
 
+const loaded = {};
+/** The file of a step, wired up once. */
+async function page(step){
+  if (!loaded[step]){
+    const m = await PAGES[step]().catch(() => { throw new Error(T.pageFailed); });
+    if (!loaded[step]) m.init({ only });
+    loaded[step] = m;
+  }
+  return loaded[step];
+}
+/** Nothing plays on when the sound step is left. */
+const hush = () => loaded.sound && loaded.sound.stop();
+
+let entering = null;   // enter() of the step opened last
 let steps = [], current = "", detour = false;   // detour: opened from the overview, returns there afterwards
 const apart = step => detour || !steps.includes(step);
 const before = step => apart(step) ? "ready" : steps[steps.indexOf(step) - 1];
@@ -42,11 +54,13 @@ function swap(paint, back){
 }
 async function show(step, { focus, back } = {}){
   if (!(step in PAGES)){ location.replace(LINKS.home); return; }
-  await Promise.race([PAGES[step].enter(), new Promise(done => setTimeout(done, ENTER_MS))]);
+  $("err").textContent = "";   // before enter(): what it reports stays
+  const m = await page(step);   // however long the file takes: a step appears wired up
+  const entered = entering = m.enter();
+  await Promise.race([entered, new Promise(done => setTimeout(done, ENTER_MS))]);
   await swap(() => {
     current = step;
     if (step === "ready") detour = false;
-    $("err").textContent = "";
     for (const s of Object.keys(PAGES)) $("step-" + s).hidden = s !== step;
     const n = steps.indexOf(step) + 2, of = steps.length + 1;   // step 1 was the account
     $("nav").hidden = only;
@@ -59,23 +73,23 @@ async function show(step, { focus, back } = {}){
     $("step-" + step).querySelector("h1").focus({ preventScroll: true });
     globalThis.scrollTo(0, 0);
   }, back);
+  entered.catch(e => { if (entering === entered) fail(e); });   // failed after the step had appeared
 }
 /** To a step; the server remembers it. `more`: what else to remember. */
 async function go(step, { back, more, push = true } = {}){
-  await sound.stop();
+  await hush();
   await api.post(START, { step, ...more });
   await show(step, { focus: true, back });
-  if (push) globalThis.history.pushState({ step }, "", location.pathname);
+  if (push) record({ step }, location.pathname);
 }
 flow.next = async more => {
-  if (only){ await sound.stop(); location.assign(LINKS.prayer); return; }
+  if (only){ await hush(); location.assign(LINKS.prayer); return; }
   await go(after(current), { more });
 };
 flow.go = step => { detour = true; return go(step); };
 /** Out of the wizard. */
-flow.leave = async more => { await sound.stop(); await api.post(START, more); location.assign(LINKS.home); };
+flow.leave = async more => { await hush(); await api.post(START, more); location.assign(LINKS.home); };
 
-for (const p of Object.values(PAGES)) p.init({ only });
 for (const b of document.querySelectorAll("[data-next]")) run(b, () => flow.next());
 run($("back"), () => go(before(current), { back: true }));
 $("close").addEventListener("click", () => openModal({
@@ -83,9 +97,11 @@ $("close").addEventListener("click", () => openModal({
   onOk: async () => { try { await flow.leave({ step: current, paused: true }); } catch(e){ return e.message; } return null; },
 }));
 // The browser's back and forward stay inside the wizard.
-globalThis.addEventListener("popstate", e => {
-  const step = e.state?.step;
-  if (step && step !== current) go(step, { push: false, back: steps.indexOf(step) < steps.indexOf(current) }).catch(fail);
+initBack(({ state }) => {
+  const step = state?.step;
+  if (!step || step === current) return false;
+  go(step, { push: false, back: steps.indexOf(step) < steps.indexOf(current) }).catch(fail);
+  return true;
 });
 
 async function begin(){

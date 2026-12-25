@@ -1,5 +1,5 @@
 //! PiDash: hub for a Raspberry Pi in a single program. Embedded web server (axum) and API,
-//! ambient audio (rodio -> Snapcast), prayer times (salah) and scheduler. Runs as a systemd
+//! ambient audio (rodio -> Snapcast), prayer times and scheduler. Runs as a systemd
 //! service on port 80.
 //!
 //! `main.rs` only holds the startup order. What happens before the plugins load their data stands
@@ -20,6 +20,7 @@ mod backoff;
 mod backup;
 #[cfg(test)]
 mod behaviour_snapshots;
+mod bluetooth;
 mod bus;
 mod calculation;
 mod clock;
@@ -51,8 +52,10 @@ mod login;
 mod media;
 mod network;
 mod now_playing;
+mod offline;
 mod output;
 mod pages;
+mod panics;
 mod places;
 mod playback;
 mod player;
@@ -78,9 +81,9 @@ mod supervisor;
 mod test_support;
 mod tools;
 mod update;
+mod wall_language;
 mod web;
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
@@ -144,8 +147,6 @@ fn open_stored() -> Stored {
         }
         settings = new;
     }
-    // YouTube protection: a stored block (bot check) stays in force after a restart.
-    tools::YtGate::global().attach(&db);
     // Prepare the audio library before the first plan and the engine (directories, empty
     // `.incoming`, take over existing files by hard link, match DB and disk): the engine then
     // resolves library paths from the start, and no path changes during playback.
@@ -178,7 +179,7 @@ async fn choose_output(plugins: &plugins::Plugins, db: &db::Db) -> Arc<dyn outpu
             output
         }
         None => {
-            let local = output::Local::new(db.clone(), audio::conf().bt_mac.as_deref());
+            let local = output::Local::new(db.clone());
             let local = Arc::new(local);
             // Only then: when the units of Snapcast stop, the speaker already has its level.
             let wait = output::local::START_WAIT;
@@ -202,6 +203,8 @@ struct Running {
 async fn start_engine(settings: Settings, db: db::Db, plugins: plugins::Plugins) -> Running {
     // Shared by the web server and the audio engine.
     let settings = Arc::new(RwLock::new(settings));
+    // YouTube protection: a stored block (bot check) stays in force after a restart.
+    tools::YtGate::global().attach(&db, &settings);
 
     // One-off test event: a click on "Test" sets it, the engine and /api/audio read it, so the
     // test adhan plays in sync on Bluetooth and in all browsers.
@@ -228,6 +231,8 @@ async fn start_engine(settings: Settings, db: db::Db, plugins: plugins::Plugins)
     // the systemd watchdog. The same Arc goes into AppState.
     let engine_beat = Arc::new(health::Heartbeat::new());
     let audio_status = Arc::new(audio::AudioStatus::default());
+    // An announcement that was stopped by hand stays silent after a restart too.
+    audio::stopped::restore(&db, &audio_status);
     // When the clock was last known to be right (adhan even without internet).
     clock_trust::start(&db);
     let output = choose_output(&plugins, &db).await;
@@ -277,7 +282,7 @@ async fn start_engine(settings: Settings, db: db::Db, plugins: plugins::Plugins)
         db,
         plan,
         now_playing,
-        blinking: Mutex::new(HashSet::new()),
+        blinking: Default::default(),
         audio_state: RwLock::new(audio_state0),
         audio_tx,
         last_vol_cmd: Mutex::new(None),
@@ -303,6 +308,7 @@ async fn main() {
     }
 
     start_logging();
+    panics::report_known_ones_once();
 
     // Read the environment once and freeze it: from here on all modules get their PIDASH_*
     // values from `env_config::global()`.
@@ -364,14 +370,21 @@ async fn serve(app: axum::Router) {
     // Only now is the service reachable: READY for systemd's `Type=notify`.
     health::notify_ready();
 
-    axum::serve(
+    let serving = axum::serve(
         listener::Limited::new(listener),
         app.layer(axum::middleware::from_fn(listener::track))
             .into_make_service_with_connect_info::<listener::Peer>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    .expect("server error");
+    .with_graceful_shutdown(shutdown_signal());
+    // The event stream of an open page never ends by itself, so waiting has a limit.
+    let overdue = async {
+        shutdown_signal().await;
+        tokio::time::sleep(SHUTDOWN_GRACE).await;
+    };
+    tokio::select! {
+        done = std::future::IntoFuture::into_future(serving) => done.expect("server error"),
+        () = overdue => tracing::info!("open connections cut"),
+    }
 
     // Exit at once after the graceful shutdown (SIGINT). Otherwise the runtime drop of
     // #[tokio::main] waits for the spawn_blocking(join) of the endless audio thread
@@ -381,6 +394,9 @@ async fn serve(app: axum::Router) {
     let _ = health::sd_notify("STOPPING=1");
     std::process::exit(0);
 }
+
+/// How long requests may still take after the signal.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;

@@ -2,9 +2,10 @@
    does the installation; PiDash restarts during it, so a missing answer counts as normal then. */
 import { T, said } from "./i18n.js";
 import { $, esc, setBoxHtml } from "./dom.js";
-import { fmtTs } from "./format.js";
+import { fmtTs, version } from "./format.js";
 import { api } from "./api.js";
 import { openModal } from "./modal.js";
+import { failedLoad } from "./load-error.js";
 
 const URL_BASE = "/api/v1/update";
 const BUSY_MS = 2000, IDLE_MS = 60000;
@@ -19,14 +20,14 @@ const busy = () => !!(status && status.running) || !!asked;
 
 function availableText(c){
   if (!c) return T.upd.notChecked;
-  if (c.result === "available") return c.available;
+  if (c.result === "available") return version(c.available);
   if (c.result === "current") return T.upd.current;
   return T.upd.unknown;
 }
 
 function lastText(l){
   if (!l) return "";
-  const { from, to } = l, date = fmtTs(l.at), message = said(l, "message");
+  const from = version(l.from), to = version(l.to), date = fmtTs(l.at), message = said(l, "message");
   return l.result === "ok" ? T.upd.done({ from, to, date }) : to ? T.upd.lastTo({ to, date, message }) : T.upd.last({ date, message });
 }
 
@@ -45,7 +46,7 @@ function html(){
   const row = (k, v) => '<div class="sysdl__row"><dt>' + k + '</dt><dd>' + esc(v) + '</dd></div>';
   const hint = (t, alert) => t ? '<p class="st-hint"' + (alert ? ' role="alert"' : "") + '>' + esc(t) + '</p>' : "";
   let h = '<h2 class="st-section__title">' + t.title + '</h2><dl class="sysdl">' +
-    row(t.installed, s.installed) + (s.supported ? row(t.available, availableText(c)) + row(t.system, systemCountText(sys)) : "") + '</dl>';
+    row(t.installed, version(s.installed)) + (s.supported ? row(t.available, availableText(c)) + row(t.system, systemCountText(sys)) : "") + '</dl>';
   if (!s.supported)
     return h + hint(t.unsupported);
   if (busy()) return h + '<p class="st-hint" role="status">' + esc(t[s.running] || t.queued) + '</p>';
@@ -75,9 +76,7 @@ async function refresh(){
   clearTimeout(timer);
   let s = null;
   try { s = await api.get(URL_BASE); }
-  catch(e){
-    if (!status) setBoxHtml($("sys-update"), '<h2 class="st-section__title">' + T.upd.title + '</h2><p class="st-hint" role="alert">' + esc(e.message) + '</p>');
-  }
+  catch(e){ failedLoad(e, !!status, $("sys-update"), "update", T.load.update, refresh); }
   if (s){
     const installed = status && s.last && s.last.at !== at(status.last) && s.last.result === "ok";
     const changed = asked && (at(s.check) !== asked.check || at(s.last) !== asked.last || at(s.system_last) !== asked.system);
@@ -112,7 +111,7 @@ function onClick(e){
     return;
   }
   openModal({
-    title: system ? T.upd.systemAsk : T.upd.ask(status.check.available),
+    title: system ? T.upd.systemAsk : T.upd.ask(version(status.check.available)),
     text: system ? T.upd.systemAskText : T.upd.askText,
     okLabel: T.upd.ok,
     onOk: async () => { try { await start(kind); return null; } catch(err){ return err.message; } },

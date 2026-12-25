@@ -1,4 +1,5 @@
-// web/livetv.js: recovery after fatal hls.js errors (backoff, never gives up).
+// web/livetv.js: recovery after fatal hls.js errors (backoff, never gives up), and what the player
+// does with the control steps (the steps themselves: livetv-sync.test.ts).
 import { createContext, runInContext } from "node:vm";
 import { eq, FakeClock, FakeElement } from "./fakes.ts";
 
@@ -292,6 +293,28 @@ Deno.test("livetv: if the picture freezes for 20 s without a reported error, it 
   s.ctx.document.hidden = true;
   await s.clock.advance(120_000);
   eq(s.made.length, 2, "hidden tab: the browser itself pauses the picture");
+});
+
+Deno.test("livetv: a picture off the target is moved: a little through the speed, a lot through a seek", async () => {
+  const s = setup(), DELAY = 3000, SEEK_MS = s.ctx.PidashLiveTv.SYNC.SEEK_MS;
+  s.player.serverNowMs = () => 1e6 + s.clock.now;
+  s.player.show("/tv", DELAY);
+  const v = s.player.video;
+  /** One tick with the picture `ms` ahead of the target. */
+  const tick = async (ms: number) => {
+    v.currentTime = 40;
+    s.made[0].playingDate = new Date(1e6 + s.clock.now + 500 - DELAY + ms) as unknown as null;
+    await s.clock.advance(500);
+    return { rate: v.playbackRate, at: v.currentTime };
+  };
+  /** What the documented control asks for, from the same deviation. */
+  const wanted = (ms: number) => s.ctx.PidashLiveTv.syncStep({ playingDateMs: ms, targetMs: 0, currentTime: 40 });
+  for (const ms of [200, -60, 0]) eq(await tick(ms), { rate: wanted(ms).rate, at: 40 }, ms + " ms ahead");
+  eq([wanted(200).rate < 1, wanted(-60).rate > 1], [true, true], "ahead: slower, behind: faster");
+  await tick(200);
+  const far = SEEK_MS + 1500;
+  eq(await tick(far), { rate: 1, at: 40 - far / 1000 }, "far ahead");
+  eq(await tick(-far), { rate: 1, at: 40 + far / 1000 }, "far behind");
 });
 
 Deno.test("livetv: pausing an ordinary video stops the picture, then it goes on at the same position", async () => {

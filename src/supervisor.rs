@@ -1,6 +1,7 @@
 //! Background tasks: starts all long-lived tasks, restarts edge tasks with backoff
-//! ([`run_restarting`]) and watches the core tasks, whose end terminates the process
-//! ([`supervise_core_tasks`]).
+//! ([`run_restarting`]) and watches the core tasks ([`supervise_core_tasks`]). The process ends
+//! with the audio engine, however that ends, and with a panic while lowering the speaker. The
+//! health check at start-up ends by itself; a panic there is only logged.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -11,8 +12,8 @@ use tokio::task::JoinHandle;
 
 use crate::backoff::Backoff;
 use crate::{
-    backup, clock_trust, db, health, now_playing, output, player, problems, radio_meta, repair,
-    update, AppState,
+    audio, backup, clock_trust, db, files, health, now_playing, output, player, problems,
+    radio_meta, repair, update, AppState,
 };
 
 /// Handles of the core tasks started in [`spawn_background_tasks`].
@@ -43,20 +44,29 @@ pub(crate) fn spawn_background_tasks(
     // Before anything else: the call to prayer asks whether the clock is right.
     tokio::spawn(run_restarting("clock", edge_backoff(), clock_trust::run));
 
+    // Before a restart: which announcement was stopped by hand.
+    tokio::spawn(run_restarting("stopped-announcement", edge_backoff(), {
+        let st = state.clone();
+        move || audio::stopped::run(st.db.clone(), st.infra.audio_status.clone())
+    }));
+
+    // Whatever works with dates waits until the clock is right.
+    let clock_ok: fn() -> bool = || clock_trust::clock_state().plays();
+
     // Delete old entries, give back free space, shorten the WAL.
     tokio::spawn(run_restarting("db-tidy", edge_backoff(), {
         let db = state.db.clone();
-        move || db::run_tidy(db.clone(), || clock_trust::clock_state().plays())
+        move || db::run_tidy(db.clone(), clock_ok)
     }));
 
     // Daily database backup; errors are only logged.
     tokio::spawn(run_restarting("db-backup", edge_backoff(), {
         let db = state.db.clone();
-        move || backup::run(db.clone())
+        move || backup::run(db.clone(), clock_ok)
     }));
     tokio::spawn(run_restarting("backup-copy", edge_backoff(), {
         let st = state.clone();
-        move || backup::run_copy(st.clone())
+        move || backup::run_copy(st.clone(), clock_ok)
     }));
 
     // Player: remember history and playback position, measure loudness.
@@ -106,8 +116,7 @@ pub(crate) async fn restart_when_db_usable(state: Arc<AppState>) {
     loop {
         tokio::time::sleep(Duration::from_secs(60)).await;
         let path = db::db_path();
-        let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
-        let avail = crate::storage::measure(dir.unwrap_or(std::path::Path::new(".")))
+        let avail = crate::storage::measure(files::dir_of(&path))
             .await
             .map(|d| d.avail_bytes);
         let usable = tokio::task::spawn_blocking(move || {
@@ -131,8 +140,8 @@ pub(crate) fn supervise_core_tasks(
     let CoreTasks { btduck_h, health_h } = core;
     // A panic only ends its own task (panic=unwind, deliberately not abort in Cargo.toml), so
     // the feature would silently stop while the process carries on and systemd notices nothing.
-    // The supervisor therefore exits (exit 1) if a core task ends unexpectedly; systemd
-    // (Restart=on-failure) starts the service again, and the duck restores the volume at startup.
+    // Where that matters, the supervisor therefore exits (exit 1); systemd (Restart=on-failure)
+    // starts the service again, and the duck restores the volume at startup.
     //
     // Edge tasks (plugins, output watch, nowplaying watcher) are not listed here: a panic restarts only them
     // (`run_restarting`), without taking down audio and dashboard.

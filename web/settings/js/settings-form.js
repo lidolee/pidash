@@ -1,11 +1,12 @@
 /* settings-form.js – prayer times, place and options (/api/settings). Every confirmed change saves
-   at once, and only its own field: fetch the state, replace the field, write. So changes made
-   elsewhere (import, second device) survive. */
+   at once, and only its own field, so changes made elsewhere (import, second device) survive. */
 import { T } from "./i18n.js";
-import { $, esc } from "./dom.js";
+import { $, esc, setBoxHtml } from "./dom.js";
 import { api } from "./api.js";
 import { isOff } from "./plugins.js";
 import { ENABLE_KEY } from "./prayers.js";
+import { failedLoad } from "./load-error.js";
+import { setMsg } from "./message.js";
 import { placeName, placeSearch } from "./place.js";
 import { methodKey, methodLabel } from "./calculation.js";
 
@@ -16,15 +17,6 @@ const NUM = ["latitude","longitude", ...times ? ["fajr_angle","isha_angle",
 const TXT = ["timezone", ...times ? ["madhab","friday_morning_time"] : []];
 const BOOL = times ? [...Object.values(ENABLE_KEY), "high_latitude"] : [];
 const FIELDS = new Set([...NUM, ...TXT, ...BOOL]);
-
-const SAVED_MS = 4000;
-let msgTimer = null;
-/** Message in the bar at the bottom of the settings; "ok" disappears by itself. */
-export function setMsg(t, cls){
-  const m = $("msg"); m.textContent = t; m.className = cls || "";
-  clearTimeout(msgTimer);
-  if (cls === "ok") msgTimer = setTimeout(() => setMsg(""), SAVED_MS);
-}
 
 let methods = [];      // calculations to choose from
 let typing = "";      // field with input not confirmed yet
@@ -43,14 +35,24 @@ function fill(s){
   $("place-zone").textContent = s.timezone;
 }
 let known = null;   // last read from the server
-let loadFailed = false;
+/** The fields show, and save, only what the device has said: until then the form is hidden (app.html). */
+function reveal(){
+  setBoxHtml($("settings-wait"), "");
+  $("settings-form").hidden = false;
+}
+let outdated = false;   // the message says that the last load failed
 export async function loadSettings(){
   if (times) loadMethods();
   try {
     fill(known = await api.getLatest("settings", "/api/settings"));
-    if (loadFailed) setMsg("");
-    loadFailed = false;
-  } catch(e){ if (!e.aborted){ loadFailed = true; setMsg(T.loadSettingsFailed(e.message), "err"); } }
+    reveal();
+    if (outdated) setMsg("");
+    outdated = false;
+  } catch(e){
+    if (failedLoad(e, !!known, $("settings-wait"), "settings", T.load.settings, loadSettings) !== false || !known) return;
+    outdated = true;
+    setMsg(T.loadSettingsFailed(e.message), "err");
+  }
 }
 
 function markInvalid(el, bad){
@@ -66,8 +68,7 @@ function save(patch){
     api.cancel("settings");
     let failed = null;
     try {
-      const s = Object.assign(await api.get("/api/settings"), patch);
-      await api.post("/api/settings?actor=manual", s);
+      await api.patch("/api/settings?actor=manual", patch);
       setMsg(T.saved, "ok");
     } catch(e){ failed = e; }
     queued.splice(queued.indexOf(patch), 1);
@@ -101,7 +102,7 @@ async function pickMethod(key){
   }
 }
 
-export function initSettingsForm(){
+export function init(){
   placeSearch($("place-search"), $("place-results"), pickPlace);
   if (times) $("calculation").addEventListener("change", e => pickMethod(e.target.value));
   document.addEventListener("input", e => { if (FIELDS.has(e.target.id)) typing = e.target.id; });

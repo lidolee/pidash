@@ -46,6 +46,22 @@ impl<S: Send + Sync> FromRequestParts<S> for TrackPath {
     }
 }
 
+/// `{yt_id}` as a validated [`YtId`] (400 otherwise).
+pub(super) struct VideoPath(pub(super) YtId);
+
+impl<S: Send + Sync> FromRequestParts<S> for VideoPath {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
+        let Path(raw) = Path::<String>::from_request_parts(parts, state)
+            .await
+            .map_err(|e| AppError::BadRequest(e.body_text()))?;
+        YtId::parse(&raw)
+            .map(Self)
+            .map_err(|e| AppError::BadRequest(e.to_string()))
+    }
+}
+
 // ------------------------------ Helpers ------------------------------
 
 pub(super) fn unknown_playlist() -> AppError {
@@ -64,16 +80,21 @@ pub(super) fn require_playlist(
     db::try_get_playlist(&state.db, id.as_str())?.ok_or_else(unknown_playlist)
 }
 
-/// Whether changing `id` affects what is playing. The "favorites" source draws from all
-/// playlists, so there the answer is always `true`.
-pub(super) fn is_active(state: &AppState, id: &PlaylistId) -> Result<bool, AppError> {
-    let src = db::ambient_source(&state.db)?;
-    Ok(src == id.as_str() || src == audio::FAVORITES_SOURCE)
+/// Is `id` the source that is playing? The favorites are a source of their own, even where they
+/// draw from this playlist.
+pub(super) fn is_source(state: &AppState, id: &PlaylistId) -> Result<bool, AppError> {
+    Ok(db::ambient_source(&state.db)? == id.as_str())
 }
 
 /// Rebuilds the ambient plan. On a database error (500) the old plan stays in place.
 pub(super) fn rebuild(state: &AppState) -> Result<(), AppError> {
     audio::try_rebuild_plan(&state.db, &state.plan)?;
+    Ok(())
+}
+
+/// [`rebuild`] after a change of the songs of `id`, if they can be playing.
+pub(super) fn rebuild_for(state: &AppState, id: &PlaylistId) -> Result<(), AppError> {
+    audio::try_rebuild_plan_for(&state.db, &state.plan, id)?;
     Ok(())
 }
 

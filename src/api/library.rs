@@ -15,7 +15,8 @@
 //!
 //! The import only adds and never deletes: missing links are appended to playlists of the
 //! same name, new playlists are created. The feature that fetches (YouTube) brings the MP3
-//! files; while it is off, the new entries wait for it.
+//! files; while it is off, the new entries wait for it. Only the second and further YouTube
+//! playlists below one name cannot: the import says how many it left out.
 
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -234,18 +235,8 @@ struct ImportResult {
     added: usize,
     existing: usize,
     invalid: usize,
-}
-
-/// Creates a playlist; an id already in use gets a number.
-fn create(db: &db::Db, name: &str, url: &str) -> Result<String, AppError> {
-    let base = db::slug(name);
-    let mut id = base.clone();
-    let mut n = 2;
-    while !db::try_insert_playlist(db, &id, name, url)? {
-        id = format!("{base}-{n}");
-        n += 1;
-    }
-    Ok(id)
+    /// Further YouTube playlists of a playlist that nothing can fetch right now.
+    skipped: usize,
 }
 
 async fn api_import(
@@ -285,7 +276,11 @@ async fn api_import(
             ),
             None => {
                 let source = (!lists.is_empty()).then(|| lists.remove(0).clone());
-                let id = create(&state.db, &e.name, source.as_deref().unwrap_or_default())?;
+                let id = db::try_create_playlist(
+                    &state.db,
+                    &e.name,
+                    source.as_deref().unwrap_or_default(),
+                )?;
                 result.playlists_created += 1;
                 result.added += usize::from(source.is_some());
                 let fetcher = source
@@ -315,9 +310,13 @@ async fn api_import(
                 result.existing += 1;
                 continue;
             }
-            result.added += 1;
-            if let Ok(fetcher) = state.plugins.fetcher(url) {
-                tokio::spawn(fetcher.add(&state, playlist_id(&id)?, url.clone()));
+            // Unlike the source, its address is kept nowhere: without a fetcher it is lost.
+            match state.plugins.fetcher(url) {
+                Ok(fetcher) => {
+                    result.added += 1;
+                    tokio::spawn(fetcher.add(&state, playlist_id(&id)?, url.clone()));
+                }
+                Err(_) => result.skipped += 1,
             }
         }
     }
@@ -371,7 +370,8 @@ mod tests {
     }
 
     fn counts(created: usize, added: usize, existing: usize, invalid: usize) -> Value {
-        json!({ "playlists_created": created, "added": added, "existing": existing, "invalid": invalid })
+        json!({ "playlists_created": created, "added": added, "existing": existing,
+                "invalid": invalid, "skipped": 0 })
     }
 
     fn songs(app: &TestApp, id: &str) -> Vec<String> {
