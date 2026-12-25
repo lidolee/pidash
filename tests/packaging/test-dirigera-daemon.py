@@ -41,6 +41,9 @@ class Hub:
         did = route.rsplit("/", 1)[1]
         if did in self.refuse:
             raise OSError("refused")
+        # Measured on the real hub: one of the two alone is "400 Bad Request".
+        if len({"colorHue", "colorSaturation"} & set(data[0]["attributes"])) == 1:
+            raise urllib.error.HTTPError(route, 400, "Bad Request", None, None)
         self.sent.append((did, data[0]["attributes"]))
 
 
@@ -628,6 +631,24 @@ class Commands(unittest.TestCase):
         daemon.remember(Hub.raw)   # the hub still reports the old value for a moment
         daemon.cmd_group(["ceiling", "dim-by", "5"])
         self.assertEqual([a["lightLevel"] for d, a in Hub.sent if d == "b" and "lightLevel" in a], [90, 95])
+
+    def test_a_color_is_one_request(self):
+        self.hub(dev("a", "light", isOn=True), dev("b", "light", isOn=False))
+        color = {"colorHue": 30.0, "colorSaturation": 0.5}
+        self.assertEqual(daemon.cmd_device(["a", "color", "30", "0.5"]), "OK")
+        self.assertEqual(Hub.sent, [("a", color)])
+        Hub.sent.clear()
+        self.assertEqual(daemon.cmd_device(["b", "color", "30", "0.5"]), "OK")
+        self.assertEqual(Hub.sent, [("b", color), ("b", {"isOn": True})], "adjusting switches it on")
+
+    def test_a_refused_value_is_no_outage(self):
+        self.hub(dev("a", "light", isOn=True))
+        real = daemon.requests_for
+        self.addCleanup(setattr, daemon, "requests_for", real)
+        daemon.requests_for = lambda attrs: [{k: v} for k, v in attrs.items()]
+        self.assertTrue(daemon.cmd_device(["a", "color", "30", "0.5"]).startswith("ERR: refused: "))
+        Hub.refuse = {"a"}
+        self.assertTrue(daemon.cmd_device(["a", "on"]).startswith("ERR: hub: "))
 
     def test_motion_does_not_stick_during_an_outage(self):
         hallway = lambda: json.loads(daemon.cmd_motion([]))["sensors"]["hallway"]

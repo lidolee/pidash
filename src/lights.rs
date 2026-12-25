@@ -227,18 +227,26 @@ fn no_reaction(error: &str) -> bool {
         || error.ends_with(" did not switch")
 }
 
+/// The hub answered, but does not take this value.
+fn refused(error: &str) -> bool {
+    error.starts_with("ERR: refused:")
+}
+
 /// The daemon's text for people.
 fn without_mark(error: &str) -> &str {
     error.strip_prefix("ERR: ").unwrap_or(error)
 }
 
 /// If the daemon itself reports `ERR`, the request was wrong (400 with the daemon's text), unless
-/// the lamps do not react; if it is unreachable, a service is down (both 503).
+/// the lamps do not react or their hub refuses the setting; if it is unreachable, a service is down (both 503).
 impl From<LightError> for AppError {
     fn from(e: LightError) -> Self {
         match e {
             LightError::Off => AppError::NotFound("unknown device".into()),
             LightError::Daemon(m) if no_reaction(&m) => daemon_unreachable(),
+            LightError::Daemon(m) if refused(&m) => {
+                AppError::Unavailable("The lamp hub did not accept this setting.".into())
+            }
             LightError::Daemon(m) => AppError::BadRequest(without_mark(&m).into()),
             LightError::Unreachable => daemon_unreachable(),
         }

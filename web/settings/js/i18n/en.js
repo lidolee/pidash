@@ -1325,6 +1325,7 @@ globalThis.pidashText = {
     "lamps_service": "The lamp service is not running on this device",
     "lamps_restart": "Restart the device once to finish the last update",
     "lamps_offline": "Lights are offline",
+    "lamp_refused": "The lamp hub did not accept this setting.",
     "address_home": "Enter an address from your home network, such as 192.168.1.20",
     "device_unknown": "unknown device",
     "display_unknown": "unknown display {id}",

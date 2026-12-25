@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.13.2
+Version:        0.13.3
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -791,6 +791,10 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Fri Dec 25 2026 PiDash maintainers <noreply@github.com> - 0.13.3-1
+- IKEA lamps: changing the color works again.
+- A setting that the lamp hub refuses is no longer reported as "offline".
+
 * Fri Dec 25 2026 PiDash maintainers <noreply@github.com> - 0.13.2-1
 - Devices: a tab for each kind you have.
 - Player: playlists, radio, Live TV and the songs played last are tabs.

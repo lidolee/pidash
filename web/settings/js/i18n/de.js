@@ -1325,6 +1325,7 @@ globalThis.pidashText = {
     "lamps_service": "Der Lampen-Dienst läuft auf diesem Gerät nicht.",
     "lamps_restart": "Starte das Gerät einmal neu, um das letzte Update abzuschliessen.",
     "lamps_offline": "Die Lampen sind nicht erreichbar.",
+    "lamp_refused": "Die Lampen-Zentrale hat diese Einstellung nicht angenommen.",
     "address_home": "Gib eine Adresse aus deinem Heimnetz ein, zum Beispiel 192.168.1.20.",
     "device_unknown": "Dieses Gerät gibt es nicht.",
     "display_unknown": "Dieses Display gibt es nicht mehr.",

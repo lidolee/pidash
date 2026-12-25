@@ -292,10 +292,16 @@ def group_is_on(gid):
     return any(device_on.get(did) and did not in offline for did in members(gid))
 
 
+def requests_for(attrs):
+    """One request per value; the hub only takes the hue and the saturation together."""
+    color = {k: v for k, v in attrs.items() if k in ("colorHue", "colorSaturation")}
+    return ([color] if color else []) + [{k: v} for k, v in attrs.items() if k not in color]
+
+
 def patch(did, **attrs):
-    """Sends the values one by one; raises on an error."""
-    for k, v in attrs.items():
-        hub.patch(route=f"/devices/{did}", data=[{"attributes": {k: v}}])
+    """Sends the values; raises on an error."""
+    for part in requests_for(attrs):
+        hub.patch(route=f"/devices/{did}", data=[{"attributes": part}])
     commanded[did] = time.monotonic()
     note(did, attrs)
 
@@ -704,7 +710,9 @@ def cmd_device(argv):
     except (IndexError, ValueError) as e:
         return f"ERR: {e}"
     except Exception as e:
-        return f"ERR: hub: {e}"
+        print(f"[hub] {did} {action}: {e}", flush=True)
+        # The hub answered and does not want this: that is no outage.
+        return f"ERR: refused: {e}" if getattr(e, "code", None) == 400 else f"ERR: hub: {e}"
     return "OK" if action not in ("on", "off", "toggle") else "ON" if attrs["isOn"] else "OFF"
 
 
