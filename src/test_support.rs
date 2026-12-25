@@ -266,14 +266,17 @@ fn test_state_of(db: db::Db, plugins: Plugins) -> (Arc<AppState>, UnboundedRecei
 }
 
 /// Moves to a place where nothing is due for a while, so that a test passes at any time of day.
+/// The Friday announcements come at a fixed time of day: around them only another time zone helps.
 pub(crate) fn far_from_busy(state: &Arc<AppState>) {
-    for lon in (-170..=170).step_by(10) {
-        state.settings.write().longitude = f64::from(lon);
-        let busy = state
-            .plugins
-            .busy_until(state, crate::update::INSTALL_MARGIN);
-        if busy.is_none() {
-            return;
+    let own = state.settings.read().timezone.clone();
+    for zone in [&own, "Etc/GMT-8", "Etc/GMT+8"] {
+        state.settings.write().timezone = zone.into();
+        for lon in (-170..=170).step_by(10) {
+            state.settings.write().longitude = f64::from(lon);
+            let margin = crate::update::INSTALL_MARGIN;
+            if state.plugins.busy_until(state, margin).is_none() {
+                return;
+            }
         }
     }
     panic!("busy everywhere?");

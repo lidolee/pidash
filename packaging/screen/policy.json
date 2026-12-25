@@ -3,7 +3,13 @@
   "BrowserSignin": 0,
   "DefaultNotificationsSetting": 2,
   "DeveloperToolsAvailability": 2,
-  "ExtensionInstallForcelist": ["liciokckgdihlfopejfabcnbdadcakaf;http://localhost/ext/pidash-tv/updates.xml"],
+  "ExtensionSettings": {
+    "liciokckgdihlfopejfabcnbdadcakaf": {
+      "installation_mode": "force_installed",
+      "update_url": "http://localhost/ext/pidash-tv/updates.xml",
+      "override_update_url": true
+    }
+  },
   "IncognitoModeAvailability": 1,
   "MetricsReportingEnabled": false,
   "PasswordManagerEnabled": false,

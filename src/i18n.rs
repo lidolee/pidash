@@ -272,6 +272,7 @@ mod tests {
         "unknown category",
         "unknown cmd",
         "unknown font",
+        "unknown color",
     ];
 
     /// Parts that appear inside other sentences or only go to the log.

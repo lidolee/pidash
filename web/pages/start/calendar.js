@@ -7,14 +7,15 @@ import { initConnections, loadConnections } from "../../settings/js/connections.
 import { setDone } from "./flow.js";
 
 const S = T.start.calendar;
-const OTHERS = [["outlook", "Outlook"], ["apple", "Apple"], ["other", T.con.other]];
+/* Without the sign-in at Google, its button opens the steps for a link, like the others. */
+const OTHERS = [["google", "Google"], ["outlook", "Outlook"], ["apple", "Apple"], ["other", T.con.other]];
 const FRESH_MS = 4000;
 let loaded = null, news = "", how = "";   // news: what just succeeded; how: the steps at Google
 
 const GOOGLE = '<button type="button" class="google" id="con-add-google" data-add="google">'+
   '<img src="/icons/google-g.png" alt="" width="24" height="24"><span>'+esc(S.google)+'</span></button>';
-const others = title => '<div class="wz-others" role="group" aria-label="'+esc(title || S.more)+'">'+(title ? '<h2 class="start__sub">'+esc(title)+'</h2>' : "")+'<div class="wz-others__row">'+
-  OTHERS.map(([id, name]) => '<button type="button" class="btn" id="con-add-'+id+'" data-add="'+id+'">'+esc(name)+'</button>').join("")+'</div></div>';
+const others = (title, google) => '<div class="wz-others" role="group" aria-label="'+esc(title || S.more)+'">'+(title ? '<h2 class="start__sub">'+esc(title)+'</h2>' : "")+'<div class="wz-others__row">'+
+  OTHERS.filter(([id]) => id !== "google" || !google).map(([id, name]) => '<button type="button" class="btn" id="con-add-'+id+'" data-add="'+id+'">'+esc(name)+'</button>').join("")+'</div></div>';
 const CHECK = '<svg class="wz-check" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27l8 8 15-17"/></svg>';
 const COMING = '<div class="wz-coming" role="status"><span>'+esc(S.coming)+'</span><i></i><i></i><i></i></div>';
 
@@ -23,10 +24,10 @@ function html({ result, flow, boxes, flowing, google, connections }){
   $("google-demo").hidden = !google || any || flowing;
   setDone("calendar", any);
   if (flowing) return result + flow;
-  if (!any) return result + (google ? GOOGLE + how : "") + flow + others(google ? S.others : T.con.add);
+  if (!any) return result + (google ? GOOGLE + how : "") + flow + others(google ? S.others : T.con.add, google);
   const coming = connections.some(c => !c.last_sync && !c.problem);
   return (news ? '<div class="wz-ok" role="status">'+CHECK+'<span>'+esc(news)+'</span></div>' : "") + result + flow +
-    (coming ? COMING : "") + '<h2 class="sr-only">'+esc(T.con.title)+'</h2>' + boxes + '<details class="wz-more"><summary>'+esc(S.more)+'</summary><div class="wz-cal">'+(google ? GOOGLE : "") + others("")+'</div></details>';
+    (coming ? COMING : "") + '<h2 class="sr-only">'+esc(T.con.title)+'</h2>' + boxes + '<details class="wz-more"><summary>'+esc(S.more)+'</summary><div class="wz-cal">'+(google ? GOOGLE : "") + others("", google)+'</div></details>';
 }
 
 /** Shortly after connecting, check mark and calendars appear one by one (settings.css, .is-fresh). */

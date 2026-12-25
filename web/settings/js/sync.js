@@ -8,6 +8,11 @@ import { $, esc, setBoxHtml, mutedBox } from "./dom.js";
 import { fmtTs } from "./format.js";
 import { api } from "./api.js";
 
+/** Only the fixed, native speakers: connected, and not a transient Snapweb browser client (these
+ *  report the host "Snapweb client" and come and go with every browser tab, which would make the
+ *  list fluctuate). */
+export const isSpeaker = c => c.connected && c.host !== "Snapweb client";
+
 export async function loadSync(){
   const box = $("sync-clients");
   let data;
@@ -19,11 +24,7 @@ export async function loadSync(){
     return false;
   }
   if (!data || typeof data !== "object"){ setBoxHtml(box, mutedBox(T.unreadable)); return false; }
-  // Show only the fixed, native speakers: connected, and not a transient Snapweb browser client
-  // (these report the host "Snapweb client" and come and go with every browser tab, which would
-  // make the list fluctuate).
-  const clients = (Array.isArray(data.clients) ? data.clients : [])
-    .filter(c => c.connected && c.host !== "Snapweb client");
+  const clients = (Array.isArray(data.clients) ? data.clients : []).filter(isSpeaker);
   const baseline = data.baseline || {};
   if (!clients.length){ setBoxHtml(box, mutedBox(T.noSpeakers)); return; }
   const state = c => {

@@ -71,6 +71,8 @@ async fn api_post_settings(
     state.set_master(master);
 
     if changed {
+        // Do not leave "no town is set" standing until the next regular check.
+        state.infra.audio_status.changed.notify_one();
         db::log_event(
             &state.db,
             declared_actor(&ap),
@@ -147,6 +149,12 @@ mod tests {
         assert_eq!(s.volume_percent, 100, "volume capped");
         assert_eq!(s.adj_fajr, 5);
         assert_eq!(s.madhab, "hanafi");
+        let check = app.state.infra.audio_status.changed.notified();
+        let soon = std::time::Duration::from_secs(5);
+        assert!(
+            tokio::time::timeout(soon, check).await.is_ok(),
+            "problems are checked again"
+        );
         let on_disk = std::fs::read_to_string(&path).expect("file at the new location");
         assert!(on_disk.contains("adj_fajr = 5"));
     }

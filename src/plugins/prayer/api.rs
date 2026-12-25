@@ -18,7 +18,7 @@ use crate::announce::Announcement;
 use crate::calculation::{self, METHODS};
 use crate::config::Settings;
 use crate::error::AppError;
-use crate::{problems, AppState};
+use crate::{sound_check, AppState};
 
 pub(super) fn router() -> Router<Arc<AppState>> {
     Router::new()
@@ -279,8 +279,8 @@ async fn times_of_place(
     }))
 }
 
-async fn sound(State(state): State<Arc<AppState>>) -> Json<problems::Sound> {
-    Json(problems::sound_check(&state, "adhan.mp3").await)
+async fn sound(State(state): State<Arc<AppState>>) -> Json<sound_check::Sound> {
+    Json(sound_check::run(&state, "adhan.mp3").await)
 }
 
 #[cfg(test)]

@@ -30,6 +30,19 @@ impl Device {
             .and_then(|l| l.local_addr())
             .expect("free port")
             .port();
+        let mut device = Self::spawn(dir, path, port);
+        let end = Instant::now() + Duration::from_secs(30);
+        while device.get("/healthz").0 != 200 {
+            let exit = device.child.try_wait().expect("process state");
+            assert!(exit.is_none(), "exited: {exit:?}\n{}", device.log());
+            assert!(Instant::now() < end, "not healthy:\n{}", device.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        device
+    }
+
+    /// Starts the program and does not wait for it.
+    fn spawn(dir: &Path, path: &str, port: u16) -> Self {
         let log = dir.join("log");
         let out = std::fs::File::create(&log).expect("log");
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_pidash"));
@@ -58,19 +71,11 @@ impl Device {
         ] {
             cmd.env(key, dir.join(name));
         }
-        let mut device = Device {
+        Device {
             child: cmd.spawn().expect("start the program"),
             base: format!("http://127.0.0.1:{port}"),
             log,
-        };
-        let end = Instant::now() + Duration::from_secs(30);
-        while device.get("/healthz").0 != 200 {
-            let exit = device.child.try_wait().expect("process state");
-            assert!(exit.is_none(), "exited: {exit:?}\n{}", device.log());
-            assert!(Instant::now() < end, "not healthy:\n{}", device.log());
-            std::thread::sleep(Duration::from_millis(50));
         }
-        device
     }
 
     /// Like [`Self::start`], then set up as by its owner.
@@ -161,6 +166,26 @@ fn empty_device_starts_twice_without_errors() {
             .collect();
         assert!(bad.is_empty(), "{round}: {bad:#?}");
     }
+}
+
+/// systemd starts the service again after an exit, but only after a long timeout while it hangs.
+#[test]
+fn a_port_in_use_ends_the_program() {
+    let other = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let port = other.local_addr().unwrap().port();
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = Device::spawn(dir.path(), &tools(), port);
+    let end = Instant::now() + Duration::from_secs(20);
+    let exit = loop {
+        if let Some(exit) = device.child.try_wait().unwrap() {
+            break exit;
+        }
+        assert!(Instant::now() < end, "still running:\n{}", device.log());
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(exit.code(), Some(1), "{}", device.log());
+    let log = device.log();
+    assert!(log.contains(&format!("0.0.0.0:{port}")), "{log}");
 }
 
 #[test]

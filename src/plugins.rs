@@ -1,5 +1,7 @@
-//! Plugins: features that can be switched off. The contract ([`Plugin`]) and the set of this
-//! device ([`Plugins`]). The modules are private: nothing outside can name a plugin. Design: docs/architecture/plugins.md.
+//! The plugins of this device: the list of all ([`all`]), which of them are on, and the only way to
+//! ask them ([`Plugins`]). A panic in one stays there. What a plugin may do is the contract in
+//! [`crate::plugin`]; the modules are private, so nothing outside can name a plugin. Design:
+//! docs/architecture/plugins.md.
 
 mod calendar;
 mod desk;
@@ -15,10 +17,8 @@ mod weather;
 mod youtube;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::future::Future;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -35,10 +35,12 @@ use crate::config::Settings;
 use crate::error::AppError;
 use crate::library::fetch::TrackFetcher;
 use crate::lights::Hub;
-use crate::live::{OnWall, Part, Wall};
+use crate::live::{OnWall, Wall};
 use crate::media::feed::Feeds;
 use crate::media::MediaSource;
+use crate::now_playing::Part;
 use crate::output::Output;
+pub(crate) use crate::plugin::{Backup, Forget, Plugin, Task};
 use crate::problems::{Problem, Report};
 use crate::tools::Tools;
 use crate::{db, helper, AppState};
@@ -83,172 +85,6 @@ pub(crate) use sunrise::{of as sunrise_of, open as sunrise_open};
 pub(crate) fn all_with(own: Arc<dyn Plugin>) -> Vec<Arc<dyn Plugin>> {
     let swap = |p: Arc<dyn Plugin>| if p.id() == own.id() { own.clone() } else { p };
     all().into_iter().map(swap).collect()
-}
-
-/// An endless background task, restarted with backoff when it ends.
-pub(crate) struct Task {
-    pub name: &'static str,
-    pub start: Box<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>,
-}
-
-impl Task {
-    pub fn new<F, Fut>(name: &'static str, start: F) -> Self
-    where
-        F: Fn() -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = ()> + Send + 'static,
-    {
-        let start = Box::new(move || Box::pin(start()) as Pin<Box<_>>);
-        Self { name, start }
-    }
-}
-
-/// Where a plugin erases what belongs to the previous owner.
-#[derive(Clone, Copy)]
-pub(crate) enum Forget<'a> {
-    /// In the running service: also in memory and on the screens.
-    Running(&'a Arc<AppState>),
-    /// `pidash login-reset`, a process of its own next to the service: the files next to this
-    /// database.
-    Offline(&'a Path),
-}
-
-/// What a plugin adds to the backup file. The names end up in SQL: only `a-z`, `0-9`, `-` and `_`.
-#[derive(Debug, Default, PartialEq)]
-pub(crate) struct Backup {
-    /// Tables that belong in it, parents before children.
-    pub tables: Vec<&'static str>,
-    /// Keys in `kv` that start like this never leave the device and never come from outside:
-    /// secrets, personal data and short-lived state. All others are in the backup.
-    pub private: Vec<&'static str>,
-}
-
-/// Order at start-up: `start`, `routes`, `tasks`. A hook that gets the state comes after `start`.
-/// The others (`sounds`, `announcements`, `time_of`, `media_source`, `output`, `fetcher`,
-/// `lamp_hub`, `framed_by`, `needs`, `unavailable`, `backup`, `check_restored`, `forget_owner`,
-/// `now_playing_key`)
-/// may be asked earlier, and while the plugin is off where they say so: they answer from what is
-/// fixed or handed in, never from what `start` loaded. The engine runs before `start` and asks
-/// only these. Only `start` reads stored data. A panic in a hook
-/// stays inside the plugin: it is logged once and the hook's default stands in.
-pub(crate) trait Plugin: std::any::Any + Send + Sync + 'static {
-    /// Stable: stored in the database and written in the pages. Never reused.
-    fn id(&self) -> &'static str;
-    /// Who may call them is decided in `login.rs`; its tests cover these routes too.
-    fn routes(self: Arc<Self>, _state: &Arc<AppState>) -> Router<Arc<AppState>> {
-        Router::new()
-    }
-    /// Before the first request and before every other hook: loads what is stored.
-    fn start(self: Arc<Self>, _state: &Arc<AppState>) {}
-    fn tasks(self: Arc<Self>, _state: &Arc<AppState>) -> Vec<Task> {
-        Vec::new()
-    }
-    /// Ends what it plays or shows and stores that at once: for the sleep timer, and before the
-    /// restart that switches the plugin off. Otherwise it would come back by itself when it is
-    /// switched on again.
-    fn stop(self: Arc<Self>, _state: &Arc<AppState>) {}
-    /// Erases personal files: the account was removed or replaced. Also runs while the plugin is
-    /// off (then without `start`), and it may run twice.
-    fn forget_owner(self: Arc<Self>, _at: Forget) -> std::io::Result<()> {
-        Ok(())
-    }
-    /// Fixed; also asked while the plugin is off.
-    fn backup(&self) -> Backup {
-        Backup::default()
-    }
-    /// Is something set up? Decides whether the setup wizard still shows the step of this name.
-    fn set_up(&self, _state: &AppState) -> bool {
-        false
-    }
-    /// Something the owner should know about.
-    fn problem(&self, _state: &AppState) -> Option<Problem> {
-        None
-    }
-    /// Has someone put its picture on the screens? Then nothing else covers it by itself.
-    fn showing(&self, _state: &AppState) -> bool {
-        false
-    }
-    /// Event and data for a wall display that has just connected.
-    fn greeting(&self, _state: &AppState) -> Option<(&'static str, String)> {
-        None
-    }
-    /// A restored backup is a file from outside: removes what the plugin would never have stored
-    /// itself and returns how many entries that were. Also called while the plugin is off.
-    fn check_restored(&self, _copy: &rusqlite::Connection) -> rusqlite::Result<usize> {
-        Ok(0)
-    }
-    /// What this one wall display shows, unlike the others: name of the event and its source. Asked
-    /// when it connects and dropped when it is gone.
-    fn on_wall(&self, _state: &AppState, _wall: &Wall) -> Option<(&'static str, Box<dyn OnWall>)> {
-        None
-    }
-    /// The hub that the lamp service may talk to while the plugin is on.
-    fn lamp_hub(&self) -> Option<Hub> {
-        None
-    }
-    /// Every sound file that `announcements` may name. Not empty: the plugin plays at set times,
-    /// so nothing plays while the clock cannot be trusted.
-    fn sounds(&self) -> &'static [Sound] {
-        &[]
-    }
-    /// What to announce yesterday, today and tomorrow, in order. The audio engine asks every two
-    /// seconds in its own thread: compute only, never wait. Yesterday matters after midnight and
-    /// after a restart, when a running one is joined in the middle.
-    fn announcements(&self, _s: &Settings, _now: DateTime<Utc>) -> Vec<Announcement> {
-        Vec::new()
-    }
-    /// The engine has started, played or failed to play an announcement.
-    fn announced(&self, _state: &AppState, _record: &Record) {}
-    /// For the list of problems.
-    fn report(&self, _state: &AppState, _now: DateTime<Utc>) -> Report {
-        Report::default()
-    }
-    /// A named time of the day that others may follow.
-    fn time_of(&self, _s: &Settings, _date: NaiveDate, _name: &str) -> Option<DateTime<Tz>> {
-        None
-    }
-    /// Why a restart or an update must wait, and until when, as a sentence. `margin`: seconds that
-    /// have to stay free around everything it plays.
-    fn busy_until(&self, _state: &AppState, _now: DateTime<Utc>, _margin: i64) -> Option<String> {
-        None
-    }
-    /// Its package is not installed: it is off whatever its switch says, and the switch cannot be
-    /// turned on. Asked once at start, also while the plugin is off. Looks, starts nothing.
-    fn unavailable(&self, _tools: &Tools) -> bool {
-        false
-    }
-    /// Id of the plugin without which this one is off too.
-    fn needs(&self) -> Option<&'static str> {
-        None
-    }
-    /// A source of the player with sound of its own. The audio engine starts before the state
-    /// exists, so this hook and the next two get none. Also asked while the plugin is off: a
-    /// stored source of this kind then gives way at start.
-    fn media_source(&self) -> Option<Arc<dyn MediaSource>> {
-        None
-    }
-    /// Where the sound goes instead of the device's own speaker.
-    fn output(&self) -> Option<Arc<dyn Output>> {
-        None
-    }
-    /// Fetches tracks from an address into the library.
-    fn fetcher(&self) -> Option<Arc<dyn TrackFetcher>> {
-        None
-    }
-    /// The site that may show this address in a frame, as the value of `Content-Security-Policy`.
-    /// Every other page refuses frames.
-    fn framed_by(&self, _path: &str, _query: Option<&str>) -> Option<HeaderValue> {
-        None
-    }
-    /// The key of its part of the now-playing answer. Fixed; also asked while the plugin is off:
-    /// the key stays and says `null`.
-    fn now_playing_key(&self) -> Option<&'static str> {
-        None
-    }
-    /// Its part of the now-playing answer under that key; `null` while it has nothing to show.
-    /// When the part changes by itself, the plugin says so with `live::push_now_playing`.
-    fn now_playing(&self, _state: &AppState, _now_ms: i64) -> Part {
-        None
-    }
 }
 
 /// One hook of one plugin. A panic concerns nobody else: it is logged once for this plugin and
@@ -726,39 +562,6 @@ pub(crate) fn backup() -> Backup {
     out
 }
 
-/// Start and end of a part of a page that belongs to a plugin: `<!--plugin weather-->` …
-/// `<!--/plugin-->`. With `without` instead of `plugin` it stands in for the plugin while that is
-/// off, such as another title.
-const OPEN: &str = "<!--plugin ";
-const INSTEAD: &str = "<!--without ";
-const CLOSE: &str = "<!--/plugin-->";
-
-/// Leaves out the parts of plugins that are off and names those in `<html data-off="…">` for the
-/// scripts. With everything on, only the marks disappear.
-pub(crate) fn page(html: &str, off: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(at) = [OPEN, INSTEAD].iter().filter_map(|m| rest.find(m)).min() {
-        out += &rest[..at];
-        let (mark, part) = rest[at..].split_once("-->").expect("mark is closed");
-        let (inner, after) = part.split_once(CLOSE).expect("part is closed");
-        let is_off = |id| off.split(' ').any(|o| o == id);
-        let shown = match mark.strip_prefix(OPEN) {
-            Some(id) => !is_off(id),
-            None => is_off(&mark[INSTEAD.len()..]),
-        };
-        if shown {
-            out += inner;
-        }
-        rest = after;
-    }
-    out += rest;
-    match off {
-        "" => out,
-        off => out.replacen("<html ", &format!("<html data-off=\"{off}\" "), 1),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1198,7 +1001,7 @@ mod tests {
             Some("fine")
         }
         fn now_playing(&self, _: &AppState, _: i64) -> Part {
-            crate::live::part(&1)
+            crate::now_playing::part(&1)
         }
     }
 
@@ -1222,7 +1025,7 @@ mod tests {
             "time_of",
             "unavailable",
         ];
-        let own = include_str!("plugins.rs");
+        let own = include_str!("plugin.rs");
         let from = own.find("pub(crate) trait Plugin").unwrap();
         let doc = own[..from].rsplit_once("/// Order at start-up").unwrap().1;
         let hooks = &own[from..from + own[from..].find("\n}\n").unwrap()];
@@ -1413,6 +1216,7 @@ mod tests {
         let conn = db::open_fresh(&dir.path().join("broker.db")).unwrap();
         let app = TestApp::with_db(Arc::new(parking_lot::Mutex::new(conn)));
         let (state, p) = (&app.state, &app.state.plugins);
+        crate::test_support::far_from_busy(state);
         let ctx = sunrise_of(state);
         let open = || request(&app.router, Method::POST, "/api/v1/sunrise/open", None);
         assert_eq!(open().await.0, StatusCode::NO_CONTENT);
@@ -1477,39 +1281,6 @@ mod tests {
         assert!(!again.showing(&app.state));
     }
 
-    /// A typing error in a page would otherwise show a part forever or end a request.
-    #[test]
-    fn marks_in_all_pages_are_valid() {
-        let ids: Vec<_> = all().iter().map(|p| p.id()).collect();
-        let mut n = 0;
-        for file in [
-            "index.html",
-            "login.html",
-            "start.html",
-            "settings/app.html",
-            "manifest.webmanifest",
-        ] {
-            let html = std::fs::read_to_string(format!("web/{file}")).unwrap();
-            let html = html.replace(INSTEAD, OPEN);
-            for part in html.split(OPEN).skip(1) {
-                let (id, part) = part.split_once("-->").expect(file);
-                assert!(ids.contains(&id), "{file}: unknown plugin {id}");
-                assert_eq!(
-                    part.matches(CLOSE).count(),
-                    1,
-                    "{file}: {id} is not closed or nested"
-                );
-                n += 1;
-            }
-            assert_eq!(
-                html.matches(OPEN).count(),
-                html.matches(CLOSE).count(),
-                "{file}"
-            );
-        }
-        assert!(n > 0);
-    }
-
     #[test]
     fn ids_are_unique_and_safe_in_a_page() {
         let mut all: Vec<_> = all().iter().map(|p| p.id()).collect();
@@ -1519,61 +1290,5 @@ mod tests {
         all.sort_unstable();
         all.dedup();
         assert_eq!(all.len(), n);
-    }
-
-    #[test]
-    fn only_the_parts_of_disabled_plugins_disappear() {
-        let html =
-            "<html lang=\"de\">a<!--plugin x-->b<!--/plugin-->c<!--plugin y-->d<!--/plugin-->";
-        assert_eq!(page(html, ""), "<html lang=\"de\">abcd");
-        assert_eq!(page(html, "x"), "<html data-off=\"x\" lang=\"de\">acd");
-        assert_eq!(page(html, "x y"), "<html data-off=\"x y\" lang=\"de\">ac");
-        let html = "a<!--without x-->b<!--/plugin--><!--plugin x-->c<!--/plugin-->d";
-        assert_eq!(
-            (page(html, ""), page(html, "x")),
-            ("acd".into(), "abd".into())
-        );
-    }
-
-    /// The core alone: no plugin, no display, no speaker, no hub.
-    #[tokio::test]
-    async fn without_plugins_every_page_opens() {
-        let app = TestApp::without_plugins();
-        for page in [
-            "/",
-            "/home",
-            "/listen",
-            "/devices",
-            "/settings",
-            "/start",
-            "/login",
-        ] {
-            let (status, body) = request(&app.router, Method::GET, page, None).await;
-            assert_eq!(status, StatusCode::OK, "{page}");
-            let html = body.as_str().unwrap();
-            assert!(html.contains("data-off=\""), "{page}");
-            for mark in [OPEN, INSTEAD, CLOSE] {
-                assert!(!html.contains(mark), "{page}");
-            }
-        }
-        for path in [
-            "/api/today",
-            "/api/weather",
-            "/api/v1/sunrise",
-            "/api/appointments",
-            "/api/v1/profile/connections",
-            "/api/v1/profile/outlook",
-            "/login/google/calendar",
-            "/login/google/callback",
-            "/api/v1/climate",
-            "/api/v1/motion",
-            "/api/v1/youtube/search?q=jazz",
-        ] {
-            let (status, _) = request(&app.router, Method::GET, path, None).await;
-            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
-        }
-        assert!(app.state.plugins.greetings(&app.state).is_empty());
-        assert!(app.state.plugins.tasks(&app.state).is_empty());
-        assert!(app.state.plugins.problems(&app.state).is_empty());
     }
 }

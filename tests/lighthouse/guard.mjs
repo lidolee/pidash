@@ -46,7 +46,7 @@ const PAGES = {
     ["/settings/screens", 238, 67], // also the medium font, for field names
     ["/settings/devices", 238, 65],
     ["/settings/features", 238, 65],
-    ["/settings/appearance", 385, 72],
+    ["/settings/appearance", 385, 78], // every font shows itself
     ["/settings/account", 238, 66],
     ["/settings/system", 255, 65],
     ["/settings/help", 238, 65],

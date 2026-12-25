@@ -88,10 +88,18 @@ async fn run_gated(
     res
 }
 
+/// What yt-dlp itself says about a failure, without the program path and exit code in front: this
+/// text is shown to the user.
+fn own_words(error: &str) -> &str {
+    error.rsplit("ERROR: ").next().unwrap_or(error).trim()
+}
+
 /// Metadata via yt-dlp (with a timeout, without a shell; `--` before the URL). Counts as an
 /// ordinary call (not under the live TV cap, no exemption from the gate).
 pub async fn fetch_meta(tools: &Tools, url: &str) -> Result<Meta, String> {
-    let out = run_gated(tools, Purpose::Other, meta_args(url), 1 << 20).await?;
+    let out = run_gated(tools, Purpose::Other, meta_args(url), 1 << 20)
+        .await
+        .map_err(|e| own_words(&e).to_string())?;
     parse_meta(&String::from_utf8_lossy(&out.stdout))
         .ok_or_else(|| "yt-dlp returned no video metadata".to_string())
 }
@@ -246,6 +254,13 @@ pub(super) async fn resolve(tools: &Tools, url: &str) -> Result<Resolved, String
 mod tests {
     use super::super::testdata::{resolved, SEG_V};
     use super::*;
+
+    #[test]
+    fn a_failure_is_told_without_path_and_exit_code() {
+        let e = "/opt/x/yt-dlp: exit code Some(1): ERROR: [youtube] abc: Video unavailable\n";
+        assert_eq!(own_words(e), "[youtube] abc: Video unavailable");
+        assert_eq!(own_words("yt-dlp: timed out"), "yt-dlp: timed out");
+    }
 
     #[test]
     fn meta_line_is_read_and_a_title_with_a_tab_stays_whole() {

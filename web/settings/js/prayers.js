@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { PLAY_SVG, STOP_SVG, LI, rowIcon } from "./icons.js";
 import { onClick } from "./clicks.js";
 import { isOff } from "./plugins.js";
+import { state } from "./state.js";
 
 const EVENTS = [
   ["fajr","Al Fajr",T.daily],
@@ -54,6 +55,14 @@ function setRunning(btn, on){
 function endTests(){
   for (const b of document.querySelectorAll('.tbtn[data-test][data-run="1"]')) setRunning(b, false);
 }
+let heard = null;   // the test the engine is playing
+/** Once a test is over (or stopped elsewhere), its button is ready again. */
+function followTest(){
+  const now = state.np.event_test ? state.np.event : null;
+  const btn = heard && heard !== now && document.querySelector('.tbtn[data-test="'+heard+'"][data-run="1"]');
+  if (btn) setRunning(btn, false);
+  heard = now;
+}
 async function toggleTest(btn){
   // Is this call playing? -> stop it.
   if (btn.dataset.run === "1"){ endTests(); await api.mutate(T.what.stop, "POST", "/api/stop"); return; }
@@ -62,8 +71,8 @@ async function toggleTest(btn){
   const started = btn._s = Date.now();
   const r = await api.mutate(T.what.testEvent, "POST", "/api/test/" + btn.dataset.test);
   if (!r.ok){ setRunning(btn, false); return; }
-  // A call is over after ~150 s at the latest.
-  setTimeout(() => { if (btn._s === started) setRunning(btn, false); }, 150000);
+  // Never heard, e.g. without audio output: ready again at some point.
+  setTimeout(() => { if (btn._s === started && heard !== btn.dataset.test) setRunning(btn, false); }, 150000);
 }
 
 /** Builds the list (settings-form.js saves the switches) and wires up the test buttons. */
@@ -79,6 +88,7 @@ export function initPrayers(){
     '</div>').join("");
   $("prayer-list-icon").innerHTML = LI.prayer;
   $("prayer-count").textContent = T.entries(EVENTS.length);
+  addEventListener("pidash:nowplaying", followTest);
   onClick(e => {
     const b = e.target.closest(".tbtn[data-test]");
     if (b) toggleTest(b);

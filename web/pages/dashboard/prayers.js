@@ -21,6 +21,9 @@ const PRAYERS=["fajr","dhuhr","asr","maghrib","isha"], ROWS=["sunrise",...PRAYER
 const rowOf=k=>document.querySelector('.p-row[data-k="'+k+'"]');
 /* Today's time of `k` as an epoch. */
 const epochOf=k=>epochAt(today.times[k]);
+/* All prayers from yesterday to tomorrow, as far as today's times tell: in summer Isha can be after
+   midnight. */
+const around=()=>PRAYERS.flatMap(k=>[-86400,0,86400].map(d=>({k,at:epochOf(k)+d})));
 /* The server names the next prayer. If that has passed without an answer from the server (Pi
    gone), the next one follows from the known times. `now` is the same for everything one drawing
    shows: the row that is marked and the time in it must not fall on two sides of that moment. */
@@ -28,7 +31,7 @@ const fromServer=now=>now<today.next.epoch;
 function nextKey(now){
   if(!today||!today.next) return "";
   if(fromServer(now)) return today.next.label.toLowerCase();
-  return PRAYERS.find(k=>epochOf(k)>now)||"fajr";
+  return around().filter(p=>p.at>now).sort((a,b)=>a.at-b.at)[0]?.k||"fajr";
 }
 function renderPrayers(){
   if(!today)return;
@@ -51,10 +54,8 @@ function renderCountdown(){
    next prayer. */
 function progressWidth(now){
   if(!today||!today.next) return "0%";
-  const cands=PRAYERS.map(epochOf);
-  cands.push(epochOf("isha")-86400, epochOf("fajr")+86400);   // cover the change of day
   let start=-Infinity,end=Infinity;
-  for(const c of cands){ if(c<=now&&c>start)start=c; if(c>now&&c<end)end=c; }
+  for(const {at} of around()){ if(at<=now&&at>start)start=at; if(at>now&&at<end)end=at; }
   if(!isFinite(start)||!isFinite(end)||end<=start) return "0%";
   return (Math.min(1,Math.max(0,(now-start)/(end-start)))*100).toFixed(2)+"%";
 }

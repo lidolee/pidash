@@ -4,7 +4,9 @@
 
 use std::time::{Duration, Instant};
 
-use super::random;
+use super::secret::random;
+use super::stored::State;
+use super::Gate;
 use crate::error::AppError;
 use crate::request;
 
@@ -71,6 +73,16 @@ impl Setup {
 
     pub(super) fn done(&mut self) {
         self.0 = None;
+    }
+}
+
+impl Gate {
+    /// The code for the first account, to be shown on the device; `None`: there already is one.
+    pub(crate) fn setup_code(&self) -> Result<Option<String>, AppError> {
+        match self.state() {
+            State::Setup { .. } => self.setup.lock().show(Instant::now()).map(Some),
+            _ => Ok(None),
+        }
     }
 }
 

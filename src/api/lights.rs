@@ -680,6 +680,21 @@ mod tests {
         let d: AppError = lights::LightError::Daemon("ERR broken".into()).into();
         assert_eq!(d.status(), StatusCode::BAD_REQUEST);
         assert_eq!(d.public_message(), "ERR broken");
+        let of = |m: &str| -> AppError { lights::LightError::Daemon(m.into()).into() };
+        let wrong = of("ERR: unknown group den");
+        assert_eq!(wrong.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(wrong.public_message(), "unknown group den");
+        // A hub or lamp that does not react is not the fault of the request, and nobody wants to
+        // read the words of Python.
+        for silent in [
+            "ERR: hub: Remote end closed connection without response",
+            "ERR: hue: timed out",
+            "ERR: den did not switch",
+        ] {
+            let e = of(silent);
+            assert_eq!(e.status(), StatusCode::SERVICE_UNAVAILABLE, "{silent}");
+            assert_eq!(e.public_message(), "Lights are offline", "{silent}");
+        }
         let u: AppError = lights::LightError::Unreachable.into();
         assert_eq!(u.status(), StatusCode::SERVICE_UNAVAILABLE);
     }

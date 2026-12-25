@@ -16,7 +16,7 @@ import { lists } from "./lists.js";
 import { isOff } from "./plugins.js";
 import { SRC, rowState, playButton, refresh } from "./tv.js";
 import { loadBar, starButton, renderStations, handleStationsClick } from "./stations.js";
-import { CHEVRON_SVG, DIM_UP_SVG, DOTS_SVG, DEL_SVG, EQ_HTML, LI, listIcon } from "./icons.js";
+import { CHEVRON_SVG, PLUS_SVG, DOTS_SVG, DEL_SVG, EQ_HTML, LI, listIcon } from "./icons.js";
 
 /** Loads the list (poll, SSE `playlists`, after actions) and redraws it. */
 export async function loadLiveTv(){
@@ -52,7 +52,7 @@ export function renderLiveTv(){
       playButton(v.id, v.title, s)+
       (v.station ? starButton(v.id, v.title, saved.has(v.id)) :
       '<div class="pl-menu">'+
-        '<button type="button" class="btn btn--icon pl-menu__btn" data-menu="'+esc(SRC(v.id))+'" title="'+esc(T.liveTvOptions)+'" aria-label="'+esc(T.liveTvOptions)+'" aria-haspopup="true" aria-expanded="false">'+DOTS_SVG+'</button>'+
+        '<button type="button" class="btn btn--icon" data-menu="'+esc(SRC(v.id))+'" title="'+esc(T.liveTvOptions)+'" aria-label="'+esc(T.liveTvOptions)+'" aria-haspopup="true" aria-expanded="false">'+DOTS_SVG+'</button>'+
         '<div class="pl-menu__pop" role="menu">'+
           '<button type="button" class="pl-menu__item pl-danger" role="menuitem" data-ltv-del="'+esc(v.id)+'"><span class="pl-menu__ic">'+DEL_SVG+'</span>'+esc(T.remove)+'</button>'+
         '</div>'+
@@ -70,7 +70,7 @@ export function renderLiveTv(){
         '<span class="list__badge" title="'+esc(T.liveTvItems(n))+'">'+n+'</span>'+
         (anyPlaying ? EQ_HTML : '')+
         '<div class="list__actions">'+
-          '<button type="button" class="btn btn--icon" data-ltv-add title="'+esc(T.liveTvAdd)+'" aria-label="'+esc(T.liveTvAdd)+'">'+DIM_UP_SVG+'</button>'+
+          '<button type="button" class="btn btn--icon" data-ltv-add title="'+esc(T.liveTvAdd)+'" aria-label="'+esc(T.liveTvAdd)+'">'+PLUS_SVG+'</button>'+
         '</div>'+CHEVRON_SVG+
       '</div>'+
       '<div class="tracks" data-list="livetv"'+(state.liveTvOpen?'':' hidden')+'>'+body+'</div>'+

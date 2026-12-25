@@ -6,7 +6,7 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use ring::pbkdf2;
 use serde::{Deserialize, Serialize};
 
-use super::random;
+use super::secret::random;
 use crate::error::AppError;
 use crate::request;
 

@@ -472,3 +472,25 @@ async fn incomplete_list_deletes_no_tracks() {
         assert_eq!(db::try_pending_downloads(&db).unwrap().len(), n, "{flat:?}");
     }
 }
+
+/// While the worker recovers from a database error, a sync may list its playlist.
+#[tokio::test]
+async fn database_error_does_not_keep_the_permit() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path();
+    let db = db::open_in_memory();
+    db::try_insert_playlist(&db, "p", "P", URL).unwrap();
+    let ctx = ctx_for(&db, media, Arc::new(DownloadTracker::new()));
+    sync(ctx.clone(), PlaylistId::parse("p").unwrap()).await;
+    db.lock()
+        .execute_batch(
+            "CREATE TRIGGER broken BEFORE UPDATE ON tracks BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+        .unwrap();
+    let gate = ctx.gate;
+    let worker = tokio::spawn(download_worker(ctx));
+    wait_until(|| media.join("library/aaaaaaaaaaa.mp3").exists()).await;
+    let free = tokio::time::timeout(Duration::from_secs(5), gate.acquire()).await;
+    assert!(free.is_ok(), "the worker sleeps with the permit");
+    worker.abort();
+}

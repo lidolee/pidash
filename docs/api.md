@@ -48,6 +48,7 @@ other fields are accompanied by `<field>_i18n` with the same `code` and `values`
 | Status | Meaning |
 |---|---|
 | 400 | Invalid input |
+| 401 | Not signed in, or the API key is missing (`login_required`) or not valid (`api_key_required`) |
 | 403 | Not allowed, or the request came from another website |
 | 404 | Unknown entry |
 | 408 | Not answered within 20 seconds (plain text) |
@@ -64,8 +65,8 @@ Anything else, or nothing, is logged as `external`.
 
 ## Sign-in and API keys
 
-One account per device. Rules: `src/login.rs`; endpoints: `src/api/login.rs`. [SECURITY.md](../SECURITY.md)
-describes the security model.
+One account per device. Rules: `src/login.rs` and `src/login/rules.rs`; endpoints: `src/api/login.rs`.
+[SECURITY.md](../SECURITY.md) describes the security model.
 
 ### Who may call what
 
@@ -73,7 +74,7 @@ describes the security model.
 |---|---|
 | `/login` and its files, `GET`/`POST /api/v1/login`, `POST /api/v1/login/setup`, `GET`/`POST /api/v1/login/screen`, `/login/google/callback`, `/healthz` | None |
 | `GET /api/v1/update`, `GET /api/v1/login/setup-code` | None, but only from the device itself |
-| Wall display, media files, and the addresses in `SCREEN_READS` and `SCREEN_WRITES` (`src/login.rs`) | Browser, paired screen or key |
+| Wall display, media files, and the addresses in `SCREEN_READS` and `SCREEN_WRITES` (`src/login/rules.rs`) | Browser, paired screen or key |
 | `/api/v1/login…`, `/api/v1/profile…`, `/api/v1/devices…`, `/api/v1/plugins…`, `/api/v1/backup…`, `POST /api/v1/update/…`, `/login/google/calendar` | Signed-in browser only |
 | Everything else | Signed-in browser or key |
 
@@ -144,8 +145,8 @@ and `events` in `/api/audio` is empty.
 | `GET /api/v1/system` | Version, operating system, address, load, memory, disk, temperature |
 | `GET /api/v1/problems` | What is wrong right now `[{"id","level":"error"\|"warn","text","hint"}]`; empty means all is well |
 | `GET /api/v1/geocode?q=` | Places by name or coordinates (`47.3769, 8.5417`) |
-| `GET /api/v1/appearance` | `{"app","screens","rleud"}`: chosen fonts, and whether the optional font Rleud is installed |
-| `POST /api/v1/appearance` | `{"app"?,"screens"?}` → the new state; 400 for an unknown font |
+| `GET /api/v1/appearance` | `{"app","screens","accent","rleud"}`: chosen fonts, color of the app (`#rrggbb`, empty = default), and whether the optional font Rleud is installed |
+| `POST /api/v1/appearance` | `{"app"?,"screens"?,"accent"?}` → the new state; 400 for an unknown font or color |
 
 ### Features
 
@@ -258,7 +259,7 @@ How downloads work: [media-library.md](media-library.md).
 | `nowplaying` | Like `GET /api/v1/audio/nowplaying`, on every change |
 | `playlists` | Playlists changed; load them again |
 | `download` | `{"yt_id","phase","percent","bytes","total_bytes","eta_secs","error"}` |
-| `appearance` | Fonts, also right after connecting |
+| `appearance` | Fonts and color, also right after connecting |
 | `sunrise` | ID of the opening, or `null` when closed |
 | `ping` | After 15 seconds of silence. If it does not arrive either, the connection is dead |
 
@@ -363,6 +364,7 @@ the picture one minute before a call to prayer and opens it again afterwards.
 | `POST /api/v1/sunrise/play` | `{"channel","event"?}`: live, or a program from the start |
 | `POST /api/v1/sunrise/control` | `"pause"`, `"play"`, `"start"`, `"live"`, `{"seek":seconds}` or `{"volume":0–100}` |
 | `POST /api/v1/sunrise/channels`, `/failed`, `/state` | Reports from the extension |
+| `POST /api/v1/sunrise/extension` | `{"version"}` of the extension → `{"update"}`: whether PiDash serves a newer one |
 
 ## Calendars
 

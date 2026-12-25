@@ -1,3 +1,7 @@
 {
-  "description": { "message": "Shows Sunrise TV on the piDash wall screens and keeps all screens in sync (local, no cloud)." }
+  "description": { "message": "Shows Sunrise TV on the PiDash wall screens and keeps all screens in sync (local, no cloud)." },
+  "wait": { "message": "Connecting to PiDash …" },
+  "down": { "message": "PiDash does not respond. Trying again …" },
+  "denied": { "message": "PiDash does not know this screen any more. Close this window, reload PiDash and pair the screen again." },
+  "silent": { "message": "The PiDash wall does not load here. Trying again …" }
 }

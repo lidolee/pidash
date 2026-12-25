@@ -404,8 +404,8 @@ def _climate_entry(parts):
             "humidity": attr(live, "currentRH"), "last_seen": max(seen, default=None)}
 
 
-def cmd_devices(_):
-    """All devices fresh from the hub (ONE call to /devices), to be grouped by kind and room.
+def ikea_devices():
+    """All devices fresh from the IKEA hub (ONE call to /devices), to be grouped by kind and room.
     Endpoints of the same device (same base ID before "_n") are merged: light sensor -> motion
     sensor, power meter -> outlet, temperature + humidity -> one climate sensor. An endpoint
     without a room gets the room of its sibling."""
@@ -488,19 +488,52 @@ def cmd_devices(_):
         else:
             continue   # the hub itself, endpoints (merged above)
         out.append(j)
-    hue = _hue_pool.submit(hue_devices)
-    try:
-        out += hue.result(timeout=HUE_WAIT)
-    except Exception:
-        hue.cancel()   # Hue bridge gone or silent: still return the IKEA devices
+    return out
+
+
+GONE_SEC = 15    # a hub that misses one or two requests is not offline yet
+last_list = {}   # hub -> (time, its devices) of its last answer
+_ikea_pool = ThreadPoolExecutor(max_workers=4)
+
+
+def cmd_devices(_):
+    """The devices of both hubs. A hub that does not answer takes nothing away from the other: its
+    own devices stay in the list, after a moment as offline. No answer at all is an error."""
+    end = time.monotonic() + HUE_WAIT
+    paired = {"ikea": _ikea_conf(), "hue": _hue_conf()}
+    asked = {"ikea": _ikea_pool.submit(ikea_devices), "hue": _hue_pool.submit(hue_devices)}
+    out, answered, error = [], False, None
+    for kind, answer in asked.items():
+        alone = kind == "ikea" and not paired["hue"]
+        try:
+            found = answer.result(None if alone else max(0, end - time.monotonic()))
+        except Exception as e:
+            answer.cancel()
+            if paired[kind]:
+                error = e
+                out += _last_devices(kind)
+            continue
+        answered = answered or bool(paired[kind])
+        last_list[kind] = (time.monotonic(), found)
+        out += found
+    if error and not answered:
+        raise error if str(error) else TimeoutError("no answer")
     return json.dumps(out)
+
+
+def _last_devices(kind):
+    at, found = last_list.get(kind, (0, []))
+    if time.monotonic() - at < GONE_SEC:
+        return found
+    # Readings without a value: PiDash keeps the last ones for as long as they are of use.
+    return [{**d, "offline": True, **{k: None for k in ("temp_c", "humidity") if k in d}} for d in found]
 
 
 # ---------------------------------------------------------------- Philips Hue
 _hue_cfg = CONFIG / "hue"
 HUE_PORT = 443
 HUE_PREFIX = "hue_"
-HUE_WAIT = 2.0   # seconds; PiDash waits only 3 for the whole answer
+HUE_WAIT = 2.0   # seconds for both hubs together; PiDash waits only 3 for the whole answer
 _hue_pool = ThreadPoolExecutor(max_workers=4)
 
 
@@ -912,6 +945,7 @@ def cmd_forget(argv):
     folder, name, _, _ = _hubs()[argv[0]]
     for f in (name, "ip", "cert.sha256"):
         (folder / f).unlink(missing_ok=True)
+    last_list.pop(argv[0], None)
     if argv[0] == "ikea":
         forget_state()
     return "OK"

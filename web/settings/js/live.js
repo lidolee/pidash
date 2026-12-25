@@ -4,14 +4,14 @@
      'playlists'  – playlists, radio stars or Live TV have changed
      'download'   – progress of a video (see downloads.js)
      'sunrise'    – Sunrise TV opened or closed
-     'appearance' – font of app and screens, also right after connecting
+     'appearance' – color and fonts, also right after connecting
    The server also sends volume and nowplaying right after connecting, so no polling is needed;
    only without a connection it polls every 5 s.
    The browser does not always report a dead connection (network gone, device asleep): the server
    sends something at least every 15 s ('ping'), and after QUIET_MS of silence the connection is
    rebuilt.
    In a hidden tab the connection is closed. */
-import { useFont } from "../../pages/font.js";
+import { useAccent, useFont } from "../../pages/look.js";
 import { api } from "./api.js";
 import { every } from "./tick.js";
 import { lists } from "./lists.js";
@@ -70,7 +70,7 @@ function connect(){
   listen("playlists", reload);
   listen("download", json(lists.download));
   listen("sunrise", loadSunrise);
-  listen("appearance", json(d => { useFont(d.app); dispatchEvent(new CustomEvent("pidash:appearance", { detail: d })); }));
+  listen("appearance", json(d => { useFont(d.app); useAccent(d.accent); dispatchEvent(new CustomEvent("pidash:appearance", { detail: d })); }));
   listen("ping", () => {});
   // After an abort the browser reconnects by itself; if it gives up (CLOSED), we do.
   s.onerror = () => {

@@ -6,6 +6,7 @@ import { api } from "./api.js";
 import { fmtDay } from "./format.js";
 import { isOff, works } from "./plugins.js";
 import { ENABLE_KEY } from "./prayers.js";
+import { isSpeaker } from "./sync.js";
 
 const t = T.menu;
 const NAMES = { google: "Google", outlook: "Outlook", apple: "Apple" };
@@ -21,7 +22,7 @@ function calendars({ connections }){
   return [from.join(", ") || t.noCalendar, shown ? t.shown(shown) : ""];
 }
 function speakers({ clients }){
-  const n = clients.filter(c => c.connected && c.host !== "Snapweb client").length;
+  const n = clients.filter(isSpeaker).length;
   return [n ? t.connected(n) : T.noSpeakers];
 }
 /* Without Snapcast there is one speaker, the one of the device: its level, if it answers. */

@@ -1,5 +1,11 @@
-/* menu.js – three-dot menus (open, close, position, keyboard). A module of its own, because the
-   modal must close open menus too. */
+/* menu.js – three-dot menus: their entries, close, position, keyboard. What an entry does is up to
+   the list it belongs to; clicks open the menu (player-clicks.js). The modal closes open menus too. */
+import { esc } from "./dom.js";
+
+/** One entry; `attrs` = finished attributes (escaped). */
+export function menuItemHtml(icon, label, attrs, cls){
+  return '<button type="button" class="pl-menu__item'+(cls?' '+cls:'')+'" role="menuitem" '+attrs+'><span class="pl-menu__ic">'+icon+'</span>'+esc(label)+'</button>';
+}
 
 /* Closes open three-dot menus. */
 export function closeMenus(){

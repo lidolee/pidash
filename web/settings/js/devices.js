@@ -18,12 +18,16 @@ function renderDevices(){
   const rows = Object.keys(ICONS).filter(has).map(id => '<div class="trk trk--static" data-row="'+id+'"><span class="list__icon">'+ICONS[id]+'</span>'+
     '<div class="trk__body"><span class="trk__title">'+esc(T.add.names[id])+'</span><span class="trk__meta">'+esc(T.add.about[id])+'</span></div>'+
     '<button type="button" class="btn btn--sm" data-remove-device="'+id+'" aria-label="'+esc(T.removeName(T.add.names[id]))+'">'+esc(T.remove)+'</button></div>').join("");
+  // Displays are removed one by one, where they are controlled.
+  const displays = !has("displays") ? "" : '<div class="trk trk--static" data-row="displays"><span class="list__icon">'+LI.tv+'</span>'+
+    '<div class="trk__body"><span class="trk__title">'+esc(T.disp.group)+'</span><span class="trk__meta">'+esc(T.add.about.display)+'</span></div>'+
+    '<a class="btn btn--sm" href="/devices#displays-box">'+esc(T.app.devices)+'</a></div>';
   // Without a plugin that offers a device the dialog would be empty.
   const add = cls => ADDABLE.length ? '<button type="button" class="btn '+cls+'" data-add-device>'+esc(T.add.open)+'</button>' : "";
   const whenever = !ADDABLE.length ? "" : " "+(isOff("displays") ? T.add.wheneverLamps : T.add.whenever);
-  const any = rows || has("displays");
+  const any = rows + displays;
   setListHtml($("devices"), any
-    ? '<h2 class="st-section__title">'+esc(T.add.yours)+'<span class="st-section__action">'+add("btn--sm")+'</span></h2>'+(rows ? '<div class="list">'+rows+'</div>' : "")
+    ? '<h2 class="st-section__title">'+esc(T.add.yours)+'<span class="st-section__action">'+add("btn--sm")+'</span></h2><div class="list">'+any+'</div>'
     : '<div class="list"><div class="pd-empty"><div class="pd-empty__icon">'+LI.home+'</div><h2 class="pd-empty__title">'+esc(T.add.emptyTitle)+'</h2>'+
       '<p class="pd-empty__text">'+esc((isOff("prayer") ? T.add.withoutPlain : T.add.without)+whenever)+'</p>'+add("btn--primary")+'</div></div>');
 }

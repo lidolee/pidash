@@ -6,10 +6,13 @@ importScripts("local.js");
 const START = "https://www.sunrisetv.ch/de/home";
 const API = "/api/v1/sunrise";
 const TIMEOUT_MS = 3000;
+/** Ask the wall for a new proof this often at most. */
+const RENEW_MS = 10000;
 
-/** { win: window, opened: last id handled, server, screen, token: proof for the frame };
-    in memory only, until the browser exits. */
-const load = () => chrome.storage.session.get(["win", "opened", "server", "screen", "token"]);
+/** { win: window, opened: last id handled, server, screen, token: proof for the frame,
+    waiting: an update is ready }; in memory only, until the browser exits or the extension is
+    updated. */
+const load = () => chrome.storage.session.get(["win", "opened", "server", "screen", "token", "waiting"]);
 const save = v => chrome.storage.session.set(v);
 
 // One after the other: two messages at once would open two windows.
@@ -21,7 +24,19 @@ async function closeWindow(win) {
   // the next window may already be open.
   if ((await load()).win === win) { await save({ win: null }); await lend(null); }
   if (win != null) await chrome.windows.remove(win).catch(() => {});
+  update();
 }
+
+/** Chrome replaces an extension only while it is idle, and an open window never lets it be. So
+    reload as soon as the window is closed; that installs the waiting update. */
+const update = () => inOrder(async () => {
+  const s = await load();
+  if (!s.waiting || s.win != null) return;
+  // Closed here by hand: the new version must not open it again.
+  await chrome.storage.local.set({ closed: s.opened ?? null });
+  chrome.runtime.reload();
+});
+chrome.runtime.onUpdateAvailable.addListener(async () => { await save({ waiting: true }); update(); });
 
 /** Adds the proof to the frame's requests in this tab, to PiDash only. That keeps it out of
     every address and hidden from the Sunrise page. No tab: remove it. */
@@ -44,6 +59,10 @@ async function onWall(open, server, given) {
   const token = given === undefined && s.server === server ? s.token : given;
   const same = s.token === token || s.win == null;
   await save({ server, token, screen: s.screen || crypto.randomUUID() });
+  // Without a proof the window would stay blank. The wall itself says what is missing, and asks
+  // again every minute.
+  if (token === undefined) await chrome.storage.session.remove(["token"]);
+  if (open && token === undefined && s.win == null) return;
   if (!open) { if (s.win != null) await closeWindow(s.win); return; }
   if (s.opened === open && same) return;   // already open, or closed here by hand
   if (s.win != null) await closeWindow(s.win);
@@ -63,7 +82,29 @@ const call = (s, path, body) => fetch(s.server + API + path, {
   signal: AbortSignal.timeout(TIMEOUT_MS),
 });
 
-/** Reports `change` (if any) and fetches the shared state. `null` = Pi unreachable. */
+/** PiDash refuses the proof: the screen was paired again, or not at all since there is an account.
+    Get a new one from the wall. If it has none either, it shows why, so do not cover it. */
+let renewedAt = -Infinity;
+async function renew(s) {
+  if (Date.now() - renewedAt < RENEW_MS) return;
+  renewedAt = Date.now();
+  let token;
+  for (const tab of await walls()) {
+    if (new URL(tab.url).origin !== s.server) continue;
+    const r = await chrome.tabs.sendMessage(tab.id, { type: "proof" }).catch(() => null);
+    if (r && r.token !== undefined) token = r.token;
+  }
+  if (token === s.token) return;   // the window says so
+  await inOrder(async () => {
+    if ((await load()).win !== s.win) return;
+    if (token !== undefined) return onWall(s.opened, s.server, token);
+    await closeWindow(s.win);
+    await chrome.storage.session.remove(["opened", "token"]);
+  });
+}
+
+/** Reports `change` (if any) and fetches the shared state. `denied`: the proof does not count,
+    `down`: Pi unreachable. */
 async function onSync(change, windowId) {
   const s = await inOrder(load);   // a window that is just being created is known by then
   // A Sunrise TV the user opened is none of PiDash's business.
@@ -73,11 +114,12 @@ async function onSync(change, windowId) {
     const t0 = Date.now();
     const r = await call(s, "?screen=" + encodeURIComponent(s.screen));
     const rtt = Date.now() - t0;
-    if (!r.ok) return null;
+    if (r.status === 401 || r.status === 403) { renew(s); return { denied: true }; }
+    if (!r.ok) return { down: true };
     const state = await r.json();
     if (state.open == null) inOrder(() => closeWindow(s.win));
     return { state, sent, rtt, server: s.server, offset: state.now - (t0 + rtt / 2) };
-  } catch (_e) { return null; }
+  } catch (_e) { return { down: true }; }
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -87,6 +129,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (pidashLocal(server)) inOrder(() => onWall(m.open, server, m.token));
     return false;
   }
+  if (m.type === "outdated") { chrome.runtime.requestUpdateCheck().catch(() => {}); update(); return false; }
   if (m.type === "failed" || m.type === "channels") {
     const [path, body] = m.type === "failed" ? ["/failed", { rev: m.rev, failed: m.yes }] : ["/channels", m.list];
     load().then(s => s.win === sender.tab.windowId && call(s, path, body)).then(r => reply(!!r && r.ok), () => reply(false));
@@ -103,22 +146,30 @@ chrome.windows.onRemoved.addListener(id => inOrder(async () => {
   await save({ win: null });
   await lend(null);
   await call(s, "/close", {}).catch(() => {});
+  update();
 }));
 
-/** Do not reload the router's page, which also lives at "/". */
+/** Tabs that may show the wall; the caller checks the address. */
+const walls = () => chrome.tabs.query({ url: ["http://*/", "http://*/?*"] });
+
+/** Leave alone the router's page, which also lives at "/". */
 const isPidash = origin => fetch(origin + "/api/v1/login", { credentials: "omit", signal: AbortSignal.timeout(TIMEOUT_MS) })
   .then(r => r.json()).then(r => typeof r.setup === "boolean" && "signed_in" in r, () => false);
 
 // Newly installed or updated: a wall that is already open has no wall.js yet (or only the
-// old, disconnected one). Reload it once, otherwise Sunrise TV would stay closed.
+// old, disconnected one). Put it in, otherwise Sunrise TV would stay closed. Not by reloading:
+// the wall may be playing sound, and a call to prayer may be close.
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason !== "install" && reason !== "update") return;
   // On update Chrome forgets our window; the wall opens a new one right away.
-  const { popup } = await chrome.storage.local.get(["popup"]);
+  const { popup, closed } = await chrome.storage.local.get(["popup", "closed"]);
+  if (closed != null) { await save({ opened: closed }); await chrome.storage.local.set({ closed: null }); }
   const w = popup != null && await chrome.windows.get(popup).catch(() => null);
   if (w && w.type === "popup" && w.state === "fullscreen") await chrome.windows.remove(popup).catch(() => {});
-  for (const tab of await chrome.tabs.query({ url: ["http://*/", "http://*/?*"] })) {
+  for (const tab of await walls()) {
     const { origin } = new URL(tab.url);
-    if (pidashLocal(origin) && await isPidash(origin)) chrome.tabs.reload(tab.id).catch(() => {});
+    if (!pidashLocal(origin) || !await isPidash(origin)) continue;
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["local.js", "wall.js"] })
+      .catch(() => chrome.tabs.reload(tab.id)).catch(() => {});
   }
 });

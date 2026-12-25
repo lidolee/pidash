@@ -149,11 +149,15 @@ mod tests {
         for (uri, body, want) in [
             ("ikea", json!({"address": "8.8.8.8"}), 400),
             ("ikea", json!({"address": "192.168.1.2\nforget hue"}), 400),
+            ("hue", json!({"address": "192.168.1."}), 400),
             ("zigbee", json!({}), 404),
         ] {
             let uri = format!("/api/v1/devices/{uri}");
-            let (s, _) = request(&app.router, Method::POST, &uri, Some(body)).await;
+            let (s, b) = request(&app.router, Method::POST, &uri, Some(body)).await;
             assert_eq!(s, want, "{uri}");
+            if want == 400 {
+                assert_eq!(b["error"]["code"], "address_home", "{b}");
+            }
         }
     }
 }

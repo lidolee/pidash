@@ -18,7 +18,9 @@ use axum::http::{HeaderMap, HeaderValue};
 use parking_lot::Mutex;
 use ring::hmac;
 
-use super::{cookie, cookies, hash, hex, random, random_hex, unix};
+use super::cookies::{cookie, cookies};
+use super::secret::{hash, hex, random, random_hex};
+use crate::db;
 use crate::error::AppError;
 use crate::google::{Client, Google};
 use crate::request;
@@ -86,7 +88,7 @@ impl Flows {
             session,
             host: host.into(),
         };
-        let at = unix();
+        let at = db::now();
         let body = format!("{}|{at}|{session}|{host}", flow.secret);
         let mac = hex(hmac::sign(&self.key, &signed(&body, client, ip)).as_ref());
         let cookie = cookie(COOKIE, &format!("{body}|{mac}"), TTL.as_secs(), "Lax");
@@ -122,8 +124,8 @@ impl Flows {
         let [secret, at, session, host] = parts[..] else {
             return None;
         };
-        let age = unix().checked_sub(at.parse().ok()?)?;
-        (age < TTL.as_secs()).then_some(Flow {
+        let age = db::now() - at.parse::<i64>().ok()?;
+        (0..TTL.as_secs() as i64).contains(&age).then_some(Flow {
             secret: secret.into(),
             session: session.parse().ok()?,
             host: host.into(),

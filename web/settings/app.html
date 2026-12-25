@@ -42,7 +42,7 @@
 <link rel="modulepreload" href="/settings/js/clicks.js">
 <link rel="modulepreload" href="/settings/js/tick.js">
 <link rel="modulepreload" href="/settings/js/live.js">
-<link rel="modulepreload" href="/pages/font.js">
+<link rel="modulepreload" href="/pages/look.js">
 <link rel="modulepreload" href="/settings/js/lang.js">
 <link rel="modulepreload" href="/settings/js/lists.js">
 <link rel="modulepreload" href="/settings/js/state.js">
@@ -86,6 +86,16 @@
         </svg>
       </a>
       <div class="gh-header__right">
+        <!-- Music on every page (player.js, volume.js): pause, and the volume, always in view; a click
+             expands the slider. -->
+        <button class="tbtn" id="mp-play" type="button" title="{{play}}" aria-label="{{play}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8,5.14V19.14L19,12.14L8,5.14Z"/></svg></button>
+        <details class="pd-status" id="volume">
+          <summary class="pd-vol__now"><svg id="vol-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z"/></svg><span class="sr-only">{{volume}}</span><span id="vol-val">–</span></summary>
+          <div class="pd-status__pop pd-vol__pop">
+            <button class="tbtn" id="vol-mute" type="button" title="{{mute}}" aria-label="{{mute}}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z"/></svg></button>
+            <input type="range" class="st-range" id="vol" min="0" max="100" step="1" value="0" aria-label="{{volume}}" disabled>
+          </div>
+        </details>
         <select class="gh-input lang" id="lang" aria-label="{{lang.title}}"><option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select>
         <!-- State of the device (problems.js): a dot that expands to the open problems. -->
         <details class="pd-status" id="status">
@@ -122,6 +132,8 @@
       <h1 class="gh-page-title pd-pagetitle-full" id="page-title" tabindex="-1">PiDash</h1>
     </div>
 
+    <!-- The player is one element: showPage() below moves it to the slot of the area shown. -->
+    <div data-player="listen" data-in="listen" hidden></div>
     <!-- One search field for music, radio and TV; with results the page steps back (search.js). -->
     <div class="lib-search" id="search" role="search" data-in="listen" hidden>
       <span class="lib-search__ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></span>
@@ -142,14 +154,14 @@
           <a class="st-sub__link" href="/settings/screens"><span class="st-sub__name">{{prof.screens}}</span><span class="st-sub__meta" id="menu-screens">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
         </div>
         <div class="st-nav__group">
-          <a class="st-sub__link" href="/settings/devices"><span class="st-sub__name"><span data-need="any">{{menu.devices}}</span><span data-without="any">{{add.open}}</span></span><span class="st-sub__meta" id="menu-devices">{{menu.devicesMeta}}<!--plugin displays-->{{menu.metaDisplays}}<!--/plugin--><!--plugin desk-->{{menu.metaDesk}}<!--/plugin--></span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+          <a class="st-sub__link" href="/settings/devices"><span class="st-sub__name"><span data-need="any">{{menu.devices}}</span><span data-without="any">{{add.open}}</span></span><span class="st-sub__meta">{{menu.devicesMeta}}<!--plugin displays-->{{menu.metaDisplays}}<!--/plugin--><!--plugin desk-->{{menu.metaDesk}}<!--/plugin--></span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
           <a class="st-sub__link" href="/settings/features"><span class="st-sub__name">{{features.title}}</span><span class="st-sub__meta" id="menu-features">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
         </div>
         <div class="st-nav__group">
-          <a class="st-sub__link" href="/settings/appearance"><span class="st-sub__name">{{app.appearance}}</span><span class="st-sub__meta" id="menu-appearance">{{menu.appearanceMeta}}</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+          <a class="st-sub__link" href="/settings/appearance"><span class="st-sub__name">{{app.appearance}}</span><span class="st-sub__meta">{{menu.appearanceMeta}}</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
           <a class="st-sub__link" href="/settings/account"><span class="st-sub__name">{{prof.account}}</span><span class="st-sub__meta" id="menu-account">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
           <a class="st-sub__link" href="/settings/system"><span class="st-sub__name">{{menu.system}}</span><span class="st-sub__meta" id="menu-system">–</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
-          <a class="st-sub__link" href="/settings/help"><span class="st-sub__name">{{menu.help}}</span><span class="st-sub__meta" id="menu-help">{{menu.helpMeta}}</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
+          <a class="st-sub__link" href="/settings/help"><span class="st-sub__name">{{menu.help}}</span><span class="st-sub__meta">{{menu.helpMeta}}</span><svg class="st-sub__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg></a>
         </div>
       </nav>
       <div class="st-main">
@@ -161,6 +173,7 @@
             <div class="desk-card__body"><span class="desk-card__big" id="next-time">–</span><span class="desk-card__sub" id="next-label">{{loading}}</span></div>
           </div>
 <!--/plugin-->            <div class="home__main" id="home-main" data-loading>
+            <div data-player="home">
             <div class="player" id="player">
               <div class="np">
                 <div class="np__thumb" id="np-thumb">
@@ -182,13 +195,13 @@
                 <span class="np__time np__time--end" id="np-dur">0:00</span>
               </div>
               <div class="ctrls">
+                <button class="tbtn" id="np-shuffle" type="button" title="{{shuffle}}" aria-label="{{shuffle}}"><svg viewBox="0 0 24 24"><path d="M14.83,13.41L13.42,14.82L16.55,17.95L14.5,20H20V14.5L17.96,16.54L14.83,13.41M14.5,4L16.54,6.04L4,18.59L5.41,20L17.96,7.46L20,9.5V4M10.59,9.17L5.41,4L4,5.41L9.17,10.58L10.59,9.17Z"/></svg></button>
                 <button class="tbtn" id="np-prev" type="button" title="{{app.previous}}" aria-label="{{app.previous}}"><svg viewBox="0 0 24 24"><path d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></button>
                 <button class="tbtn tbtn--primary" id="np-play" type="button" title="{{app.playPause}}" aria-label="{{app.playPause}}"><svg viewBox="0 0 24 24"><path d="M8,5.14V19.14L19,12.14L8,5.14Z"/></svg></button>
-                <button class="tbtn" id="np-stop" type="button" title="{{app.stop}}" aria-label="{{app.stop}}"><svg viewBox="0 0 24 24"><path d="M18,18H6V6H18V18Z"/></svg></button>
                 <button class="tbtn" id="np-next" type="button" title="{{app.next}}" aria-label="{{app.next}}"><svg viewBox="0 0 24 24"><path d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></button>
-                <div class="spacer"></div>
-                <button class="tbtn" id="np-shuffle" type="button" title="{{shuffle}}" aria-label="{{shuffle}}"><svg viewBox="0 0 24 24"><path d="M14.83,13.41L13.42,14.82L16.55,17.95L14.5,20H20V14.5L17.96,16.54L14.83,13.41M14.5,4L16.54,6.04L4,18.59L5.41,20L17.96,7.46L20,9.5V4M10.59,9.17L5.41,4L4,5.41L9.17,10.58L10.59,9.17Z"/></svg></button>
                 <button class="tbtn" id="np-loop" type="button" title="{{app.repeatPlaylist}}" aria-label="{{repeat}}"><svg viewBox="0 0 24 24"><path d="M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z"/></svg></button>
+                <div class="spacer"></div>
+                <button class="tbtn" id="np-stop" type="button" title="{{app.stop}}" aria-label="{{app.stop}}"><svg viewBox="0 0 24 24"><path d="M18,18H6V6H18V18Z"/></svg></button>
                 <!-- Sleep timer: a menu like the three dots of a playlist (.pl-menu). -->
                 <div class="pl-menu">
                   <button class="tbtn" id="np-sleep" type="button" data-menu="sleep" title="{{sleep}}" aria-label="{{sleep}}" aria-haspopup="true" aria-expanded="false" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12A10 10 0 0 0 15 21.54A10 10 0 0 1 15 2.46A10 10 0 0 0 2 12Z"/></svg></button>
@@ -212,6 +225,7 @@
                 </div>
                 <div class="tracks np__qlist" id="np-queue-list" data-list="queue"></div>
               </div>
+            </div>
             </div>
               <div class="st-section">
                 <h2 class="st-section__title">{{favorites}}</h2>
@@ -483,7 +497,7 @@
           </div>
         </section>
 
-        <div class="st-save" id="savebar" data-in="settings" hidden><span id="msg" aria-live="polite"></span></div>
+        <div class="st-save" data-in="settings" hidden><span id="msg" aria-live="polite"></span></div>
       </div>
     </div>
     </main>
@@ -497,26 +511,6 @@
     </footer>
   </div>
 
-  <!-- Player bar on every page, with the one volume control (player.js, volume.js). -->
-  <section class="mp" aria-label="{{app.player}}">
-    <div class="mp__bar" aria-hidden="true"><i id="mp-fill"></i></div>
-    <a class="mp__now" href="/home" title="{{app.openPlayer}}">
-      <span class="mp__thumb" id="mp-thumb"></span>
-      <span class="mp__meta"><span class="mp__src" id="mp-src">PiDash</span><span class="mp__title" id="mp-title">–</span></span>
-    </a>
-    <span class="mp__time" id="mp-time"></span>
-    <div class="mp__ctrls">
-      <button class="tbtn" id="mp-prev" type="button" title="{{app.previous}}" aria-label="{{app.previous}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></button>
-      <button class="tbtn tbtn--primary" id="mp-play" type="button" title="{{play}}" aria-label="{{play}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8,5.14V19.14L19,12.14L8,5.14Z"/></svg></button>
-      <button class="tbtn" id="mp-next" type="button" title="{{app.next}}" aria-label="{{app.next}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></button>
-    </div>
-    <div class="mp__vol">
-      <button class="tbtn" id="vol-mute" type="button" title="{{mute}}" aria-label="{{mute}}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z"/></svg></button>
-      <input type="range" class="st-range" id="vol" min="0" max="100" step="1" value="0" aria-label="{{volume}}" disabled>
-      <span class="mp__volval" id="vol-val">–</span>
-    </div>
-  </section>
-
 <!-- Shows the page for the address before the first paint; nav.js calls the same function. -->
 <script>
   function showPage(path){
@@ -527,6 +521,8 @@
     document.querySelectorAll("[data-in]").forEach(function(e){e.hidden=e.dataset.in!==area});
     document.querySelectorAll(".gh-tab,.st-sub__link").forEach(function(a){
       if((a.dataset.area||"")===area||a.getAttribute("href")===path)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+    var slot=document.querySelector('[data-player="'+area+'"]');
+    if(slot)slot.appendChild(document.getElementById("player"));
     document.getElementById("layout").hidden=false;   // search hides it
     document.getElementById("layout").classList.toggle("st-layout--full",area!=="settings");
     document.getElementById("layout").classList.toggle("st-layout--menu",path==="/settings");

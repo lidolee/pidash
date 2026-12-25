@@ -22,6 +22,9 @@ function names(d){
     .filter(Boolean).sort().join(" ");
 }
 
+/** What the server keeps of a display (PUT /api/v1/displays); GET also reports its state. */
+export const displayEntry = ({ id, name, host, port, display_id, room }) => ({ id, name, host, port, display_id, room });
+
 /** Fetch the state again; without a response the last one stays. */
 export async function loadDevices(){
   let d = null;

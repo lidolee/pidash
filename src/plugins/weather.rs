@@ -1,8 +1,8 @@
 //! Weather for the wall displays: PiDash fetches the data once a minute, caches it and serves it at
 //! `/api/weather`. No display needs internet access of its own, and external requests stay minimal.
 //!
-//! Source: Open-Meteo with the MeteoSwiss model (meteoswiss_icon_seamless), air quality separately
-//! (European AQI, CAMS).
+//! Source: Open-Meteo with the MeteoSwiss model (meteoswiss_icon_seamless); it only covers Central
+//! Europe, elsewhere Open-Meteo picks the model. Air quality separately (European AQI, CAMS).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -114,8 +114,7 @@ async fn run(me: Arc<Weather>, state: Arc<AppState>) {
 
 async fn fetch(lat: f64, lon: f64) -> Option<Value> {
     let fc_url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}\
-         &models=meteoswiss_icon_seamless&timezone=auto\
+        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&timezone=auto\
          &current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m\
          &daily=temperature_2m_max,temperature_2m_min,precipitation_sum,sunrise,sunset"
     );
@@ -123,9 +122,18 @@ async fn fetch(lat: f64, lon: f64) -> Option<Value> {
         "https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lon}&current=european_aqi"
     );
 
-    let fc = curl_json(&[&fc_url]).await?;
+    let swiss = curl_json(&[&format!("{fc_url}&models=meteoswiss_icon_seamless")]).await;
+    let fc = match swiss.filter(covered) {
+        Some(fc) => fc,
+        None => curl_json(&[&fc_url]).await?,
+    };
     let aq = curl_json(&[&aq_url]).await;
     build_weather(&fc, aq.as_ref())
+}
+
+/// Does the model know the weather there? Outside its area there is an error or no values.
+fn covered(fc: &Value) -> bool {
+    fc["current"]["temperature_2m"].is_number()
 }
 
 /// Builds the JSON for the displays from the two Open-Meteo responses. `None` if the forecast lacks
@@ -214,6 +222,15 @@ mod tests {
         // The same for an AQI response without `current` (API error object).
         let w = build_weather(&forecast(), Some(&json!({"error": true}))).unwrap();
         assert_eq!(w["aqi"], Value::Null);
+    }
+
+    #[test]
+    fn outside_its_area_the_swiss_model_does_not_count() {
+        assert!(covered(&forecast()));
+        let mut empty = forecast();
+        empty["current"]["temperature_2m"] = Value::Null;
+        assert!(!covered(&empty));
+        assert!(!covered(&json!({"error": true, "reason": "x"})));
     }
 
     #[test]

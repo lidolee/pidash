@@ -12,7 +12,7 @@ body:
     attributes:
       label: Version of PiDash
       description: Settings → Help shows it, or `rpm -q pidash` on the device.
-      placeholder: 0.13.0
+      placeholder: 0.13.1
     validations:
       required: true
   - type: input

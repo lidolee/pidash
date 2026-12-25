@@ -225,6 +225,8 @@ async fn api_sleep_set(
         }
     };
     let status = player::sleep_set(&state, cmd);
+    // The other open pages show the timer too.
+    state.notify_playlists_changed("sleep");
     db::log_event(
         &state.db,
         declared_actor(&ap),
@@ -362,6 +364,19 @@ mod tests {
         .await;
         assert_eq!(s, StatusCode::OK);
         assert_eq!(v["remaining_secs"], json!(null));
+    }
+
+    #[tokio::test]
+    async fn sleep_timer_reaches_the_other_pages() {
+        let a = TestApp::new();
+        let mut rx = a.state.infra.live.subscribe();
+        let body = Some(json!({"minutes": 15}));
+        let (s, _) = request(&a.router, Method::POST, "/api/v1/audio/sleep", body).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            crate::bus::LiveEvent::Playlists("sleep")
+        );
     }
 
     #[tokio::test]

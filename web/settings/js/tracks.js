@@ -2,7 +2,7 @@
    pointer sorting and playing marker (equalizer). */
 import { T, said } from "./i18n.js";
 import { esc, ytSel } from "./dom.js";
-import { fmtDur, ytThumb } from "./format.js";
+import { fmtDur, songThumb } from "./format.js";
 import { api } from "./api.js";
 import { sortable } from "./sortable.js";
 import { state, FAV_ID } from "./state.js";
@@ -11,10 +11,13 @@ import { DUR_CACHE, PENDING_T, PENDING_D, wantsTitle, displayTitle, fetchTitle, 
 import { lists } from "./lists.js";
 import { playTrack } from "./player.js";
 import { loadView, retryButton } from "./downloads.js";
-import { songMenuHtml, menuItemHtml } from "./queue.js";
+import { menuItemHtml } from "./menu.js";
+import { songMenuHtml } from "./queue.js";
 import { expandList, setListHtml } from "./limit.js";
 import { showLoadError } from "./load-error.js";
 import { isOff } from "./plugins.js";
+
+const NO_DRAG = 'draggable="false" ';   // otherwise the browser drags the picture instead of the row
 
 /* On the phone, star, YouTube link and Remove are in the menu of the row instead of beside it; on
    the large screen they are icons. */
@@ -55,10 +58,6 @@ export async function renderTracks(plId){
     const title = displayTitle(yt, t.title);
     const fav = t.favorite === true;
     const secs = DUR_CACHE.has(yt) ? DUR_CACHE.get(yt) : ((t.duration != null && t.duration !== "") ? t.duration : null);
-    const dur = secs != null ? fmtDur(secs) : "";
-    const durBadge = dur ? '<span class="dur">'+esc(dur)+'</span>' : "";
-    const turl = ytThumb(t);
-    const thumbImg = turl ? '<img src="'+esc(turl)+'" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" onerror="this.remove()">' : "";
     const caching = !t.file;                        // no file yet: waiting, downloading, converting or failed
     const dlErr = said(t, "dl_error");
     const view = caching ? loadView(yt, dlErr) : null;
@@ -69,7 +68,7 @@ export async function renderTracks(plId){
     // keep their own action. The title is deliberately not a link.
     return '<div class="trk'+(caching?' '+view.cls:'')+'" data-yt="'+esc(yt)+'" data-pl="'+esc(plId)+'"'+(dlErr?' data-dlerr="'+esc(dlErr)+'"':'')+'>'+
       '<span class="trk__grip" role="button" tabindex="0" title="'+esc(T.dragTrack)+'" aria-label="'+esc(T.dragTrack)+'">'+GRIP_SVG+'</span>'+
-      '<div class="trk__thumb">'+thumbImg+durBadge+'</div>'+
+      songThumb(t, secs, NO_DRAG)+
       '<div class="trk__body">'+
         '<div class="trk__line"><span class="trk__title" role="button" tabindex="0" aria-label="'+esc(T.playTrack(title))+'">'+esc(title)+'</span></div>'+
         // Downloaded is the normal case and is not mentioned; only downloading and errors.
@@ -202,11 +201,9 @@ async function renderFavorites(box){
     const yt = t.yt_id || "";
     const title = displayTitle(yt, t.title);
     const secs = DUR_CACHE.has(yt) ? DUR_CACHE.get(yt) : (t.duration != null ? t.duration : null);
-    const dur = secs != null ? fmtDur(secs) : "";
-    const turl = ytThumb(t);
     const pname = ((state.playlists || []).find(p => p.id === t.playlist_id) || {}).name || t.playlist_id;
     return '<div class="trk" data-yt="'+esc(yt)+'" data-pl="'+FAV_ID+'" data-favpl="'+esc(t.playlist_id)+'">'+
-      '<div class="trk__thumb">'+(turl?'<img src="'+esc(turl)+'" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" onerror="this.remove()">':'')+(dur?'<span class="dur">'+esc(dur)+'</span>':'')+'</div>'+
+      songThumb(t, secs, NO_DRAG)+
       '<div class="trk__body">'+
         '<div class="trk__line"><span class="trk__title" role="button" tabindex="0" aria-label="'+esc(T.playTrack(title))+'">'+esc(title)+'</span></div>'+
         '<span class="trk__meta">'+esc(pname)+'</span>'+

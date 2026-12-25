@@ -11,8 +11,8 @@ use tokio::task::JoinHandle;
 
 use crate::backoff::Backoff;
 use crate::{
-    backup, clock_trust, db, health, live, output, player, problems, radio_meta, repair, update,
-    AppState,
+    backup, clock_trust, db, health, now_playing, output, player, problems, radio_meta, repair,
+    update, AppState,
 };
 
 /// Handles of the core tasks started in [`spawn_background_tasks`].
@@ -90,7 +90,7 @@ pub(crate) fn spawn_background_tasks(
     // Live push: changes of now_playing as the SSE event `nowplaying`.
     tokio::spawn(run_restarting("nowplaying-watcher", edge_backoff(), {
         let st = state.clone();
-        move || live::run_nowplaying_watcher(st.clone())
+        move || now_playing::watch(st.clone())
     }));
 
     // Startup health check: logs when the clock is synchronized (or the time window ends), which

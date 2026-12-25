@@ -1,3 +1,7 @@
 {
-  "description": { "message": "Zeigt Sunrise TV auf den Wandanzeigen von piDash, auf allen Bildschirmen gleichzeitig (nur im Heimnetz, ohne Cloud)." }
+  "description": { "message": "Zeigt Sunrise TV auf den Wandanzeigen von PiDash, auf allen Bildschirmen gleichzeitig (nur im Heimnetz, ohne Cloud)." },
+  "wait": { "message": "Verbindung mit PiDash …" },
+  "down": { "message": "PiDash antwortet nicht. Neuer Versuch …" },
+  "denied": { "message": "PiDash kennt diesen Bildschirm nicht mehr. Schliesse dieses Fenster, lade PiDash neu und kopple den Bildschirm noch einmal." },
+  "silent": { "message": "Die Wandanzeige von PiDash lädt hier nicht. Neuer Versuch …" }
 }

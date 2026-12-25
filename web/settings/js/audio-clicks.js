@@ -50,77 +50,78 @@ async function toggleMode(modeBtn){
   loadPlaylists();
 }
 
-async function retryDownload(btn){
-  const yt = btn.getAttribute("data-trkretry"), pl = btn.getAttribute("data-pl");
-  btn.disabled = true;
-  await api.mutate(T.what.retry, "POST",
-    "/api/v1/playlists/"+encodeURIComponent(pl)+"/tracks/"+encodeURIComponent(yt)+"/retry");
+/** Songs of a playlist from scratch, even if the HTML would be the same. */
+function renderAnew(pl){
   const box = document.getElementById("trk-"+pl);
   if (box) box._html = null;
   renderTracks(pl);
 }
 
+async function retryDownload(btn){
+  const yt = btn.getAttribute("data-trkretry"), pl = btn.getAttribute("data-pl");
+  btn.disabled = true;
+  await api.mutate(T.what.retry, "POST",
+    "/api/v1/playlists/"+encodeURIComponent(pl)+"/tracks/"+encodeURIComponent(yt)+"/retry");
+  renderAnew(pl);
+}
+
+/** Delete only after confirmation (the × target is small and lies in the scroll zone). */
+function askRemoveTrack(btn){
+  const yt = btn.getAttribute("data-trkdel"), pl = btn.getAttribute("data-pl");
+  const title = btn.closest(".trk")?.querySelector(".trk__title");
+  openModal({
+    title: T.removeTrackTitle, text: T.removeTrackText((title && title.textContent.trim()) || T.removeTrackFallback),
+    okLabel: T.remove, danger: true,
+    onOk: async () => {
+      try { await api.del("/api/v1/playlists/"+encodeURIComponent(pl)+"/tracks/"+encodeURIComponent(yt)); }
+      catch(err){ return err.message; }
+      renderAnew(pl); loadPlaylists();
+      return null;
+    }
+  });
+}
+
 /** Clicks in the lists; `true` if the click belonged here. */
 function handleListClick(e){
-    // History and search (before the row click).
-    if (e.target.closest("[data-recent-toggle]")){ toggleRecent(); return true; }
-    if (handleSearchClick(e)) return true;
-    const renameBtn = e.target.closest("[data-rename]");
-    if (renameBtn){ startRename(renameBtn.getAttribute("data-rename")); return true; }
-    const delmodalBtn = e.target.closest("[data-delmodal]");
-    if (delmodalBtn){ openDeleteModal(delmodalBtn.getAttribute("data-delmodal")); return true; }
-    const modeBtn = e.target.closest("[data-pl-mode]");
-    if (modeBtn){ toggleMode(modeBtn); return true; }
-    // Live TV card (play, stop, remove, expand and collapse).
-    if (handleSunriseClick(e) || handleLiveTvClick(e)) return true;
-    const trkdelBtn = e.target.closest("[data-trkdel]");
-    if (trkdelBtn){
-      const trkdel = trkdelBtn.getAttribute("data-trkdel");
-      const pl = trkdelBtn.getAttribute("data-pl");
-      // Delete only after confirmation (the × target is small and lies in the scroll zone).
-      const row = trkdelBtn.closest(".trk");
-      const tEl = row && row.querySelector(".trk__title");
-      const name = (tEl && tEl.textContent.trim()) || T.removeTrackFallback;
-      openModal({
-        title: T.removeTrackTitle, text: T.removeTrackText(name),
-        okLabel: T.remove, danger: true,
-        onOk: async () => {
-          try { await api.del("/api/v1/playlists/"+encodeURIComponent(pl)+"/tracks/"+encodeURIComponent(trkdel)); }
-          catch(err){ return err.message; }
-          const box = document.getElementById("trk-"+pl);
-          if (box) box._html = null;
-          renderTracks(pl); loadPlaylists();
-          return null;
-        }
-      });
-      return true;
-    }
-    const retryBtn = e.target.closest("[data-trkretry]");
-    if (retryBtn){ retryDownload(retryBtn); return true; }
-    const starBtn = e.target.closest("[data-radio-fav]");
-    if (starBtn){ toggleRadioFavorite(starBtn.getAttribute("data-radio-fav")); return true; }
-    // Menu of the row (phone): the star next to it stays the single source of the state.
-    const favItem = e.target.closest("[data-favitem]");
-    if (favItem){ closeMenus(); toggleFavorite(favItem.closest(".trk").querySelector("[data-trkfav]")); return true; }
-    if (e.target.closest("a.pl-menu__item")){ closeMenus(); return true; }   // YouTube link in the menu
-    const favBtn = e.target.closest("[data-trkfav]");
-    if (favBtn){ toggleFavorite(favBtn); return true; }
-    if (e.target.closest(".tracks .trk__yt")) return true;   // YouTube link: only the link, no playback
-    if (e.target.closest(".tracks .trk[data-yt]")) return false;   // plays (player-clicks.js)
-    // List head toggle last, so clicks on the action buttons are handled first.
-    const togBtn = e.target.closest("[data-tracks]");
-    if (togBtn){ const tog = togBtn.getAttribute("data-tracks");
-      // Accordion: only one list open at a time. Clicking the open one closes it.
-      if (openTracks.has(tog)) openTracks.clear();
-      else { openTracks.clear(); openTracks.add(tog); }
-      if (state.radioOpen){ state.radioOpen = false; renderRadio(); }
-      renderPlaylists(true); return true; }
-    // Radio card: same accordion, expanding it closes an open playlist.
-    if (e.target.closest("[data-radio-toggle]")){
-      state.radioOpen = !state.radioOpen;
-      if (state.radioOpen && openTracks.size){ openTracks.clear(); renderPlaylists(false); }
-      renderRadio(); return true; }
-    return false;
+  // History and search (before the row click).
+  if (e.target.closest("[data-recent-toggle]")){ toggleRecent(); return true; }
+  if (handleSearchClick(e)) return true;
+  const renameBtn = e.target.closest("[data-rename]");
+  if (renameBtn){ startRename(renameBtn.getAttribute("data-rename")); return true; }
+  const delmodalBtn = e.target.closest("[data-delmodal]");
+  if (delmodalBtn){ openDeleteModal(delmodalBtn.getAttribute("data-delmodal")); return true; }
+  const modeBtn = e.target.closest("[data-pl-mode]");
+  if (modeBtn){ toggleMode(modeBtn); return true; }
+  // Live TV card (play, stop, remove, expand and collapse).
+  if (handleSunriseClick(e) || handleLiveTvClick(e)) return true;
+  const trkdelBtn = e.target.closest("[data-trkdel]");
+  if (trkdelBtn){ askRemoveTrack(trkdelBtn); return true; }
+  const retryBtn = e.target.closest("[data-trkretry]");
+  if (retryBtn){ retryDownload(retryBtn); return true; }
+  const starBtn = e.target.closest("[data-radio-fav]");
+  if (starBtn){ toggleRadioFavorite(starBtn.getAttribute("data-radio-fav")); return true; }
+  // Menu of the row (phone): the star next to it stays the single source of the state.
+  const favItem = e.target.closest("[data-favitem]");
+  if (favItem){ closeMenus(); toggleFavorite(favItem.closest(".trk").querySelector("[data-trkfav]")); return true; }
+  if (e.target.closest("a.pl-menu__item")){ closeMenus(); return true; }   // YouTube link in the menu
+  const favBtn = e.target.closest("[data-trkfav]");
+  if (favBtn){ toggleFavorite(favBtn); return true; }
+  if (e.target.closest(".tracks .trk__yt")) return true;   // YouTube link: only the link, no playback
+  if (e.target.closest(".tracks .trk[data-yt]")) return false;   // plays (player-clicks.js)
+  // List head toggle last, so clicks on the action buttons are handled first.
+  const togBtn = e.target.closest("[data-tracks]");
+  if (togBtn){ const tog = togBtn.getAttribute("data-tracks");
+    // Accordion: only one list open at a time. Clicking the open one closes it.
+    if (openTracks.has(tog)) openTracks.clear();
+    else { openTracks.clear(); openTracks.add(tog); }
+    if (state.radioOpen){ state.radioOpen = false; renderRadio(); }
+    renderPlaylists(true); return true; }
+  // Radio card: same accordion, expanding it closes an open playlist.
+  if (e.target.closest("[data-radio-toggle]")){
+    state.radioOpen = !state.radioOpen;
+    if (state.radioOpen && openTracks.size){ openTracks.clear(); renderPlaylists(false); }
+    renderRadio(); return true; }
+  return false;
 }
 
 /** Clicks and keyboard of the lists; menus, player and song rows work on every page. */

@@ -527,6 +527,25 @@ Deno.test("prayer times: without the Pi the next prayer still moves on", async (
   eq(active(), ["fajr"], "after Isha, tomorrow's Fajr");
 });
 
+Deno.test("prayer times: Isha after midnight, in summer in the west of a time zone", async () => {
+  const show = async (iso: string, epoch: number) => {
+    calls.length = 0;
+    clockJs.syncClock.fresh(1);
+    prayers.loadToday.fresh();
+    await clock.advance(0);
+    await open("/api/time")[0].reply({ t: Date.parse(iso) });
+    await open("/api/today")[0].reply({ times: { fajr: "04:37", sunrise: "06:54", dhuhr: "14:39", asr: "18:44", maghrib: "22:20", isha: "00:20" }, next: { label: "Isha", time: "00:20", epoch }, synced: true, timezone: "Europe/Madrid" });
+    prayers.tick();
+    const [row] = Object.keys(dom.rows).filter((k) => dom.rows[k].classes.has("active"));
+    return [row, Math.round(parseFloat(dom.rows[row].querySelector(".p-prog").style.width))];
+  };
+  const isha = Date.parse("2027-06-20T22:20:00Z") / 1000;
+  eq(await show("2027-06-20T21:20:00Z", isha), ["isha", 50], "23:20, halfway from Maghrib");
+  eq(await show("2027-06-20T22:08:00Z", isha), ["isha", 90], "00:08");
+  eq(await show("2027-06-20T21:20:00Z", 0), ["isha", 50], "without contact too");
+  await show(new Date(T0 + clock.now).toISOString(), 9e9);
+});
+
 Deno.test("clock, date and bar follow the configured place, not the browser", async () => {
   // At 18:30 UTC it is already the next day in Jakarta; New York changes its clocks on 1 November 2026.
   const show = async (iso: string, timezone: string | undefined, times: Record<string, string>) => {

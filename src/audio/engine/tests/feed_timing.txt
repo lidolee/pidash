@@ -9,8 +9,8 @@ took=1 held=0 anchor=1/4096 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 eve
 took=1 held=0 anchor=1/8912 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/13728 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/18544 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/23360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/28176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/23120 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/27936 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=2 held=0 anchor=1/32768 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/37584 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/42400 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -22,8 +22,8 @@ took=1 held=0 anchor=1/66496 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 ev
 took=1 held=0 anchor=1/71312 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/76128 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/80944 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=2 held=0 anchor=1/85776 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/90352 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/85520 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=2 held=0 anchor=1/90352 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/95168 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/99984 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/104800 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -39,7 +39,7 @@ took=1 held=0 anchor=1/13728 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 ev
 took=1 held=0 anchor=1/18544 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.088
 took=1 held=0 anchor=1/23360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.080
 took=1 held=0 anchor=1/28176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.072
-took=2 held=0 anchor=1/33008 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.064
+took=2 held=0 anchor=1/32768 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.064
 took=1 held=0 anchor=1/37584 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.056
 took=1 held=0 anchor=1/42400 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.048
 took=1 held=0 anchor=1/47216 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.040
@@ -98,7 +98,7 @@ took=1 held=0 anchor=1/292496 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 e
 took=1 held=0 anchor=1/297312 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.128
 took=1 held=0 anchor=1/302128 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.136
 took=2 held=0 anchor=1/306960 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.144
-took=1 held=0 anchor=1/311776 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.152
+took=1 held=0 anchor=1/311536 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.152
 took=1 held=0 anchor=1/316352 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.160
 took=1 held=0 anchor=1/321168 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.168
 took=1 held=0 anchor=1/325984 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.176
@@ -114,7 +114,7 @@ took=1 held=0 anchor=1/13728 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 ev
 took=1 held=0 anchor=1/18544 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.088
 took=1 held=0 anchor=1/23360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.080
 took=1 held=0 anchor=1/28176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.072
-took=2 held=0 anchor=1/33008 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.064
+took=2 held=0 anchor=1/32768 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.064
 took=1 held=0 anchor=1/37584 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.056
 took=1 held=0 anchor=1/42400 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.048
 took=1 held=0 anchor=1/47216 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.040
@@ -159,7 +159,7 @@ took=1 held=0 anchor=1/76128 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 ev
 took=1 held=0 anchor=1/80944 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.016
 took=2 held=0 anchor=1/85776 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.024
 took=1 held=0 anchor=1/90592 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.032
-took=1 held=0 anchor=1/95408 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.040
+took=1 held=0 anchor=1/95168 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.040
 took=1 held=0 anchor=1/99984 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.048
 took=1 held=0 anchor=1/104800 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.056
 took=1 held=0 anchor=1/109616 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.064
@@ -172,7 +172,7 @@ took=1 held=0 anchor=1/138528 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 e
 took=2 held=0 anchor=1/143360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.120
 took=1 held=0 anchor=1/148176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.128
 took=1 held=0 anchor=1/152992 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.136
-took=1 held=0 anchor=1/157808 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.144
+took=1 held=0 anchor=1/157568 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.144
 took=1 held=0 anchor=1/162384 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.152
 took=1 held=0 anchor=1/167200 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.160
 took=2 held=0 anchor=1/172032 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.168
@@ -189,7 +189,7 @@ took=1 held=0 anchor=1/13728 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 ev
 took=1 held=0 anchor=1/18544 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/23360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/28176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=2 held=0 anchor=1/33008 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=2 held=0 anchor=1/32768 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 ## paused
 took=0 held=0 anchor=1/37584 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=1 event=- volume=0.800
 took=2 held=0 anchor=1/46016 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=1 event=- volume=0.800
@@ -298,7 +298,7 @@ took=1 held=0 anchor=1/13728 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 ev
 took=1 held=0 anchor=1/18544 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/23360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/28176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=2 held=0 anchor=1/33008 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=2 held=0 anchor=1/32768 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 ## ffmpeg is gone
 took=0 held=0 anchor=1/37584 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/42400 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -398,7 +398,7 @@ took=1 held=0 anchor=1/13728 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 ev
 took=1 held=0 anchor=1/18544 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/23360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/28176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=2 held=0 anchor=1/33008 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=2 held=0 anchor=1/32768 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 ## the pipeline has ended, the rest plays out
 took=0 held=0 anchor=1/37584 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/42400 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -412,7 +412,7 @@ took=0 held=0 anchor=1/76128 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 ev
 took=0 held=0 anchor=1/80944 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/85776 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/90592 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=0 held=0 anchor=1/95408 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=0 held=0 anchor=1/95168 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/99984 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/104800 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/109616 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -425,7 +425,7 @@ took=0 held=0 anchor=1/138528 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 e
 took=0 held=0 anchor=1/143360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/148176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/152992 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=0 held=0 anchor=1/157808 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=0 held=0 anchor=1/157568 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/162384 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/167200 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/172032 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -438,7 +438,7 @@ took=0 held=0 anchor=1/200944 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 e
 took=0 held=0 anchor=1/205760 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/210576 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/215392 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=0 held=0 anchor=1/220208 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=0 held=0 anchor=1/219968 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/224784 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/229616 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/234432 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -463,7 +463,7 @@ took=0 held=0 anchor=1/320928 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 e
 took=0 held=0 anchor=1/325744 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/330560 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/335376 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=0 held=0 anchor=1/340208 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=0 held=0 anchor=1/339968 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/344784 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/349600 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/354416 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -476,7 +476,7 @@ took=0 held=0 anchor=1/383328 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 e
 took=0 held=0 anchor=1/388144 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/392976 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/397792 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=0 held=0 anchor=1/402608 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=0 held=0 anchor=1/402368 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/407184 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/412000 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=0 held=0 anchor=1/416816 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -520,7 +520,7 @@ took=1 held=0 anchor=1/13728 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 ev
 took=1 held=0 anchor=1/18544 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/23360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/28176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=2 held=0 anchor=1/33008 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=2 held=0 anchor=1/32768 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 ## the clock cannot be trusted
 took=0 held=0 anchor=1/37584 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.000
 took=6 held=0 anchor=1/73488 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.000
@@ -532,8 +532,8 @@ took=6 held=0 anchor=1/171792 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 e
 took=4 held=0 anchor=1/175872 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/176128 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/180944 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/185760 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/190576 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/185520 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/190336 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/195152 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=1 held=0 anchor=1/199968 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 took=2 held=0 anchor=1/204800 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
@@ -557,15 +557,15 @@ took=0 held=0 anchor=- ended=0 gen=0 source=livetv:dQw4w9WgXcQ paused=0 event=- 
 took=0 held=0 anchor=- ended=0 gen=0 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 ## its pipeline runs
 took=4 held=0 anchor=1/0 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=0 held=0 anchor=1/3600 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=2 held=0 anchor=1/8432 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/13248 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/18064 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/22880 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/27696 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=2 held=0 anchor=1/32528 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/37344 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
-took=1 held=0 anchor=1/42160 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/4096 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/8912 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/13728 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/18544 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/23360 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/28176 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=2 held=0 anchor=1/33008 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/37824 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
+took=1 held=0 anchor=1/42640 ended=0 gen=1 source=livetv:dQw4w9WgXcQ paused=0 event=- volume=0.800
 ## playlist
 took=0 held=0 anchor=- ended=0 gen=2 source=p paused=0 event=- volume=0.800
 took=0 held=0 anchor=- ended=0 gen=2 source=p paused=0 event=- volume=0.800

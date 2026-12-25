@@ -107,6 +107,7 @@ Deno.test("connections: adding a link with instructions and a warning; errors st
   for (const [id, step] of [["google", "Secret address"], ["apple", "Public Calendar"], ["other", ".ics"]]) {
     $("#con-add-" + id).click();
     eq([text(".pl-modal__steps").includes(step), text(".pl-modal").includes("Anyone who has this link can see this calendar.")], [true, true], id);
+    eq(text(".pl-modal").includes("Signing in to Google is not set up on this PiDash."), id === "google", "why there is no sign-in");
     $(".pl-modal__cancel").click();
   }
   $("#con-add-apple").click();

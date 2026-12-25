@@ -11,8 +11,8 @@ export function catalogue(lang: string): Texts {
 // deno-lint-ignore no-explicit-any
 export const at = (texts: Texts, key: string) => key.split(".").reduce((o, k) => o?.[k], texts) as any;
 
-/** Page from web/ with texts in place of `{{key}}`, without the plugins in `off` (src/plugins.rs,
- *  `page`). */
+/** Page from web/ with texts in place of `{{key}}`, without the plugins in `off` (src/pages.rs,
+ *  `plugin_parts`). */
 export function pageHtml(file: string, lang = "en", off = ""): string {
   const texts = catalogue(lang);
   const isOff = (id: string) => off.split(" ").includes(id);

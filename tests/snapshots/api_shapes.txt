@@ -89,6 +89,7 @@ GET /api/v1/appearance -> 200
   object
     app: string
     screens: string
+    accent: string
     rleud: bool
 
 GET /api/v1/audio/normalize -> 200

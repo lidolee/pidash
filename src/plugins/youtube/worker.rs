@@ -1,4 +1,5 @@
-//! Download worker: processes the persistent queue.
+//! Download worker: takes one video after the other from the persistent queue and decides what follows
+//! a failure. Downloading itself is in `fetch.rs`, filling the queue in `pipeline.rs`.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -23,21 +24,6 @@ const WORKER_IDLE: Duration = Duration::from_secs(60);
 fn retry_delay(base: Duration, attempts: i64) -> Duration {
     let exp = u32::try_from(attempts.saturating_sub(1).clamp(0, 6)).unwrap_or(6);
     base.saturating_mul(4u32.saturating_pow(exp))
-}
-
-/// The playlists that have an address and never got their songs: created while nothing
-/// fetched (a playlist file taken in with YouTube off), or just before a restart.
-pub(super) fn never_synced(db: &db::Db) -> Vec<PlaylistId> {
-    let all = db::try_list_playlists(db).unwrap_or_else(|e| {
-        tracing::error!(error = %e, "could not read the playlists");
-        Vec::new()
-    });
-    let waiting = all
-        .into_iter()
-        .filter(|p| p.status == "new" && p.track_count == 0 && !p.url.trim().is_empty());
-    waiting
-        .filter_map(|p| PlaylistId::parse(&p.id).ok())
-        .collect()
 }
 
 /// Download worker: processes the persistent queue (DB: tracks with `file=''` and no permanent
@@ -77,10 +63,7 @@ pub(super) async fn download_worker(ctx: SyncCtx) {
                 .min()
                 .unwrap_or(WORKER_IDLE)
                 .min(WORKER_IDLE);
-            tokio::select! {
-                _ = ctx.wake.notified() => {}
-                _ = tokio::time::sleep(wait) => {}
-            }
+            rest(&ctx, wait).await;
             continue;
         };
         // YouTube protection: gate closed or cap reached -> the WHOLE worker rests until it
@@ -88,10 +71,7 @@ pub(super) async fn download_worker(ctx: SyncCtx) {
         if let Some(denied) = ctx.tools.gate().closed(Purpose::Download) {
             // Every waiting track shows why and until when.
             for p in &pending {
-                ctx.progress.update(TrackProgress {
-                    error: Some(denied.to_string()),
-                    ..TrackProgress::phase_only(&p.yt_id, Phase::Queued)
-                });
+                ctx.progress.update(held_up(&p.yt_id, denied.to_string()));
             }
             paused = true;
             let left = denied.until_ms() - chrono::Utc::now().timestamp_millis();
@@ -101,10 +81,7 @@ pub(super) async fn download_worker(ctx: SyncCtx) {
                 wait_s = wait.as_secs(),
                 "downloads paused (YouTube protection)"
             );
-            tokio::select! {
-                _ = ctx.wake.notified() => {}
-                _ = tokio::time::sleep(wait) => {}
-            }
+            rest(&ctx, wait).await;
             continue;
         }
         if std::mem::take(&mut paused) {
@@ -113,24 +90,37 @@ pub(super) async fn download_worker(ctx: SyncCtx) {
                     .update(TrackProgress::phase_only(&p.yt_id, Phase::Queued));
             }
         }
-        let Some(_permit) = acquire_permit(ctx.gate).await else {
+        let Some(permit) = acquire_permit(ctx.gate).await else {
             return;
         };
-        match process_job(&ctx, &job, &mut not_before).await {
+        let result = process_job(&ctx, &job, &mut not_before).await;
+        // Before any waiting: a sync needs it to list its playlist.
+        drop(permit);
+        match result {
             Ok(Job::Done) => {}
             // The other tracks would fare no better.
-            Ok(Job::Offline) => {
-                drop(_permit);
-                tokio::select! {
-                    _ = ctx.wake.notified() => {}
-                    _ = tokio::time::sleep(OFFLINE_WAIT) => {}
-                }
-            }
+            Ok(Job::Offline) => rest(&ctx, OFFLINE_WAIT).await,
             Err(e) => {
                 tracing::error!(yt_id = %job.yt_id, error = %e, "download job aborted (DB)");
                 tokio::time::sleep(WORKER_IDLE).await;
             }
         }
+    }
+}
+
+/// Until there may be new work, at most `wait`.
+async fn rest(ctx: &SyncCtx, wait: Duration) {
+    tokio::select! {
+        _ = ctx.wake.notified() => {}
+        _ = tokio::time::sleep(wait) => {}
+    }
+}
+
+/// Still in the queue, and why: not the fault of the track.
+fn held_up(yt_id: &str, why: impl Into<String>) -> TrackProgress {
+    TrackProgress {
+        error: Some(why.into()),
+        ..TrackProgress::phase_only(yt_id, Phase::Queued)
     }
 }
 
@@ -159,37 +149,7 @@ pub(super) async fn process_job(
     match download_to_library(ctx, &id, job.duration).await {
         Ok((file, len, duration)) => {
             not_before.remove(id.as_str());
-            let playlists = db::try_set_downloaded(
-                &ctx.db,
-                id.as_str(),
-                &file,
-                i64::try_from(len).unwrap_or(i64::MAX),
-                duration,
-            )?;
-            ctx.progress
-                .update(TrackProgress::phase_only(id.as_str(), Phase::Done));
-            if playlists.is_empty() {
-                // The track or playlist was deleted WHILE downloading: nothing references the
-                // file just stored -> release it right away, otherwise it would stay forever
-                // (there is deliberately no orphan cleanup).
-                library::release(&ctx.db, &ctx.media, &[id.as_str().to_string()])?;
-                return Ok(Job::Done);
-            }
-            for pl in &playlists {
-                if let Ok(pid) = PlaylistId::parse(pl) {
-                    ctx.rebuild_if_active(&pid)?;
-                    recount(ctx, &pid).await?;
-                }
-            }
-            ctx.notify("track_ready");
-            // Polish the title via oEmbed AFTER appending (fixes cryptic flat titles without
-            // slowing down the audio path).
-            if let Some(t) = oembed_title(&ctx.tools, &watch_url(&id)).await {
-                for pl in &playlists {
-                    db::try_set_track_title(&ctx.db, pl, id.as_str(), &t)?;
-                }
-                ctx.notify("track_title");
-            }
+            downloaded(ctx, &id, &file, len, duration).await?;
         }
         Err(DlError::NoSpace(msg)) => {
             tracing::warn!(yt_id = %id, error = %msg, "download is waiting for free space");
@@ -197,17 +157,12 @@ pub(super) async fn process_job(
                 id.as_str().to_string(),
                 std::time::Instant::now() + NO_SPACE_WAIT,
             );
-            ctx.progress.update(TrackProgress {
-                error: Some(msg),
-                ..TrackProgress::phase_only(id.as_str(), Phase::Queued)
-            });
+            ctx.progress.update(held_up(id.as_str(), msg));
         }
         Err(DlError::Offline(msg)) => {
             tracing::warn!(yt_id = %id, error = %msg, "download is waiting for the internet");
-            ctx.progress.update(TrackProgress {
-                error: Some("No internet connection".into()),
-                ..TrackProgress::phase_only(id.as_str(), Phase::Queued)
-            });
+            ctx.progress
+                .update(held_up(id.as_str(), "No internet connection"));
             return Ok(Job::Offline);
         }
         Err(DlError::Blocked(msg)) => {
@@ -215,10 +170,7 @@ pub(super) async fn process_job(
             // go first (ordered by `not_before`).
             not_before.insert(id.as_str().to_string(), std::time::Instant::now());
             tracing::warn!(yt_id = %id, error = %msg, "download held back (YouTube protection)");
-            ctx.progress.update(TrackProgress {
-                error: Some(msg),
-                ..TrackProgress::phase_only(id.as_str(), Phase::Queued)
-            });
+            ctx.progress.update(held_up(id.as_str(), msg));
         }
         Err(DlError::Failed(msg)) => {
             let attempts = db::try_record_download_failure(&ctx.db, id.as_str(), &msg)?;
@@ -243,6 +195,48 @@ pub(super) async fn process_job(
         }
     }
     Ok(Job::Done)
+}
+
+/// Records a finished file and lets the playlists with the track play it.
+async fn downloaded(
+    ctx: &SyncCtx,
+    id: &YtId,
+    file: &str,
+    len: u64,
+    duration: Option<i64>,
+) -> Result<(), SyncError> {
+    let playlists = db::try_set_downloaded(
+        &ctx.db,
+        id.as_str(),
+        file,
+        i64::try_from(len).unwrap_or(i64::MAX),
+        duration,
+    )?;
+    ctx.progress
+        .update(TrackProgress::phase_only(id.as_str(), Phase::Done));
+    if playlists.is_empty() {
+        // The track or playlist was deleted WHILE downloading: nothing references the file just
+        // stored -> release it right away, otherwise it would stay forever (there is deliberately
+        // no orphan cleanup).
+        library::release(&ctx.db, &ctx.media, &[id.as_str().to_string()])?;
+        return Ok(());
+    }
+    for pl in &playlists {
+        if let Ok(pid) = PlaylistId::parse(pl) {
+            ctx.rebuild_if_active(&pid)?;
+            recount(ctx, &pid).await?;
+        }
+    }
+    ctx.notify("track_ready");
+    // Polish the title via oEmbed AFTER appending (fixes cryptic flat titles without slowing down
+    // the audio path).
+    if let Some(t) = oembed_title(&ctx.tools, &watch_url(id)).await {
+        for pl in &playlists {
+            db::try_set_track_title(&ctx.db, pl, id.as_str(), &t)?;
+        }
+        ctx.notify("track_title");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

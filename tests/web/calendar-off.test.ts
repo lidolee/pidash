@@ -31,7 +31,7 @@ setGlobals({
 });
 doc.documentElement.dataset.off = "calendar";
 
-/** The page as the server delivers it (src/plugins.rs, `page`). */
+/** The page as the server delivers it (src/pages.rs, `plugin_parts`). */
 function load(file: string){
   const html = pageHtml(file, "en", "calendar");
   doc.body.innerHTML = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>") + 7);

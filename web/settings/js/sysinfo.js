@@ -43,7 +43,7 @@ export async function loadSystem(){
   // `null` stays "n/a": every source is independent.
   const tempNa = (d.temp_celsius == null);
   const memSub = (d.mem_used_mb == null || d.mem_total_mb == null)
-    ? "–" : n1(d.mem_used_mb) + " / " + n1(d.mem_total_mb) + " MB";
+    ? "–" : n1(d.mem_used_mb / 1024) + " / " + n1(d.mem_total_mb / 1024) + " GB";
   const diskSub = (d.disk_used_gb == null || d.disk_total_gb == null)
     ? "–" : n1(d.disk_used_gb) + " / " + n1(d.disk_total_gb) + " GB";
   setBoxHtml(box,

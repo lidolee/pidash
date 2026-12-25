@@ -12,7 +12,7 @@ use super::ApiResult;
 use crate::db::{self};
 use crate::error::AppError;
 use crate::i18n;
-use crate::{audio, live, AppState};
+use crate::{audio, now_playing, AppState};
 
 // ------------------------------ Radio and status ------------------------------
 
@@ -127,9 +127,9 @@ pub(super) async fn api_status(State(state): State<Arc<AppState>>) -> ApiResult 
 }
 
 /// Current ambient track (with its title) and pause state. The same JSON as the SSE event
-/// `nowplaying`; both come from `live::nowplaying_dto`.
+/// `nowplaying`; both come from `now_playing::dto`.
 pub(super) async fn api_nowplaying(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    Json(live::nowplaying_dto(&state))
+    Json(now_playing::dto(&state))
 }
 
 /// Running, waiting and failed downloads (progress per video) for the initial page load;
@@ -222,7 +222,7 @@ mod tests {
         );
         assert_eq!(
             body,
-            serde_json::to_value(live::nowplaying_dto(&app.state)).unwrap()
+            serde_json::to_value(now_playing::dto(&app.state)).unwrap()
         );
     }
 

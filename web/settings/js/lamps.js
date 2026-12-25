@@ -18,7 +18,6 @@ const KINDS = [
   { kind: "sensor", title: () => T.dev.sensors },
   { kind: "remote", title: () => T.dev.remotes },
 ];
-const BULB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z"/></svg>';
 const PLUG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16,7V3H14V7H10V3H8V7H8C7,7 6,8 6,9V14.5L9.5,18V21H14.5V18L18,14.5V9C18,8 17,7 16,7Z"/></svg>';
 const MOTION = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5,5.5C14.59,5.5 15.5,4.58 15.5,3.5C15.5,2.38 14.59,1.5 13.5,1.5C12.39,1.5 11.5,2.38 11.5,3.5C11.5,4.58 12.39,5.5 13.5,5.5M9.89,19.38L10.89,15L13,17V23H15V15.5L12.89,13.5L13.5,10.5C14.79,12 16.79,13 19,13V11C17.09,11 15.5,10 14.69,8.58L13.69,7C13.29,6.38 12.69,6 12,6C11.69,6 11.5,6.08 11.19,6.08L6,8.28V13H8V9.58L9.79,8.88L8.19,17L3.29,16L2.89,18L9.89,19.38Z"/></svg>';
 const DOOR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8,3C6.89,3 6,3.89 6,5V21H18V5C18,3.89 17.11,3 16,3H8M8,5H16V19H8V5M13,11V13H15V11H13Z"/></svg>';
@@ -31,7 +30,6 @@ let devs = [];
 const PENDING_MS = 15000;
 const pending = new Map();   // id -> { at, fields }
 
-function applyFields(d, f){ Object.assign(d, f); }
 function bodyFields(d, body){
   const f = {};
   if (body.action) f.on = body.action === "on";
@@ -50,13 +48,13 @@ function mergePending(list){
     const confirmed = Object.keys(p.fields).every(k => k === "mode" || d[k] === p.fields[k]
       || (typeof d[k] === "number" && typeof p.fields[k] === "number" && Math.abs(d[k] - p.fields[k]) < 1));
     if (confirmed || now - p.at > PENDING_MS) pending.delete(d.id);
-    else applyFields(d, p.fields);
+    else Object.assign(d, p.fields);
   }
   return list;
 }
 
 function iconFor(d){
-  if (d.kind === "light") return BULB;
+  if (d.kind === "light") return LI.lamp;
   if (d.kind === "outlet") return PLUG;
   if (d.kind === "sensor") return d.sensor === "door" ? DOOR : MOTION;
   return REMOTE;
@@ -138,7 +136,7 @@ function rowHtml(d, extraCls){
       controls += slider(T.dev.saturation, "dev-range--sat", d.id, "data-dev-sat", 0, 1, 0.01, Number.isFinite(d.sat) ? d.sat : 1, "", "--h:" + Math.round(h));
     }
   }
-  return '<div class="trk dev-row'+(on && ctl ? ' dev-row--on' : '')+(d.isGroup ? ' dev-row--group' : '')+(extraCls ? ' '+extraCls : '')+'" data-dev="'+esc(d.id)+'">'+
+  return '<div class="trk dev-row'+(d.isGroup ? ' dev-row--group' : '')+(extraCls ? ' '+extraCls : '')+'" data-dev="'+esc(d.id)+'">'+
     '<div class="dev-thumb'+(on && ctl ? ' dev-thumb--on' : '')+'"'+(sw && on ? ' style="--swatch:'+sw+'"' : '')+'>'+iconFor(d)+'</div>'+
     '<div class="trk__body">'+
       '<span class="trk__title">'+esc(d.name || d.model || d.id)+'</span>'+
@@ -168,7 +166,7 @@ function roomRows(inRoom){
 
 const roomsOf = list => [...new Set(list.map(d => d.room || T.dev.noRoom))].sort((x, y) => x.localeCompare(y));
 
-const homeCard = body => '<div class="list home-card"><div class="list__head">'+listIcon(BULB)+'<h2 class="list__name">'+esc(T.dev.homeTitle)+'</h2></div>'+body+'</div>';
+const homeCard = body => '<div class="list home-card"><div class="list__head">'+listIcon(LI.lamp)+'<h2 class="list__name">'+esc(T.dev.homeTitle)+'</h2></div>'+body+'</div>';
 /** Home: one row per room, one switch for all its lights. */
 function renderRooms(){
   const lights = devs.filter(d => d.kind === "light");
@@ -236,7 +234,7 @@ async function setDevice(id, body){
     if (!d) continue;
     const f = bodyFields(d, body);
     before.set(i, Object.fromEntries(Object.keys(f).map(k => [k, d[k]])));
-    applyFields(d, f);
+    Object.assign(d, f);
     pending.set(i, { at: Date.now(), fields: { ...(pending.get(i) || {}).fields, ...f } });
   }
   render();
@@ -248,7 +246,7 @@ async function setDevice(id, body){
     failed = true;
     const d = devs.find(x => x.id === i), b = before.get(i), p = pending.get(i);
     if (p) for (const f in b) delete p.fields[f];   // another command may still apply
-    if (d && b) applyFields(d, b);   // revert on error
+    if (d && b) Object.assign(d, b);   // revert on error
   });
   if (failed) render();
   return !failed;

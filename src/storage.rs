@@ -68,6 +68,14 @@ pub async fn measure(dir: &Path) -> Option<DiskUsage> {
     }
 }
 
+/// Is `dir` mounted read-only? Linux does that itself when a memory card fails.
+pub async fn read_only(dir: &Path) -> bool {
+    use rustix::fs::StatVfsMountFlags;
+    let path = dir.to_path_buf();
+    let found = bounded(dir, TIMEOUT, move || rustix::fs::statvfs(&path)).await;
+    matches!(found, Some(Ok(s)) if s.f_flag.contains(StatVfsMountFlags::RDONLY))
+}
+
 /// Runs `f` outside the Tokio workers. `None` if it takes too long or an earlier call for `dir`
 /// still hangs: each further one would tie up a thread.
 async fn bounded<T: Send + 'static>(
@@ -99,6 +107,12 @@ async fn bounded<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_writable_or_missing_directory_is_not_read_only() {
+        assert!(!read_only(tempfile::tempdir().unwrap().path()).await);
+        assert!(!read_only(Path::new("/does/not/exist")).await);
+    }
 
     #[test]
     fn free_is_what_the_service_may_use() {

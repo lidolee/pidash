@@ -42,7 +42,7 @@ function eventView(label,test){
    return without extra text. The adhan has priority: then, and after Stop, the prayer times
    return. ?debug=1 shows the control values. */
 let ltvPlayer=null;
-/* The page names the plugins that are off (src/plugins.rs): without Live TV and without Mecca
+/* The page names the plugins that are off (src/pages.rs): without Live TV and without Mecca
    there is no player, without Mecca nobody takes its place. */
 const isOff=id=>(document.documentElement.dataset.off||"").split(" ").includes(id);
 const meccaOn=!isOff("mecca");

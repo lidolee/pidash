@@ -151,7 +151,7 @@ function heights(id){
   return { all, mine: Array.isArray(all[id]) ? all[id].filter(Array.isArray) : [] };
 }
 /* The last width before a media query of settings.css or base.css changes the layout. */
-const BREAKS = [520, 560, 620, 640, 699, 700, 760, 767, 900];
+const BREAKS = [520, 560, 620, 640, 700, 760, 767, 900];
 /** What the height of a section depends on. Its width follows the column of the page, and that is
  *  as wide as the window allows up to the width of the container (base.css, --container-max):
  *  every window wider than that has the same layout. The same column also stands beside the

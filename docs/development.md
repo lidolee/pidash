@@ -42,6 +42,8 @@ cargo test --no-default-features --locked
 ./scripts/check-js.sh
 ```
 
+Clippy also refuses a function of more than 100 lines outside the tests (set at the top of `src/main.rs`).
+
 `check-js.sh` needs [Deno](https://deno.com) and Python 3. It lints all JavaScript and runs the tests of the interface, the extensions and the
 relay page. If you change the audio engine, also run clippy and the tests with `--features audio` instead of
 `--no-default-features`. [CONTRIBUTING.md](../CONTRIBUTING.md#checks) lists every check that CI requires, with its command.

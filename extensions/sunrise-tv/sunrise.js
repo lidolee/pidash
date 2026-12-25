@@ -2,6 +2,8 @@
    PiDash; anywhere else the timer stops after the first response. */
 (() => {
   const TICK_MS = 500, GONE_MS = 3000;
+  /** PiDash may take this long to answer, and the background to get a new proof. */
+  const WAIT_MS = 10000, DENIED_MS = 3000;
   /** A picture that reloads this soon after an input counts as chosen; this soon after our own
       page change it does not. */
   const CHOSEN_MS = 4000, OWN_MS = 7000;
@@ -56,7 +58,11 @@
     },
     async send(change) {
       const r = await chrome.runtime.sendMessage({ type: "sync", change }).catch(() => null);
-      if (r && r.state) follow(r);
+      if (!r || r.off) return r;
+      since ??= Date.now();
+      deniedAt = r.denied ? deniedAt ?? Date.now() : null;
+      if (!r.state) return null;
+      follow(r);
       return r;
     },
   });
@@ -80,12 +86,22 @@
     if (state.rev !== rev) { if (rev >= 0) frame.back(); rev = state.rev; }
     volume = state.volume;
   }
+  let since = null, deniedAt = null;   // first answer (so this window is PiDash's), refused since
+  const notice = globalThis.PidashFrame.createNotice(), t = key => chrome.i18n.getMessage(key);
+  function trouble() {
+    if (since === null) return null;
+    if (deniedAt !== null && Date.now() - deniedAt > DENIED_MS) return t("denied");
+    if (!frame) return Date.now() - since < WAIT_MS ? t("wait") : t("down");
+    const why = frame.trouble();
+    return why && (why === "wait" ? t("wait") : t("silent"));
+  }
   let key = null;
   /** Someone picked something here, maybe the same channel: then no new state arrives. */
   function chosen() { if (frame && Date.now() - ownAt > OWN_MS) frame.back(); }
   function show() {
     const now = globalThis.PidashSync.contentKey(location.pathname);
     if (now !== key) { key = now; if (key) chosen(); }
+    notice.say(trouble());
     if (!frame) return;
     const v = key ? video() : null;
     if (v && Math.abs(v.volume - volume / 100) > 0.005) v.volume = volume / 100;

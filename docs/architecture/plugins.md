@@ -78,40 +78,63 @@ The remaining couplings are resolved the same way:
 
 ## Contract
 
-The trait in `src/plugins.rs`, with the comments shortened. The hooks are in the order of the code;
+The trait in `src/plugin.rs`, with the comments shortened. The hooks are in the order of the code;
 at start-up the registry calls `start`, then `routes`, then `tasks`.
 
 ```rust
 pub(crate) trait Plugin: std::any::Any + Send + Sync + 'static {
+    // ---------- Which one it is, and whether it can run ----------
+
     /// Stable: stored in the database and written in the pages. Never reused.
     fn id(&self) -> &'static str;
-    /// Who may call them is decided in `login.rs`.
-    fn routes(self: Arc<Self>, state: &Arc<AppState>) -> Router<Arc<AppState>> { Router::new() }
+    /// Id of the plugin without which this one is off too.
+    fn needs(&self) -> Option<&'static str> { None }
+    /// Its package is not installed: off whatever its switch says. Asked once at start. Looks, starts nothing.
+    fn unavailable(&self, tools: &Tools) -> bool { false }
+
+    // ---------- Its life ----------
+
     /// Loads what is stored. Before the first request and before every hook that gets the state.
     fn start(self: Arc<Self>, state: &Arc<AppState>) {}
+    /// Who may call them is decided in `login/rules.rs`.
+    fn routes(self: Arc<Self>, state: &Arc<AppState>) -> Router<Arc<AppState>> { Router::new() }
     /// Endless tasks, restarted with backoff.
     fn tasks(self: Arc<Self>, state: &Arc<AppState>) -> Vec<Task> { Vec::new() }
     /// Ends what it plays or shows and stores that: sleep timer, and before it is switched off.
     fn stop(self: Arc<Self>, state: &Arc<AppState>) {}
-    /// Erases personal files: the account was removed or replaced. Also while the plugin is off.
-    fn forget_owner(self: Arc<Self>, at: Forget) -> std::io::Result<()> { Ok(()) }
-    /// Tables that belong in the backup, and private keys that must never be in it.
-    fn backup(&self) -> Backup { Backup::default() }
+
+    // ---------- For the owner: setup, problems, backup ----------
+
     /// Is something set up? For the step of the setup that has the name of the plugin.
     fn set_up(&self, state: &AppState) -> bool { false }
     /// Something the owner should know about, in the plugin's own words.
     fn problem(&self, state: &AppState) -> Option<Problem> { None }
+    /// Tables that belong in the backup, and private keys that must never be in it.
+    fn backup(&self) -> Backup { Backup::default() }
+    /// Removes from a restored backup what the plugin would never have stored. Also while it is off.
+    fn check_restored(&self, copy: &rusqlite::Connection) -> rusqlite::Result<usize> { Ok(0) }
+    /// Erases personal files: the account was removed or replaced. Also while the plugin is off.
+    fn forget_owner(self: Arc<Self>, at: Forget) -> std::io::Result<()> { Ok(()) }
+
+    // ---------- On the screens and in the pages ----------
+
     /// Has someone put its picture on the screens?
     fn showing(&self, state: &AppState) -> bool { false }
     /// One event for every wall display that has just connected.
     fn greeting(&self, state: &AppState) -> Option<(&'static str, String)> { None }
-    /// Removes from a restored backup what the plugin would never have stored. Also while it is off.
-    fn check_restored(&self, copy: &rusqlite::Connection) -> rusqlite::Result<usize> { Ok(0) }
     /// What this one wall display shows, unlike the others: name of the event and its source.
     /// Asked when the display connects and dropped when it is gone.
     fn on_wall(&self, state: &AppState, wall: &Wall) -> Option<(&'static str, Box<dyn OnWall>)> { None }
-    /// The hub that the lamp service may talk to while the plugin is on.
-    fn lamp_hub(&self) -> Option<Hub> { None }
+    /// The site that may show this address in a frame (`Content-Security-Policy`). All else refuses frames.
+    fn framed_by(&self, path: &str, query: Option<&str>) -> Option<HeaderValue> { None }
+    /// The key of its part of "now playing". It stays in the answer, as `null`, while the plugin is off.
+    fn now_playing_key(&self) -> Option<&'static str> { None }
+    /// Its part of "now playing" as finished JSON, or `None` for `null`. Needs `now_playing_key`: a test
+    /// fails for a plugin that has the one without the other.
+    fn now_playing(&self, state: &AppState, now_ms: i64) -> Part { None }
+
+    // ---------- What it plays at set times ----------
+
     /// Every sound file that `announcements` may name.
     fn sounds(&self) -> &'static [Sound] { &[] }
     /// What to announce yesterday, today and tomorrow. Asked by the engine thread: compute only.
@@ -124,23 +147,17 @@ pub(crate) trait Plugin: std::any::Any + Send + Sync + 'static {
     fn time_of(&self, s: &Settings, date: NaiveDate, name: &str) -> Option<DateTime<Tz>> { None }
     /// Why a restart or an update must wait, and until when.
     fn busy_until(&self, state: &AppState, now: DateTime<Utc>, margin: i64) -> Option<String> { None }
-    /// Its package is not installed: off whatever its switch says. Asked once at start. Looks, starts nothing.
-    fn unavailable(&self, tools: &Tools) -> bool { false }
-    /// Id of the plugin without which this one is off too.
-    fn needs(&self) -> Option<&'static str> { None }
+
+    // ---------- What it lends to the core: sources, sound, lamps ----------
+
     /// A source of the player with sound of its own (`media.rs`).
     fn media_source(&self) -> Option<Arc<dyn MediaSource>> { None }
     /// Where the sound goes instead of the device's own speaker (`output.rs`).
     fn output(&self) -> Option<Arc<dyn Output>> { None }
     /// Fetches tracks from an address into the library (`library/fetch.rs`).
     fn fetcher(&self) -> Option<Arc<dyn TrackFetcher>> { None }
-    /// The site that may show this address in a frame (`Content-Security-Policy`). All else refuses frames.
-    fn framed_by(&self, path: &str, query: Option<&str>) -> Option<HeaderValue> { None }
-    /// The key of its part of "now playing". It stays in the answer, as `null`, while the plugin is off.
-    fn now_playing_key(&self) -> Option<&'static str> { None }
-    /// Its part of "now playing" as finished JSON, or `None` for `null`. Needs `now_playing_key`: a test
-    /// fails for a plugin that has the one without the other.
-    fn now_playing(&self, state: &AppState, now_ms: i64) -> Part { None }
+    /// The hub that the lamp service may talk to while the plugin is on.
+    fn lamp_hub(&self) -> Option<Hub> { None }
 }
 ```
 
@@ -155,7 +172,7 @@ pub(crate) trait Plugin: std::any::Any + Send + Sync + 'static {
 | `library/fetch.rs` | `TrackFetcher`: `accepts`, `sync`, `add`, `retry`, `wake`, `picture`. The picture of a song is an address at the fetcher; without one the track lists carry an empty `thumb` and the pages show their neutral cover, so the core reaches for no host outside the device (`tests/layering.rs`). Without one that accepts an address the answer is a 400 (`Plugins::fetcher`); a sync or a retry without any is a 409 (`Plugins::fetching`) |
 | `media/pipeline.rs` | `Pipeline`: yt-dlp resolves a source, ffmpeg writes the picture as HLS into a directory and hands the sound to a `Feed`. It restarts, backs off and serves the files (`serve_hls`). Its owner says what is wanted (`Want`) and may do something alongside (`Alongside`: `selected`, `round`, `picture`) |
 | `playback.rs` | `start_feed(state, source)` selects a source with a feed and remembers what played before; `stop_feed(state, only)` returns to it. The sleep timer and Sunrise TV stop through these and name no plugin |
-| `live.rs` | The now-playing answer. `part(&dto)` turns the part of a plugin into JSON with its fields in their order; `push_now_playing(state)` sends the answer to the pages when a plugin's part has changed |
+| `now_playing.rs` | The now-playing answer. `part(&dto)` turns the part of a plugin into JSON with its fields in their order; `push(state)` sends the answer to the pages when a plugin's part has changed |
 | `announce.rs` | `FAJR`, `SALAWAT`, `FRIDAY_MORNING`: the names of times and announcements that a plugin other than the one announcing them may follow |
 | `output.rs` | `Output`: `opener`, `level`, `level_now`, `set_level`, `connected`, `listeners`, `delay_ms`, `more`, `unreachable` (what the owner is told while it does not answer), `watch`. The engine, the volume routes and the problem checks talk to `AppState.output` only |
 
@@ -283,11 +300,11 @@ The devices of a plugin are fields of `setup.rs`, named like the plugin. That is
 3. **Enabled and configured** are two questions. A lamp hub can be enabled but not paired yet.
 4. **Boundaries.** No plugin names another plugin. Core names no plugin: the
    compiler enforces that, a test enforces the first part.
-5. **Access.** `login.rs` keeps the one reviewed table of who may call what. A route it does not name is
+5. **Access.** `login/rules.rs` keeps the one reviewed table of who may call what. A route it does not name is
    for the owner and for API keys; screens, the owner alone and a recent password check need an entry
    there. `tests/snapshots/plugin_access.txt` lists every plugin route with who may call it, and a test
    compares it: a new route needs a new reviewed line. A plugin can not add a route that works without
-   signing in, because the open addresses are a list in `login.rs`; the one of a plugin on it is the
+   signing in, because the open addresses are a list in `login/rules.rs`; the one of a plugin on it is the
    return from Google.
 6. **Pages.** The enabled set is fixed at start-up. It is part of the built HTML and of the interface
    revision, so open walls reload by themselves. Scripts, styles and texts are the same for everyone;

@@ -4,10 +4,11 @@
    Looks: the same .trk rows as the playlists, menus like .pl-menu. */
 import { T } from "./i18n.js";
 import { $, esc } from "./dom.js";
-import { fmtDur, ytThumb } from "./format.js";
+import { songThumb } from "./format.js";
 import { api } from "./api.js";
 import { every } from "./tick.js";
 import { toast } from "./toast.js";
+import { menuItemHtml } from "./menu.js";
 import { setListHtml } from "./limit.js";
 import { showLoadError } from "./load-error.js";
 import { QUEUE_ADD_SVG, PLAY_NEXT_SVG, DOTS_SVG } from "./icons.js";
@@ -15,11 +16,6 @@ import { QUEUE_ADD_SVG, PLAY_NEXT_SVG, DOTS_SVG } from "./icons.js";
 let lastRev = null;
 let items = [];
 const OPEN_KEY = "pd-queue-open";
-
-/** One entry of a three-dot menu; `attrs` = finished attributes (escaped). */
-export function menuItemHtml(icon, label, attrs, cls){
-  return '<button type="button" class="pl-menu__item'+(cls?' '+cls:'')+'" role="menuitem" '+attrs+'><span class="pl-menu__ic">'+icon+'</span>'+esc(label)+'</button>';
-}
 
 /** Menu of a song row: "Play next"/"Add to queue" (action in player-clicks.js).
  *  `phone` = further entries for the buttons that do not fit on the phone. Without a finished file
@@ -83,11 +79,9 @@ function renderQueue(){
   const html = items.map(it => {
     const yt = it.yt_id || "";
     const title = it.title || yt;
-    const dur = it.duration != null ? fmtDur(it.duration) : "";
-    const turl = ytThumb(yt);
     const tag = it.queued ? '<span class="trk__tag">'+esc(T.queued)+'</span>' : '';
     return '<div class="trk trk--static" data-yt="'+esc(yt)+'"'+(it.queued?' data-noplay="1"':'')+'>'+
-      '<div class="trk__thumb">'+(turl?'<img src="'+esc(turl)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">':'')+(dur?'<span class="dur">'+esc(dur)+'</span>':'')+'</div>'+
+      songThumb(yt, it.duration)+
       '<div class="trk__body">'+
         '<div class="trk__line"><span class="trk__title">'+esc(title)+'</span></div>'+
         '<span class="trk__meta">'+tag+(it.queued ? '' : esc(T.fromPlaylist))+'</span>'+

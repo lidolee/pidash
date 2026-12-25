@@ -1,5 +1,5 @@
 /* pages/app.js – the single entry point of all pages. Only this file starts what applies
-   everywhere (navigation, player bar, live connection, status). Each area loads the rest when it
+   everywhere (navigation, player, volume, live connection, status). Each area loads the rest when it
    is first opened: its module exports init() (once) and show(address). */
 import { T } from "../i18n.js";
 import { $, esc } from "../dom.js";

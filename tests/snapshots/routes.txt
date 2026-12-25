@@ -189,6 +189,7 @@ POST /api/v1/start/again
 POST /api/v1/sunrise/channels
 POST /api/v1/sunrise/close
 POST /api/v1/sunrise/control
+POST /api/v1/sunrise/extension
 POST /api/v1/sunrise/failed
 POST /api/v1/sunrise/open
 POST /api/v1/sunrise/play
