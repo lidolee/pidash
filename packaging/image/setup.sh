@@ -3,6 +3,15 @@
 set -euo pipefail
 
 r=/tmp/rpms
+
+# >>> boot-before (tests/packaging/test-image-setup.sh runs these lines)
+# What the initramfs of AlmaLinux holds, to measure against it the one the update may build.
+boot="${PIDASH_BOOT:-/boot}"
+before="${PIDASH_BEFORE:-/tmp/initramfs8.before}"
+lsinitrd "$boot/initramfs8" >"$before" || { echo "setup.sh: $boot/initramfs8 of the AlmaLinux image cannot be read" >&2; exit 1; }
+stat -c %s "$boot/initramfs8" >"$before.size"
+# <<< boot-before
+
 # The image of AlmaLinux is weeks old, and a new device is on the network before its first
 # update: bring the system up to date now, kernel and firmware included. image.sh has mounted
 # the partition of the firmware at /boot, where the package of the kernel puts its files.
@@ -24,7 +33,30 @@ cmp -s "$boot/initramfs-$k.img" "$boot/initramfs8" || stop "initramfs8 does not 
 cmp -s "$boot/config-kernel-$k.inc" "$boot/config-kernel.inc" || stop "config-kernel.inc does not belong to kernel $k"
 [ -s "$boot/config.txt" ] || stop "no config.txt"
 grep -q -E '(^| )root=[^ ]' "$boot/cmdline.txt" 2>/dev/null || stop "cmdline.txt names no root"
-echo "setup.sh: $boot starts kernel $k"
+# The scriptlet runs dracut here, on the machine of the build and not on a Pi. An initramfs that
+# is cut off, was built for another kernel, or lacks what finds the root file system has the
+# right name and starts nowhere. The kernel of AlmaLinux has the drivers for the card, USB and
+# NVMe built in (modules.builtin), so they are in no initramfs; should one become a module, it
+# must be in there.
+before="${PIDASH_BEFORE:-/tmp/initramfs8.before}"
+[ -s "$before" ] && [ -s "$before.size" ] || stop "the initramfs was not looked at before the update"
+now="$(lsinitrd "$boot/initramfs8")" || stop "the initramfs of kernel $k cannot be read"
+grep -q " usr/lib/modules/$k/modules\.dep\$" <<<"$now" || stop "the initramfs has no modules of kernel $k"
+for part in systemd udev-rules rootfs-block; do
+  grep -q -x "$part" <<<"$now" || stop "the initramfs lacks the part $part of dracut"
+done
+[ -s "$modules/$k/modules.builtin" ] || stop "kernel $k does not say which drivers it has built in"
+for driver in mmc_block sdhci_brcmstb sdhci_iproc nvme pcie_brcmstb rp1 dwc3 xhci_plat_hcd xhci_pci usb_storage uas sd_mod ext4; do
+  name="${driver//_/[-_]}"
+  grep -q "/$name\.ko\$" "$modules/$k/modules.builtin" || grep -q -E "/$name\.ko(\.[a-z0-9]+)?\$" <<<"$now" \
+    || stop "no driver $driver for the root file system: neither built into kernel $k nor in its initramfs"
+done
+# A fraction of what AlmaLinux built means that dracut left most of it out.
+size="$(stat -c %s "$boot/initramfs8")" was="$(cat "$before.size")"
+[ $((size * 2)) -ge "$was" ] || stop "the initramfs has $size bytes, the one of the AlmaLinux image had $was"
+count="$(grep -c '\.ko' <<<"$now" || :)" was="$(grep -c '\.ko' "$before" || :)"
+[ $((count * 2)) -ge "$was" ] || stop "the initramfs has $count kernel modules, the one of the AlmaLinux image had $was"
+echo "setup.sh: $boot starts kernel $k, initramfs with $size bytes and $count kernel modules"
 # <<< boot-kernel
 
 dnf -y install --setopt=install_weak_deps=False epel-release

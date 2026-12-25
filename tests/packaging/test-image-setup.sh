@@ -33,11 +33,40 @@ check "no FAT /boot: the build stops instead of leaving it open" 1 "$(run)"
 # kernel. Its package copies them in a scriptlet, and dnf goes on when a scriptlet fails.
 sed -n '/^# >>> boot-kernel/,/^# <<< boot-kernel/p' packaging/image/setup.sh >"$T/kernel.sh"
 check "the part for the kernel exists" yes "$([ -s "$T/kernel.sh" ] && echo yes)"
-kernel() { PIDASH_BOOT=$T/boot PIDASH_MODULES=$T/modules bash -euo pipefail "$T/kernel.sh" >/dev/null 2>&1; echo $?; }
-bootfiles() { # <version>: /boot as the package of this kernel leaves it
-    rm -rf "${T:?}/boot" "${T:?}/modules"; mkdir -p "$T/boot" "$T/modules/$1"
+sed -n '/^# >>> boot-before/,/^# <<< boot-before/p' packaging/image/setup.sh >"$T/first.sh"
+check "the part before the update exists" yes "$([ -s "$T/first.sh" ] && echo yes)"
+# lsinitrd of dracut, which the machine of the test may not have: here an initramfs is the text
+# that lsinitrd prints for it, and one that cannot be unpacked says so.
+mkdir "$T/bin"
+# shellcheck disable=SC2016  # the text of the script
+printf '%s\n' '#!/bin/sh' 'grep -q "^cannot be unpacked" "$1" && exit 6' 'cat "$1"' >"$T/bin/lsinitrd"
+chmod +x "$T/bin/lsinitrd"
+kernel() { PATH=$T/bin:$PATH PIDASH_BOOT=$T/boot PIDASH_MODULES=$T/modules PIDASH_BEFORE=$T/before bash -euo pipefail "$T/kernel.sh" >/dev/null 2>"$T/err"; echo $?; }
+before() { PATH=$T/bin:$PATH PIDASH_BOOT=$T/boot PIDASH_BEFORE=$T/before bash -euo pipefail "$T/first.sh" >/dev/null 2>&1; echo $?; }
+# What the kernel of AlmaLinux for the Pi has built in (its modules.builtin, 6.12.115): all that
+# finds the card, an SSD on USB or NVMe and the file system on it.
+builtin="mmc/core/mmc_block mmc/host/sdhci-brcmstb mmc/host/sdhci-iproc nvme/host/nvme
+    pci/controller/pcie-brcmstb mfd/rp1 usb/dwc3/dwc3 usb/host/xhci-plat-hcd usb/host/xhci-pci
+    usb/storage/usb-storage usb/storage/uas scsi/sd_mod"
+initramfs() { # <version> [module]...: what lsinitrd prints for the one dracut builds
+    local m
+    printf '%s\n' "Image: initramfs: 34M" ==== "Version: dracut-107-11.el10" "" "Arguments:  --no-hostonly" "" \
+        "dracut modules:" bash systemd udev-rules rootfs-block kernel-modules base ==== \
+        "lrwxrwxrwx   1 root     root           23 Nov 17 02:00 init -> usr/lib/systemd/systemd" \
+        "-rw-r--r--   1 root     root        29337 Nov 17 02:00 usr/lib/modules/$1/modules.dep"
+    for m in "${@:2}" drivers/hwmon/rp1-adc drivers/mmc/host/sdhci-of-dwcmshc fs/squashfs/squashfs lib/crc16; do
+        echo "-rw-r--r--   1 root     root         9000 Nov 17 02:00 usr/lib/modules/$1/kernel/$m.ko.xz"
+    done
+    echo ====
+}
+bootfiles() { # <version>: /boot as the package of this kernel leaves it, after the image had the same
+    local m
+    rm -rf "${T:?}/boot" "${T:?}/modules" "$T"/before*; mkdir -p "$T/boot" "$T/modules/$1"
+    echo "kernel/fs/ext4/ext4.ko" >"$T/modules/$1/modules.builtin"
+    for m in $builtin; do echo "kernel/drivers/$m.ko" >>"$T/modules/$1/modules.builtin"; done
     echo "kernel $1" >"$T/boot/kernel-$1.img"; cp "$T/boot/kernel-$1.img" "$T/boot/kernel8.img"
-    echo "initramfs $1" >"$T/boot/initramfs-$1.img"; cp "$T/boot/initramfs-$1.img" "$T/boot/initramfs8"
+    initramfs "$1" >"$T/boot/initramfs-$1.img"; cp "$T/boot/initramfs-$1.img" "$T/boot/initramfs8"
+    before >/dev/null
     echo "inc $1" >"$T/boot/config-kernel-$1.inc"; cp "$T/boot/config-kernel-$1.inc" "$T/boot/config-kernel.inc"
     echo 'auto_initramfs=1' >"$T/boot/config.txt"
     echo 'console=tty1 root=PARTUUID=1 rootwait' >"$T/boot/cmdline.txt"
@@ -53,7 +82,7 @@ bootfiles "$new"; rm "$T/boot/initramfs-$new.img"
 check "kernel: no initramfs was made" 1 "$(kernel)"
 bootfiles "$new"; : >"$T/boot/initramfs8"; : >"$T/boot/initramfs-$new.img"
 check "kernel: an empty initramfs" 1 "$(kernel)"
-bootfiles "$new"; rmdir "$T/modules/$new"
+bootfiles "$new"; rm -r "$T/modules/$new"
 check "kernel: no modules for it" 1 "$(kernel)"
 bootfiles "$new"; echo other >"$T/boot/config-kernel.inc"
 check "kernel: config-kernel.inc of another one" 1 "$(kernel)"
@@ -71,6 +100,46 @@ cp "$T/boot/kernel-6.12.9-1.el10.img" "$T/boot/kernel8.img"
 check "kernel: of two, the older one in kernel8.img stops the build" 1 "$(kernel)"
 bootfiles "$new"; rm "$T/boot/kernel-$new.img"
 check "kernel: none at all" 1 "$(kernel)"
+
+# The package of the kernel builds the initramfs with dracut while the image is being made, on
+# another machine than the one it will start. One that lacks what finds the root file system
+# has the right name and starts nowhere.
+replace() { initramfs "$@" >"$T/boot/initramfs-$new.img"; cp "$T/boot/initramfs-$new.img" "$T/boot/initramfs8"; }
+bootfiles "$new"
+check "before the update: what the initramfs of the image holds is kept" "$(stat -c %s "$T/boot/initramfs8") 4" \
+    "$(cat "$T/before.size") $(grep -c '\.ko' "$T/before")"
+echo 'cannot be unpacked' >"$T/boot/initramfs8"
+check "before the update: an initramfs that cannot be read stops the build" 1 "$(before)"
+bootfiles "$new"; rm "$T/boot/initramfs8"
+check "before the update: no initramfs8 stops the build" 1 "$(before)"
+bootfiles "$new"; rm "$T/before"
+check "initramfs: nothing kept from before the update stops the build" 1 "$(kernel)"
+bootfiles "$new"; echo 'cannot be unpacked' >"$T/boot/initramfs-$new.img"; cp "$T/boot/initramfs-$new.img" "$T/boot/initramfs8"
+check "initramfs: one that cannot be unpacked" "1 1" "$(kernel) $(grep -c 'cannot be read' "$T/err")"
+bootfiles "$new"; replace 6.12.115-20261103.v8.1.el10
+check "initramfs: built for another kernel" "1 1" "$(kernel) $(grep -c "no modules of kernel $new" "$T/err")"
+bootfiles "$new"; sed -i '/^rootfs-block$/d' "$T/boot/initramfs-$new.img"; cp "$T/boot/initramfs-$new.img" "$T/boot/initramfs8"
+check "initramfs: without the part of dracut that mounts the root" "1 1" "$(kernel) $(grep -c 'rootfs-block' "$T/err")"
+# A driver the kernel has built in is in no initramfs; one that is a module must be in it.
+for m in nvme mmc_block sdhci-brcmstb usb-storage uas sd_mod ext4; do
+    bootfiles "$new"; sed -i "/\/$m\.ko\$/d" "$T/modules/$new/modules.builtin"
+    check "initramfs: $m neither built in nor in it" "1 1" "$(kernel) $(grep -c "no driver ${m//-/_}" "$T/err")"
+done
+bootfiles "$new"; sed -i '/\/nvme\.ko$/d; /\/usb-storage\.ko$/d' "$T/modules/$new/modules.builtin"
+replace "$new" drivers/nvme/host/nvme drivers/usb/storage/usb_storage
+check "initramfs: a driver that is a module and in it is fine" 0 "$(kernel)"
+bootfiles "$new"; rm "$T/modules/$new/modules.builtin"
+check "initramfs: a kernel that does not say what it has built in" 1 "$(kernel)"
+bootfiles "$new"; echo $(($(stat -c %s "$T/boot/initramfs8") * 2 + 1)) >"$T/before.size"
+check "initramfs: less than half the size of the one before" "1 1" "$(kernel) $(grep -c 'bytes' "$T/err")"
+bootfiles "$new"; echo $(($(stat -c %s "$T/boot/initramfs8") * 2)) >"$T/before.size"
+check "initramfs: half the size is enough" 0 "$(kernel)"
+bootfiles "$new"; initramfs "$new" a/a1 a/a2 a/a3 a/a4 a/a5 >"$T/before"
+check "initramfs: less than half the modules of the one before" "1 1" "$(kernel) $(grep -c '4 kernel modules' "$T/err")"
+bootfiles "$new"; initramfs "$new" a/a1 a/a2 a/a3 a/a4 >"$T/before"
+check "initramfs: half the modules are enough" 0 "$(kernel)"
+bootfiles "$new"; replace "$new" a/a1 a/a2 a/a3
+check "initramfs: a larger one is fine" 0 "$(kernel)"
 
 # Nobody has a password. The AlmaLinux image locks root, but with the hash of a password that
 # everybody knows behind the lock, and once more in the copy that useradd leaves.
@@ -123,6 +192,7 @@ line() { local n; n=$(grep -n -m1 -- "$1" packaging/image/setup.sh | cut -d: -f1
 last() { local n; n=$(grep -n -- "$1" packaging/image/setup.sh | tail -n1 | cut -d: -f1); echo "${n:-0}"; }
 check "setup.sh updates the system" yes "$([ "$(line '^dnf -y upgrade')" -gt 0 ] && echo yes)"
 check "the update comes before PiDash" yes "$([ "$(line '^dnf -y upgrade')" -lt "$(line 'pidash-\[0-9\]')" ] && echo yes)"
+check "the initramfs of the image is looked at before the update" yes "$([ "$(line '^# <<< boot-before')" -gt 0 ] && [ "$(line '^# <<< boot-before')" -lt "$(line '^dnf -y upgrade')" ] && echo yes)"
 check "the kernel is checked after the update" yes "$([ "$(line '^# >>> boot-kernel')" -gt "$(line '^dnf -y upgrade')" ] && echo yes)"
 check "the accounts come after the last package" yes "$([ "$(line '^# >>> no-password')" -gt "$(last '^dnf -y .*\(install\|upgrade\)')" ] && echo yes)"
 check "nothing writes to the card every hour" yes "$(grep -q '^systemctl disable .*dnf-makecache.timer' packaging/image/setup.sh && echo yes)"
@@ -169,4 +239,19 @@ release '<repomd><revision>1766600000</revision></repomd>'
 check "rehearsal with a list: it is used" "0 1766600000" "$(seed unsigned) $(seeded)"
 release '<repomd><revision>1766600000</revision></repomd>'; mkdir -p "$T/root/var/lib/pidash-update/revision"
 check "release: a list that cannot be written stops the build" 1 "$(seed signed)"
+
+# The list of the packages in the image is written next to it (docs/install.md): the release
+# must carry it, with a checksum and the proof of where it was built like the image itself.
+wf=.github/workflows/release.yml
+# <name of a step's key> <text>: the lines of the block that follow the key, up to the next step
+block() { awk -v key="$1" '$0 ~ key { on = 1; next } on && /^      - / { on = 0 } on' "$wf"; }
+# shellcheck disable=SC2016  # the text of image.sh
+check "image.sh writes the list of packages next to the image" yes "$(grep -q -F 'cp "$m/tmp/packages.txt" "${out%.img}.packages.txt"' packaging/image/image.sh && echo yes)"
+check "release: the list of packages is in the artifact of the image" 1 "$(block 'name: image$' | grep -c -x ' *pidash-pi-\*\.packages\.txt')"
+# shellcheck disable=SC2016  # the text of the workflow
+check "release: the build stops without the list" yes "$(grep -q -F '[ -s "pidash-pi-$V.packages.txt" ]' "$wf" && echo yes)"
+check "release: the list is attested" 1 "$(block 'subject-path:' | grep -c -x ' *dist/\*\.packages\.txt')"
+check "release: every file of the release has a checksum" yes "$(grep -q -x ' *sha256sum -- \* >\.\./SHA256SUMS' "$wf" && echo yes)"
+# shellcheck disable=SC2016  # the text of the workflow
+check "release: every file is attached" yes "$(grep -q -x ' *gh release upload "\$tag" dist/\*' "$wf" && echo yes)"
 exit $FAIL

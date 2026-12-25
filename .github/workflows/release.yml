@@ -323,12 +323,16 @@ jobs:
             packaging/image/image.sh "$rpms"
           size="$(stat -c %s "pidash-pi-$V.img.xz")"
           [ "$size" -lt 2147483648 ] || { echo "::error::the image has $size bytes, GitHub accepts less than 2 GiB"; exit 1; }
+          # Goes into the release next to the image (docs/install.md); the upload below does not
+          # notice a pattern that matches nothing as long as another one does.
+          [ -s "pidash-pi-$V.packages.txt" ] || { echo "::error::the image has no list of its packages"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
           name: image
           path: |
             pidash-pi-*.img.xz
+            pidash-pi-*.packages.txt
             os_list.json
           if-no-files-found: error
           compression-level: 0
@@ -390,6 +394,7 @@ jobs:
           subject-path: |
             dist/*.rpm
             dist/*.img.xz
+            dist/*.packages.txt
             dist/pidash-repository.tar.gz
       - name: Draft, attach, publish
         env:

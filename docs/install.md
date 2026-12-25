@@ -355,7 +355,11 @@ The image enables `pidash-boot-access.service`, which takes keys and the account
 The script downloads the AlmaLinux image for Raspberry Pi, checks its checksum and creates `pidash-pi-VERSION.img.xz`.
 It installs the updates of AlmaLinux of that day, kernel and firmware included, so two builds of the same version on
 different days differ in them; `pidash-pi-VERSION.packages.txt` next to the image and the output of the script list every
-package with its version.
+package with its version. A release carries this file next to its image.
+
+If the updates bring a new kernel, its package builds the initramfs during the build. The script stops unless that
+initramfs belongs to the kernel, can be unpacked, has every driver for SD card, USB and NVMe that the kernel does not
+have built in, and has at least half the size and half the kernel modules of the one in the AlmaLinux image.
 
 With signed packages, the script expects `pidash-repository.tar.gz` of the same release in the folder and stops without it:
 from it the device learns the list of versions it starts from, and refuses older ones. With unsigned packages and no such

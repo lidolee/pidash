@@ -7,7 +7,7 @@ project page. The first part of this page is done once, the second for each vers
 
 | What | Where |
 |---|---|
-| Packages, image, source code of ffmpeg and yt-dlp, `SHA256SUMS` | Release on GitHub |
+| Packages, image with the list of its packages (`pidash-pi-X.Y.Z.packages.txt`), source code of ffmpeg and yt-dlp, `SHA256SUMS` | Release on GitHub |
 | Metadata of the package source | `https://lidolee.github.io/pidash/el10/` |
 | List for Raspberry Pi Imager | `https://lidolee.github.io/pidash/os_list.json` |
 | Public signing keys | `packaging/keys/`, on devices in `/etc/pki/rpm-gpg/` |
