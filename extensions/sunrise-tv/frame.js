@@ -6,23 +6,48 @@
    log in or for movies, until someone picks a channel or nothing is used for PEEK_MS. */
 (() => {
   const PEEK_MS = 60000;
+  /** The wall reports every 5 s. Silent for this long: refused or not loaded, load it again. */
+  const SILENT_MS = 20000;
   const BARE = "html{overflow:hidden!important}";   // no scroll bar next to the wall
+
+  /** Covers the page with one sentence, so that nobody ever looks at a blank window. */
+  function createNotice() {
+    let box = null, shown = null;
+    return {
+      /** `null`: nothing to say. */
+      say(text) {
+        if (text === shown) return;
+        shown = text;
+        if (!box) {
+          box = document.createElement("div");
+          box.style.cssText = "position:fixed;inset:0;z-index:2147483647;align-items:center;justify-content:center;" +
+            "padding:10vw;background:#000;color:#fff;font:max(20px,2.4vw)/1.5 system-ui,sans-serif;text-align:center";
+        }
+        box.textContent = text || "";
+        box.style.display = text ? "flex" : "none";
+        document.documentElement.append(box);   // last, above the frame
+      },
+    };
+  }
 
   function createFrame(server) {
     const cover = document.createElement("div"), wall = document.createElement("iframe");
     const glass = document.createElement("div"), css = document.createElement("style");
     cover.style.cssText = "position:fixed;inset:0;z-index:2147483646;background:#000";
     glass.style.cssText = "position:fixed;z-index:2147483647;display:none";
-    wall.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0";
+    wall.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0";   // until it reports: Chrome's error page is white
     wall.src = server + "/?sunrise=1";
     cover.append(wall);
     document.documentElement.append(css, cover, glass);
 
     let hole = null, peekUntil = 0, dx = 0, dy = 0, shown = "", placed = "", broken = false;
+    let heard = false, heardAt = Date.now(), silent = false;
     const tell = () => wall.contentWindow && wall.contentWindow.postMessage({ pidash: "screen", failed: broken }, server);
     addEventListener("message", e => {
       const m = e.data;
       if (e.source !== wall.contentWindow || e.origin !== server || !m || m.pidash !== "frame") return;
+      if (!heard) { heard = true; wall.style.opacity = ""; }
+      heardAt = Date.now(); silent = false;
       if ([m.x, m.y, m.w, m.h, m.radius].every(Number.isFinite) && m.w > 0 && m.h > 0) { hole = m; placed = ""; }
       tell();
     });
@@ -53,6 +78,11 @@
       /** On every tick: `video` = the playing player or null. */
       update(video) {
         if (Date.now() > peekUntil) this.back();
+        if (document.hidden) heardAt = Date.now();   // Chrome slows the wall down
+        if (Date.now() - heardAt > SILENT_MS) {
+          heard = false; silent = true; heardAt = Date.now();
+          wall.style.opacity = "0"; wall.src = server + "/?sunrise=1";
+        }
         const peek = !!peekUntil, open = !peek && !!video && !!hole;
         const want = [peek, open, open && JSON.stringify(hole), innerWidth, innerHeight].join();
         if (open) { place(video); place(video); } else { css.textContent = peek ? "" : BARE; placed = ""; }
@@ -68,10 +98,12 @@
         if (peekUntil && document.fullscreenElement) document.exitFullscreen().catch(() => {});
         peekUntil = 0;
       },
+      /** Why there is no wall to see: "wait", "silent" or null. */
+      trouble: () => heard || peekUntil ? null : silent ? "silent" : "wait",
       /** This screen gets no picture; the wall says so. */
       failed(yes) { broken = yes; tell(); },
     };
   }
 
-  globalThis.PidashFrame = { createFrame };
+  globalThis.PidashFrame = { createFrame, createNotice };
 })();

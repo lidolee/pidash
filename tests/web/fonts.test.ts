@@ -4,7 +4,7 @@ import { catalogue } from "./texts.ts";
 
 const STATIC = new URL("../../web/", import.meta.url);
 const read = (p: string) => Deno.readTextFileSync(new URL(p, STATIC));
-const FONTS = ["system", "alexandria", "estedad", "google-sans", "rubik", "ibm-plex-sans-arabic", "almarai", "fustat"];
+const FONTS = ["system", "alexandria", "estedad", "google-sans", "rubik", "ibm-plex-sans-arabic", "almarai", "fustat", "onest", "geist", "figtree"];
 const CSS = [...FONTS.map((id) => `fonts/${id}.css`), "fonts/preview.css", "fonts/base.css", "pages/dashboard/dashboard.css"];
 const HTML = ["index.html", "settings/app.html", "login.html", "start.html"];
 
@@ -27,7 +27,7 @@ Deno.test("fonts: every face names exactly one file, as WOFF2", () => {
       n++;
     }
   }
-  eq(n, 41, "font faces");
+  eq(n, 56, "font faces");
 });
 
 Deno.test("fonts: only what a stylesheet of the page uses is preloaded", () => {
@@ -89,7 +89,7 @@ Deno.test("useFont: the old font applies until the new one is there; null takes 
   const g = globalThis as unknown as { document: unknown }, before = g.document;
   g.document = { querySelectorAll: () => [...links], createElement: () => make(), head: { append: (l: L) => links.push(l) } };
   try {
-    const { useFont } = await import("../../web/pages/font.js");
+    const { useFont } = await import("../../web/pages/look.js");
     const now = () => links.map((l) => l.href);
     useFont("alexandria");
     eq(links.length, 1, "already there");
@@ -111,13 +111,13 @@ Deno.test("appearance: cards and server know the same fonts", () => {
   const rust = Deno.readTextFileSync(new URL("../src/appearance.rs", STATIC));
   eq([...rust.matchAll(/^ +id: (?:"([^"]+)"|APP),$/gm)].map((m) => m[1] ?? "system"), Object.keys(CHOICES.app), "server");
   eq(Object.keys(CHOICES.app), FONTS, "files");
-  eq(Object.keys(CHOICES.screens), ["rleud", ...FONTS.slice(1)], "screens");
+  eq(Object.keys(CHOICES.screens), ["rleud", ...FONTS], "screens");
   // Rleud is commercial: no card unless it is on the device.
-  const box = { innerHTML: "" }, look = { screens: "", app: "", evening: "", hint: "", system: "" };
+  const box = { innerHTML: "" }, look = { screens: "", app: "", evening: "", hint: "", system: "", color: "", colors: {} };
   const { render } = new Function("$", "esc", "T", js + "\nreturn { render };")(() => box, String, { look });
   for (const rleud of [true, false]) {
     render(rleud);
-    eq([box.innerHTML.includes('value="rleud"'), box.innerHTML.match(/type="radio"/g)!.length], [rleud, FONTS.length * 2 - 1 + +rleud], "cards");
+    eq([box.innerHTML.includes('value="rleud"'), box.innerHTML.match(/type="radio" name="font/g)!.length], [rleud, FONTS.length * 2 + +rleud], "cards");
   }
   // The cards only show what the preview files contain.
   const preview = Deno.readTextFileSync(new URL("../scripts/build-fonts.py", STATIC)).match(/^PREVIEW = "(.*)"$/m)![1];

@@ -61,9 +61,11 @@ pub struct Session {
 }
 
 fn io_err(e: std::io::Error) -> MdcError {
-    use std::io::ErrorKind::{TimedOut, WouldBlock};
+    use std::io::ErrorKind::{TimedOut, UnexpectedEof, WouldBlock};
+    // The people in front of the page read this, so no "failed to fill whole buffer".
     match e.kind() {
-        TimedOut | WouldBlock => MdcError::Timeout(e.to_string()),
+        TimedOut | WouldBlock => MdcError::Timeout("no answer".into()),
+        UnexpectedEof => MdcError::Io("connection closed".into()),
         _ => MdcError::Io(e.to_string()),
     }
 }
@@ -128,5 +130,22 @@ impl Session {
             Err(MdcError::Nak { .. }) => Ok(None),
             Err(e) => Err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn a_silent_display_is_described_for_people() {
+        let text = |e: Error| io_err(e).to_string();
+        let closed = std::io::Read::read_exact(&mut std::io::empty(), &mut [0]).unwrap_err();
+        assert_eq!(text(closed), "display unreachable: connection closed");
+        // What reading with a timeout yields on Linux: EAGAIN.
+        let late = Error::from_raw_os_error(11);
+        assert_eq!(late.kind(), ErrorKind::WouldBlock);
+        assert_eq!(text(late), "display unreachable: timed out (no answer)");
     }
 }

@@ -5,12 +5,12 @@
    While there are hits, the page below steps back. */
 import { T } from "./i18n.js";
 import { $, esc } from "./dom.js";
-import { fmtDur, ytThumb } from "./format.js";
+import { songThumb } from "./format.js";
 import { api } from "./api.js";
 import { toast } from "./toast.js";
 import { state } from "./state.js";
 import { closeMenus } from "./menu.js";
-import { DIM_UP_SVG, SVG_PLAY, LI, listIcon } from "./icons.js";
+import { PLUS_SVG, SVG_PLAY, LI, listIcon } from "./icons.js";
 import { songMenuHtml } from "./queue.js";
 import { setListHtml } from "./limit.js";
 import { markPlayingTracks } from "./tracks.js";
@@ -52,13 +52,9 @@ async function loadLibrary(){
 /** Search term; outside "Player" it no longer applies (late answers, typing pause). */
 const query = () => currentPage() === "/listen" ? $("lib-search").value.trim() : "";
 export const searching = () => !!query();
-const thumb = (id, duration) => {
-  const url = ytThumb(id), dur = duration != null ? fmtDur(duration) : "";
-  return '<div class="trk__thumb">'+(url?'<img src="'+esc(url)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">':'')+(dur?'<span class="dur">'+esc(dur)+'</span>':'')+'</div>';
-};
 
 function songRow(t){
-  return '<div class="trk" data-yt="'+esc(t.yt)+'" data-pl="'+esc(t.pl)+'">'+thumb(t.yt, t.duration)+
+  return '<div class="trk" data-yt="'+esc(t.yt)+'" data-pl="'+esc(t.pl)+'">'+songThumb(t.yt, t.duration)+
     '<div class="trk__body">'+
       '<div class="trk__line"><span class="trk__title" role="button" tabindex="0" aria-label="'+esc(T.playTrack(t.title))+'">'+esc(t.title)+'</span></div>'+
       '<span class="trk__meta">'+esc(t.plName)+'</span>'+
@@ -71,13 +67,13 @@ function addMenuHtml(hit){
     return '<button type="button" class="pl-menu__item" role="menuitem" data-ytadd="'+esc(hit.yt_id)+'" data-pl="'+esc(p.id)+'" data-title="'+esc(hit.title)+'"'+(done?' disabled':'')+'>'+esc(p.name)+(done?' ✓':'')+'</button>';
   }).join("");
   return '<div class="pl-menu">'+
-    '<button type="button" class="btn btn--sm" data-menu="add:'+esc(hit.yt_id)+'" aria-haspopup="true" aria-expanded="false" title="'+esc(T.addTo)+'" aria-label="'+esc(T.addTo)+'">'+DIM_UP_SVG+'<span class="only-wide">'+esc(T.addTo)+'</span></button>'+
+    '<button type="button" class="btn btn--sm" data-menu="add:'+esc(hit.yt_id)+'" aria-haspopup="true" aria-expanded="false" title="'+esc(T.addTo)+'" aria-label="'+esc(T.addTo)+'">'+PLUS_SVG+'<span class="only-wide">'+esc(T.addTo)+'</span></button>'+
     '<div class="pl-menu__pop" role="menu">'+(items || '<div class="tracks__empty">'+esc(T.noPlaylists)+'</div>')+'</div>'+
   '</div>';
 }
 function ytRow(h){
   const meta = [h.channel, h.views != null ? T.views(new Intl.NumberFormat(T.locale, { notation: "compact" }).format(h.views)) : ""].filter(Boolean).join(" · ");
-  return '<div class="trk trk--static" data-row="'+esc(h.yt_id)+'">'+thumb(h.yt_id, h.duration)+
+  return '<div class="trk trk--static" data-row="'+esc(h.yt_id)+'">'+songThumb(h.yt_id, h.duration)+
     '<div class="trk__body">'+
       '<div class="trk__line"><span class="trk__title">'+esc(h.title)+'</span></div>'+
       '<span class="trk__meta">'+esc(meta)+'</span>'+
@@ -99,6 +95,7 @@ const empty = (text, cls = "") => '<div class="tracks__empty'+cls+'">'+esc(text)
 
 export function renderSearch(){
   const q = query(), box = $("search-results");
+  const opens = !!q && box.hidden;
   $("layout").hidden = !!q;
   box.hidden = !q;
   $("search-clear").hidden = !q;
@@ -118,6 +115,8 @@ export function renderSearch(){
   const say = [T.found.songs(songs.length), T.found.radio(radio.length)].concat(TV ? [T.found.tv(tv.length + sunrise.length)] : [], YT ? [T.found.youtube(hits.length)] : []).join(", ");
   if ($("search-status").textContent !== say) $("search-status").textContent = say;
   markPlayingTracks();
+  // The player above fills the screen: without this the results would start below its edge.
+  if (opens) $("search").scrollIntoView({ block: "start" });
 }
 
 async function searchYoutube(){

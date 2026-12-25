@@ -442,6 +442,14 @@ Deno.test("html: leaving a page ends its busy state, coming back while it loads 
   await flush();
 });
 
+Deno.test("html: long labels wrap on a phone instead of being cut or widening the page", () => {
+  const css = Deno.readTextFileSync(new URL("../../web/settings/settings.css", import.meta.url));
+  for (const sel of [".cfg-io > .btn", "#sys-login .trk__meta"]) {
+    const at = css.indexOf("  " + sel + "{");
+    eq(at > 0 && css.slice(at, css.indexOf("}", at)).includes("white-space:normal"), true, sel);
+  }
+});
+
 Deno.test("html: what a load hides is hidden from the keyboard too", () => {
   const css = Deno.readTextFileSync(new URL("../../web/settings/settings.css", import.meta.url));
   // visibility:hidden takes an element out of the tab order and out of what a screen reader reads;

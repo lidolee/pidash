@@ -1,8 +1,10 @@
-//! Font choice (Settings → Appearance): one font for the app, one for the wall displays.
+//! Settings → Appearance: one font for the app, one for the wall displays, and the color of the
+//! app ([`Accent`]).
 //! Pages already name it in their HTML ([`page_html`]) so the wrong one never flashes while
 //! loading; open pages switch on `event: appearance` (see [`crate::live`]).
 //! scripts/build-fonts.py builds the files and stylesheets in `web/fonts/`.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use serde::Serialize;
@@ -10,7 +12,7 @@ use serde::Serialize;
 use crate::db::{self, Db};
 
 /// Id (= stylesheet `/fonts/<id>.css`) and the files a page preloads: those of the app and those
-/// of the wall, which always shows Arabic text as well. Without `screens`: app only.
+/// of the wall, which always shows Arabic text as well.
 pub(crate) struct Font {
     pub id: &'static str,
     pub app: &'static [&'static str],
@@ -21,7 +23,7 @@ pub(crate) static FONTS: &[Font] = &[
     Font {
         id: APP,
         app: &["pui-400", "pui-700"],
-        screens: &[],
+        screens: &["pui-500", "pui-700", "Alexandria-Arabic"],
     },
     Font {
         id: "alexandria",
@@ -62,6 +64,21 @@ pub(crate) static FONTS: &[Font] = &[
         app: &["Fustat-Latin"],
         screens: &["Fustat-Latin", "Fustat-Arabic"],
     },
+    Font {
+        id: "onest",
+        app: &["Onest-Latin"],
+        screens: &["Onest-Latin", "Alexandria-Arabic"],
+    },
+    Font {
+        id: "geist",
+        app: &["Geist-Latin"],
+        screens: &["Geist-Latin", "Alexandria-Arabic"],
+    },
+    Font {
+        id: "figtree",
+        app: &["Figtree-Latin"],
+        screens: &["Figtree-Latin", "Alexandria-Arabic"],
+    },
 ];
 
 const APP: &str = "system";
@@ -84,17 +101,68 @@ fn default_in(fonts: &Path) -> &'static str {
 
 pub(crate) const KV_APP: &str = "font_app";
 pub(crate) const KV_SCREENS: &str = "font_screens";
+pub(crate) const KV_ACCENT: &str = "accent";
 
-/// Id of a font that can be chosen for `key`.
-pub(crate) fn known(key: &str, id: &str) -> Option<&'static str> {
-    let font = FONTS.iter().find(|f| f.id == id)?;
-    (key == KV_APP || !font.screens.is_empty()).then_some(font.id)
+/// The color of buttons, switches and markings in the app (`#rrggbb`); empty = the anthracite of
+/// settings.css. That file makes any color readable in both themes.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Accent(Option<u32>);
+
+impl std::str::FromStr for Accent {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, ()> {
+        if s.is_empty() {
+            return Ok(Self(None));
+        }
+        let hex = s.strip_prefix('#').filter(|h| h.len() == 6).ok_or(())?;
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(());
+        }
+        u32::from_str_radix(hex, 16)
+            .map(|c| Self(Some(c)))
+            .map_err(|_| ())
+    }
+}
+
+impl std::fmt::Display for Accent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.map_or(Ok(()), |c| write!(f, "#{c:06x}"))
+    }
+}
+
+impl Serialize for Accent {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl Accent {
+    /// Puts the color into a page of the app, so the default never flashes while loading.
+    pub(crate) fn page(self, html: Cow<'static, str>) -> Cow<'static, str> {
+        match self.0 {
+            None => html,
+            Some(_) => html
+                .replacen(
+                    "<html ",
+                    &format!("<html data-accent style=\"--pick:{self}\" "),
+                    1,
+                )
+                .into(),
+        }
+    }
+}
+
+/// Id of a font that can be chosen.
+pub(crate) fn known(id: &str) -> Option<&'static str> {
+    FONTS.iter().find(|f| f.id == id).map(|f| f.id)
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
 pub struct Appearance {
     pub app: &'static str,
     pub screens: &'static str,
+    pub accent: Accent,
 }
 
 impl Appearance {
@@ -102,11 +170,14 @@ impl Appearance {
     pub(crate) fn of(db: &Db) -> Self {
         let read = |key, default| {
             let id = db::kv_get(db, key);
-            id.and_then(|id| known(key, &id)).unwrap_or(default)
+            id.and_then(|id| known(&id)).unwrap_or(default)
         };
         Self {
             app: read(KV_APP, APP),
             screens: read(KV_SCREENS, screens_default()),
+            accent: db::kv_get(db, KV_ACCENT)
+                .and_then(|c| c.parse().ok())
+                .unwrap_or_default(),
         }
     }
 }
@@ -150,7 +221,7 @@ mod tests {
         assert_eq!(default_in(dir.path()), FREE);
         std::fs::write(dir.path().join("Rleud-Medium.woff2"), "").unwrap();
         assert_eq!(default_in(dir.path()), RLEUD);
-        assert_eq!(known(KV_SCREENS, FREE), Some(FREE));
+        assert_eq!(known(FREE), Some(FREE));
         let wall = std::fs::read_to_string("web/index.html").unwrap();
         let wall = page_html("index.html", &wall, FREE);
         assert!(!wall.contains("Rleud-"));

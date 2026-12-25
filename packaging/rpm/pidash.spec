@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.13.0
+Version:        0.13.1
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -530,6 +530,7 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 %preun
 %systemd_preun pidash.service pidash-bt-autoconnect.service pidash-bt-autoconnect.timer pidash-update.path pidash-update.service pidash-plugins.path pidash-plugins.service pidash-boot-access.service
 %systemd_preun pidash-update-auto.timer pidash-update-auto.service
+%systemd_user_preun geb-route.service geb-snapfeed.service geb-snapclient.service
 
 %postun
 %systemd_postun_with_restart pidash.service
@@ -790,6 +791,15 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Fri Dec 25 2026 PiDash maintainers <noreply@github.com> - 0.13.1-1
+- Player: the large player comes first on its page, the volume is in the header.
+- Appearance: a color of your choice, and the fonts Onest, Geist and Figtree.
+- Sunrise TV: the browser extension updates itself and says why a wall is missing
+  instead of showing an empty window.
+- Next prayer: right on nights when Maghrib or Isha is after midnight.
+- Lamps: a hub that is gone no longer takes the lamps of the other along.
+- Many smaller corrections, see CHANGELOG.md.
+
 * Thu Dec 24 2026 PiDash maintainers <noreply@github.com> - 0.13.0-1
 - First public release.
 - Weather, calendars, lamps, displays, desk and prayer times can be switched off.

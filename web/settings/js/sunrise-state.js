@@ -1,5 +1,5 @@
 /* sunrise-state.js – state of Sunrise TV and commands to it (src/plugins/sunrise.rs), on every page: as
-   long as it is open, the player card, the bar and the volume show and control Sunrise TV instead
+   long as it is open, the player and the volume show and control Sunrise TV instead
    of the music. Card, program guide and channel list: sunrise.js. */
 import { T } from "./i18n.js";
 import { api } from "./api.js";

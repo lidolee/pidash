@@ -175,7 +175,7 @@ pub fn is_fed(feeds: &[&'static str], source: &str) -> bool {
 }
 
 /// File name the engine reports for a running stream. Radio: the station name. A source with a
-/// feed (`fed`): empty (no file title; history and resume ignore it, and `live::nowplaying_dto`
+/// feed (`fed`): empty (no file title; history and resume ignore it, and `now_playing::dto`
 /// asks the source for its title).
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 pub fn stream_file_label(source: &str, fed: bool) -> &'static str {

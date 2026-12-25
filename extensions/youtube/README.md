@@ -47,7 +47,7 @@ and plays it over the house speakers.
   reachable), no cloud.
 - The popup and options page follow the browser language (German, otherwise English; texts in
   `_locales/`). Error messages from PiDash itself arrive in English.
-- If PiDash allows **paired devices only**, the extension needs an **API key**: create one on
+- As soon as PiDash has an **account**, the extension needs an **API key**: create one on
   the PiDash device with `pidash key add` and paste it on the options page. It is stored in
   `chrome.storage.local` (not synced) and sent as `Authorization: Bearer …`. If
   `PIDASH_EXTENSION_IDS` is set on the Pi, the extension ID must be listed as well.

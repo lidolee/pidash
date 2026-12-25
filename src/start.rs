@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::config::Settings;
 use crate::db::{self, Db};
 use crate::setup::Setup;
-use crate::{assets, AppState};
+use crate::{pages, AppState};
 
 const KV: &str = "first_start";
 /// Database just created; [`begin`] decides whether the device is new.
@@ -263,7 +263,7 @@ pub fn at_calendar(db: &Db) -> bool {
 /// `/home`: continues in the wizard until it is finished or closed.
 pub(crate) async fn page_home(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     if step(&state.db) == Step::Done || is_set(&state.db, PAUSED) {
-        return assets::page_app(State(state), headers).await;
+        return pages::page_app(State(state), headers).await;
     }
     Redirect::temporary("/start").into_response()
 }

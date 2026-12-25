@@ -1,23 +1,21 @@
-//! Embedded pages and assets (`web/`): a single table ([`ASSETS`]) served with ETag and
-//! Cache-Control ([`serve_asset`]). Type and cache lifetime follow from the path.
+//! The files of `web/`, embedded in the program: a single table ([`ASSETS`]) served with ETag and
+//! Cache-Control ([`serve_asset`]). Type and cache lifetime follow from the path. The HTML pages
+//! are put together from them in [`crate::pages`].
 //!
 //! The `include_*!` paths are relative to this file: it has to stay directly in `src/`.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use axum::{
     body::{Body, Bytes},
-    extract::{Path, State},
+    extract::Path,
     http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
 use parking_lot::Mutex;
-
-use crate::appearance::{page_html, Appearance, FONTS};
-use crate::{i18n, plugins, AppState};
 
 // ---------- Embedded assets ----------
 
@@ -49,23 +47,26 @@ impl CachePolicy {
 /// so a design change needs a browser reload and no rebuild. Without the variable everything
 /// comes from the embedded bytes (one binary, nothing needed on disk; this matters for the
 /// Pi's read-only root).
-fn dev_dir() -> Option<PathBuf> {
+pub(crate) fn dev_dir() -> Option<PathBuf> {
     crate::env_config::global().dev_static()
 }
 
-/// Weak ETag over the content, computed once per variant and remembered (content never changes
-/// at runtime; the same page exists per language and font). Weak (`W/`) because the resource
-/// is compressed depending on `Accept-Encoding`.
+/// Weak ETag over the content. Weak (`W/`) because the resource is compressed depending on
+/// `Accept-Encoding`.
+pub(crate) fn etag_of(bytes: &[u8]) -> HeaderValue {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    let tag = format!("W/\"{:016x}-{:x}\"", h.finish(), bytes.len());
+    HeaderValue::from_str(&tag).unwrap_or_else(|_| HeaderValue::from_static("W/\"0\""))
+}
+
+/// [`etag_of`] an embedded file, computed once per variant and remembered (content never changes
+/// at runtime; the same page exists per language and font).
 fn etag_for(bytes: &'static [u8]) -> HeaderValue {
     static CACHE: OnceLock<Mutex<HashMap<usize, HeaderValue>>> = OnceLock::new();
     let mut map = CACHE.get_or_init(Default::default).lock();
     map.entry(bytes.as_ptr() as usize)
-        .or_insert_with(|| {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            bytes.hash(&mut h);
-            let tag = format!("W/\"{:016x}-{:x}\"", h.finish(), bytes.len());
-            HeaderValue::from_str(&tag).unwrap_or_else(|_| HeaderValue::from_static("W/\"0\""))
-        })
+        .or_insert_with(|| etag_of(bytes))
         .clone()
 }
 
@@ -83,7 +84,7 @@ pub(crate) fn etag_matches(if_none_match: &str, etag: &str) -> bool {
 /// Serves an embedded asset without copying (`Bytes::from_static`), with ETag and
 /// `Cache-Control`; a matching `If-None-Match` yields an empty 304. In dev mode it is read
 /// from disk with `no-store` (fallback: embedded).
-fn serve_asset(
+pub(crate) fn serve_asset(
     req_headers: &HeaderMap,
     rel: &'static str,
     embedded: &'static [u8],
@@ -100,6 +101,17 @@ fn serve_asset(
         }
     }
     let etag = etag_for(embedded);
+    answer(req_headers, ct, Bytes::from_static(embedded), etag, cache)
+}
+
+/// `body` with its ETag, or an empty 304 if the browser already has it.
+pub(crate) fn answer(
+    req_headers: &HeaderMap,
+    ct: HeaderValue,
+    body: Bytes,
+    etag: HeaderValue,
+    cache: CachePolicy,
+) -> Response {
     let not_modified = req_headers
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
@@ -110,7 +122,7 @@ fn serve_asset(
         *r.status_mut() = StatusCode::NOT_MODIFIED;
         r
     } else {
-        let mut r = Response::new(Body::from(Bytes::from_static(embedded)));
+        let mut r = Response::new(Body::from(body));
         r.headers_mut().insert(header::CONTENT_TYPE, ct);
         r
     };
@@ -142,9 +154,12 @@ static ASSETS: &[(&str, &[u8])] = embed![
     "fonts/alexandria.css",
     "fonts/almarai.css",
     "fonts/estedad.css",
+    "fonts/figtree.css",
     "fonts/fustat.css",
+    "fonts/geist.css",
     "fonts/google-sans.css",
     "fonts/ibm-plex-sans-arabic.css",
+    "fonts/onest.css",
     "fonts/base.css",
     "fonts/preview.css",
     "fonts/rubik.css",
@@ -175,8 +190,8 @@ static ASSETS: &[(&str, &[u8])] = embed![
     "pages/dashboard/video.js",
     "pages/dashboard/warn.js",
     "pages/dashboard/weather.js",
-    "pages/font.js",
     "pages/login/login.js",
+    "pages/look.js",
     "pages/net.js",
     "pages/start/calendar.js",
     "pages/start/devices.js",
@@ -271,7 +286,7 @@ static ASSETS: &[(&str, &[u8])] = embed![
     "vendor/hls.light.min.js",
 ];
 
-fn content_type(rel: &str) -> &'static str {
+pub(crate) fn content_type(rel: &str) -> &'static str {
     match rel.rsplit('.').next().unwrap_or_default() {
         "html" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
@@ -322,98 +337,10 @@ pub(crate) async fn extension_updates(headers: HeaderMap) -> Response {
     (kind, xml).into_response()
 }
 
-/// The wall display: its language is part of the settings.
-pub(crate) async fn page_index(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let lang = st.settings.read().screen_language.clone();
-    html_page(
-        &st,
-        &headers,
-        "index.html",
-        &lang,
-        Appearance::of(&st.db).screens,
-    )
-}
-
-pub(crate) async fn manifest(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let lang = st.settings.read().screen_language.clone();
-    html_page(&st, &headers, "manifest.webmanifest", &lang, "")
-}
-
-/// The document behind all pages of the web app (addresses in router.rs). Its `showPage`
-/// decides which one is visible.
-pub(crate) async fn page_app(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let lang = st.settings.read().language.clone();
-    html_page(
-        &st,
-        &headers,
-        "settings/app.html",
-        &lang,
-        Appearance::of(&st.db).app,
-    )
-}
-
-/// Before login the choice remembered in the browser applies, otherwise the browser's language.
-pub(crate) async fn page_login(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    html_page(&st, &headers, "login.html", "", Appearance::of(&st.db).app)
-}
-
-pub(crate) async fn page_start(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let lang = st.settings.read().language.clone();
-    html_page(
-        &st,
-        &headers,
-        "start.html",
-        &lang,
-        Appearance::of(&st.db).app,
-    )
-}
-
-/// Embedded text file.
-fn embedded(wanted: &str) -> String {
+/// Text of an embedded file.
+pub(crate) fn embedded(wanted: &str) -> String {
     let file = ASSETS.iter().find(|(rel, _)| *rel == wanted);
     String::from_utf8_lossy(file.map_or(&[], |(_, bytes)| bytes)).into_owned()
-}
-
-/// Dev mode: the file from disk, otherwise embedded as in [`serve_asset`], so a forgotten,
-/// empty directory does not produce empty pages.
-fn dev_text(dir: &std::path::Path, rel: &str) -> String {
-    std::fs::read_to_string(dir.join(rel)).unwrap_or_else(|_| embedded(rel))
-}
-
-/// Serves an HTML page in the chosen language ([`i18n::fill`]) and font ([`page_html`]), with
-/// revisioned links ([`with_rev`]). Each variant is built on first use and kept. Empty `lang`
-/// = language of the browser.
-fn html_page(
-    st: &AppState,
-    headers: &HeaderMap,
-    rel: &'static str,
-    lang: &str,
-    font: &'static str,
-) -> Response {
-    type Pages = HashMap<(&'static str, &'static str, &'static str, String), &'static str>;
-    static PAGES: OnceLock<Mutex<Pages>> = OnceLock::new();
-    let lang = i18n::language(lang, headers);
-    let off = st.plugins.off();
-    let build = |read: &dyn Fn(&str) -> String| {
-        let texts = i18n::parse(&read(&format!("settings/js/i18n/{lang}.js")));
-        let html = plugins::page(&read(rel), off);
-        page_html(rel, &i18n::fill(&html, lang, &texts), font)
-    };
-    if let Some(dir) = dev_dir() {
-        let kind = [
-            (header::CONTENT_TYPE, content_type(rel)),
-            (header::CACHE_CONTROL, "no-store"),
-        ];
-        return (kind, build(&|rel| dev_text(&dir, rel))).into_response();
-    }
-    // At most five pages times two languages times eight fonts, and the plugins are fixed
-    // at start-up, so each may live forever.
-    let html = *PAGES
-        .get_or_init(Default::default)
-        .lock()
-        .entry((rel, lang, font, off.into()))
-        .or_insert_with(|| Box::leak(with_rev(&build(&embedded)).into_boxed_str()));
-    serve_asset(headers, rel, html.as_bytes(), CachePolicy::Revalidate)
 }
 
 // ---------- Revision ----------
@@ -460,28 +387,9 @@ fn is_versioned(rel: &str) -> bool {
 
 /// One revision for all files: modules import each other by relative path and so stay within
 /// their revision.
-fn asset_rev() -> &'static str {
+pub(crate) fn asset_rev() -> &'static str {
     static REV: OnceLock<String> = OnceLock::new();
     REV.get_or_init(|| rev_of(is_versioned))
-}
-
-/// Puts the revision into the links of a page. The files contain the plain addresses so that
-/// they work unchanged from disk in dev mode.
-fn with_rev(html: &str) -> String {
-    let fonts = FONTS.iter().map(|f| format!("/fonts/{}.css", f.id));
-    [
-        "/fonts/base.css",
-        "/livetv.js",
-        "/pages/",
-        "/settings/js/",
-        "/settings/settings.css",
-    ]
-    .map(String::from)
-    .into_iter()
-    .chain(fonts)
-    .fold(html.to_string(), |html, path| {
-        html.replace(&format!("\"{path}"), &format!("\"/r/{}{path}", asset_rev()))
-    })
 }
 
 /// `/r/<rev>/<path>`. Another revision is a 404, never today's file: a page from before the
@@ -500,14 +408,6 @@ pub(crate) async fn versioned_asset(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-
-    #[test]
-    fn dev_mode_with_empty_directory_serves_the_embedded_pages() {
-        let dir = std::env::temp_dir().join("pidash-dev-static-does-not-exist");
-        for page in ["login.html", "index.html", "settings/js/i18n/de.js"] {
-            assert!(dev_text(&dir, page).len() > 1000, "{page}");
-        }
-    }
 
     #[test]
     fn etag_comparison_is_weak_and_accepts_lists() {
@@ -559,27 +459,6 @@ pub(crate) mod tests {
             true => cc.into(),
             false => format!("private, {}", cc.trim_start_matches("public, ")),
         }
-    }
-
-    #[tokio::test]
-    async fn html_page_has_etag_no_cache_and_304() {
-        let app = TestApp::new();
-        let r = send(&app.router, build_request(Method::GET, "/", None)).await;
-        assert_eq!(r.status, StatusCode::OK);
-        assert_eq!(r.headers[header::CACHE_CONTROL], "private, no-cache");
-        assert_eq!(r.headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
-        let etag = r.headers[header::ETAG].clone();
-        assert!(etag.to_str().unwrap().starts_with("W/\""));
-
-        let req = build_request(Method::GET, "/", None);
-        let mut req = req;
-        req.headers_mut()
-            .insert(header::IF_NONE_MATCH, etag.clone());
-        let r = send(&app.router, req).await;
-        assert_eq!(r.status, StatusCode::NOT_MODIFIED);
-        assert_eq!(r.headers[header::ETAG], etag);
-        // Security headers also apply to a 304 (layer order).
-        assert_eq!(r.headers[header::X_FRAME_OPTIONS], "DENY");
     }
 
     #[tokio::test]
@@ -654,40 +533,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Every page address serves the same document, which knows exactly these pages: those of the
-    /// core in `router.rs`, and one for each section of a plugin.
-    #[tokio::test]
-    async fn every_page_has_an_address_and_a_section() {
-        let app = TestApp::new();
-        let html = include_str!("../web/settings/app.html");
-        let sections = |html: &str| -> Vec<String> {
-            let parts = html.split("data-path=\"").skip(1);
-            parts
-                .filter_map(|r| r.split('"').next().map(String::from))
-                .collect()
-        };
-        let addresses: Vec<_> = include_str!("router.rs")
-            .lines()
-            .filter(|l| l.contains("get(page_app)") || l.contains("page_home"))
-            .filter_map(|l| l.split('"').nth(1))
-            .collect();
-        let all: Vec<_> = plugins::all().iter().map(|p| p.id()).collect();
-        assert_eq!(sections(&plugins::page(html, &all.join(" "))), addresses);
-        let texts = i18n::parse(include_str!("../web/settings/js/i18n/en.js"));
-        let english = i18n::fill(&plugins::page(html, ""), "en", &texts);
-        for uri in sections(html) {
-            let r = send(&app.router, build_request(Method::GET, &uri, None)).await;
-            assert_eq!(r.status, StatusCode::OK, "{uri}");
-            assert_eq!(r.headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
-            assert_eq!(r.headers[header::CACHE_CONTROL], "private, no-cache");
-            assert_eq!(
-                r.body,
-                serde_json::Value::String(with_rev(&english)),
-                "{uri}"
-            );
-        }
-    }
-
     /// Old bookmarks reach a current page in one step.
     #[tokio::test]
     async fn old_addresses_redirect_temporarily() {
@@ -705,6 +550,9 @@ pub(crate) mod tests {
             ("/settings/multiroom", "/settings/speakers"),
             ("/settings/catalogue", "/devices"),
             ("/settings/automations", "/devices#desk-box"),
+            ("/settings/", "/settings"),
+            ("/settings/prayer/", "/settings/prayer"),
+            ("/devices/", "/devices"),
             ("/profile", "/settings/account"),
             (
                 "/profile?calendar=denied",

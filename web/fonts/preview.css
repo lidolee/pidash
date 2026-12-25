@@ -8,5 +8,11 @@
 @font-face{font-family:"IBM Plex Sans Arabic Preview";font-weight:400 700;font-display:swap;src:url("/fonts/IBMPlexSansArabic-Medium.woff2") format("woff2");size-adjust:97%;ascent-override:81.29%;descent-override:21.80%;line-gap-override:15.46%}
 @font-face{font-family:"Almarai Preview";font-weight:400 700;font-display:swap;src:url("/fonts/Almarai-Preview.woff2") format("woff2");size-adjust:100%;ascent-override:80.80%;descent-override:19.20%;line-gap-override:15.00%}
 @font-face{font-family:"Fustat Preview";font-weight:400 700;font-display:swap;src:url("/fonts/Fustat-Preview.woff2") format("woff2");size-adjust:100%;ascent-override:80.00%;descent-override:20.00%;line-gap-override:15.00%}
+@font-face{font-family:"Onest Preview";font-weight:400 700;font-display:swap;src:url("/fonts/Onest-Preview.woff2") format("woff2");size-adjust:95%;ascent-override:82.72%;descent-override:22.54%;line-gap-override:15.79%}
+@font-face{font-family:"Onest Preview";font-weight:400 700;font-display:swap;src:url("/fonts/Alexandria-Preview.woff2") format("woff2");size-adjust:93%;ascent-override:83.39%;descent-override:24.14%;line-gap-override:16.13%;unicode-range:U+600-6FF}
+@font-face{font-family:"Geist Preview";font-weight:400 700;font-display:swap;src:url("/fonts/Geist-Preview.woff2") format("woff2");size-adjust:95%;ascent-override:82.87%;descent-override:22.39%;line-gap-override:15.79%}
+@font-face{font-family:"Geist Preview";font-weight:400 700;font-display:swap;src:url("/fonts/Alexandria-Preview.woff2") format("woff2");size-adjust:93%;ascent-override:83.39%;descent-override:24.14%;line-gap-override:16.13%;unicode-range:U+600-6FF}
+@font-face{font-family:"Figtree Preview";font-weight:400 700;font-display:swap;src:url("/fonts/Figtree-Preview.woff2") format("woff2");size-adjust:100%;ascent-override:80.00%;descent-override:20.00%;line-gap-override:15.00%}
+@font-face{font-family:"Figtree Preview";font-weight:400 700;font-display:swap;src:url("/fonts/Alexandria-Preview.woff2") format("woff2");size-adjust:93%;ascent-override:83.39%;descent-override:24.14%;line-gap-override:16.13%;unicode-range:U+600-6FF}
 @font-face{font-family:"Rleud Preview";src:url("/fonts/Rleud-Medium.woff2") format("woff2")}
 @font-face{font-family:"Rleud Preview";src:url("/fonts/NotoSansArabic-Preview.woff2") format("woff2");unicode-range:U+600-6FF}

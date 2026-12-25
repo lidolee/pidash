@@ -2073,7 +2073,8 @@ mod assets {
                     .replace("{host}", "localhost")
                     .into_bytes(),
                 false if ct == HTML || rel.ends_with(".webmanifest") => {
-                    let mut text = crate::plugins::page(std::str::from_utf8(&disk).unwrap(), "");
+                    let mut text =
+                        crate::pages::plugin_parts(std::str::from_utf8(&disk).unwrap(), "");
                     // Without the font in the HTML, the wall display uses the free one.
                     if rel == "index.html" {
                         let font = crate::appearance::screens_default();

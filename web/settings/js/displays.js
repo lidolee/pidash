@@ -14,7 +14,7 @@
 import { T, said } from "./i18n.js";
 import { $, esc, fillRange, ytSel } from "./dom.js";
 import { api } from "./api.js";
-import { loadDevices } from "./devices-state.js";
+import { displayEntry, loadDevices } from "./devices-state.js";
 import { openModal } from "./modal.js";
 import { listIcon } from "./icons.js";
 import { setListHtml } from "./limit.js";
@@ -78,7 +78,7 @@ function toggle(d, action, label, on, disabled){
   const id = domId(d, action);
   return '<div class="dev-sl dev-sl--inline">'+
     '<label class="dev-sl__lbl" for="'+esc(id)+'">'+esc(label)+'</label>'+
-    '<label class="ptog disp-tog"><input type="checkbox" id="'+esc(id)+'" data-disp-id="'+esc(d.id)+'" data-disp-action="'+action+'"'+
+    '<label class="ptog"><input type="checkbox" id="'+esc(id)+'" data-disp-id="'+esc(d.id)+'" data-disp-action="'+action+'"'+
       (on ? ' checked' : '')+(disabled ? ' disabled' : '')+'><span class="ptog__sl"></span></label>'+
   '</div>';
 }
@@ -148,8 +148,8 @@ function rowHtml(d){
     '<span class="disp-warn">'+esc(T.disp.restoringSignal)+'</span></span>';
   else if (s) meta = '<span class="trk__meta">'+esc(metaFor(d))+
     (s.power && s.signal === false ? ' · <span class="disp-err">'+esc(T.disp.noSignal)+'</span>' : '')+'</span>';
-  else meta = '<span class="trk__meta disp-err" role="status">'+esc([T.disp.unreachable, said(d, "error")].filter(Boolean).join(" – "))+'</span>';
-  return '<div class="trk dev-row'+(on ? ' dev-row--on' : '')+'" data-disp="'+esc(d.id)+'">'+
+  else meta = '<span class="trk__meta disp-err" role="status">'+esc(said(d, "error") || T.disp.unreachable)+'</span>';
+  return '<div class="trk dev-row" data-disp="'+esc(d.id)+'">'+
     '<div class="dev-thumb'+(on ? ' disp-thumb--on' : '')+'">'+MONITOR+'</div>'+
     '<div class="trk__body">'+
       '<span class="trk__title">'+esc(d.name)+'</span>'+
@@ -273,8 +273,7 @@ function askRemove(d){
     onOk: async () => {
       try {
         const now = await api.get("/api/v1/displays");
-        await api.put("/api/v1/displays?actor=manual", now.filter(x => x.id !== d.id)
-          .map(({ id, name, host, port, display_id, room }) => ({ id, name, host, port, display_id, room })));
+        await api.put("/api/v1/displays?actor=manual", now.filter(x => x.id !== d.id).map(displayEntry));
       } catch(e){ return e.message; }
       await Promise.all([loadDevices(), loadDisplays()]);
       return null;

@@ -1,4 +1,4 @@
-//! Reads and sets the font choice (Settings → Appearance), see [`crate::appearance`].
+//! Reads and sets fonts and color (Settings → Appearance), see [`crate::appearance`].
 
 use std::sync::Arc;
 
@@ -7,7 +7,9 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use super::shared::{declared_actor, ActorParam, JsonBody};
-use crate::appearance::{known, screens_default, Appearance, KV_APP, KV_SCREENS, RLEUD};
+use crate::appearance::{
+    known, screens_default, Accent, Appearance, KV_ACCENT, KV_APP, KV_SCREENS, RLEUD,
+};
 use crate::bus::LiveEvent;
 use crate::error::AppError;
 use crate::{db, AppState};
@@ -39,6 +41,7 @@ async fn api_get(State(state): State<Arc<AppState>>) -> Json<Current> {
 struct Choice {
     app: Option<String>,
     screens: Option<String>,
+    accent: Option<String>,
 }
 
 async fn api_set(
@@ -46,21 +49,23 @@ async fn api_set(
     Query(ap): Query<ActorParam>,
     JsonBody(c): JsonBody<Choice>,
 ) -> Result<Json<Appearance>, AppError> {
-    let check = |key, id: Option<String>, default: Option<&'static str>| match id {
+    let check = |id: Option<String>, default: Option<&'static str>| match id {
         None => Ok(None),
-        Some(id) => known(key, &id)
+        Some(id) => known(&id)
             .or(default.filter(|d| *d == id))
             .map(Some)
             .ok_or_else(|| AppError::BadRequest("unknown font".into())),
     };
     let new = [
-        (KV_APP, check(KV_APP, c.app, None)?),
-        (
-            KV_SCREENS,
-            check(KV_SCREENS, c.screens, Some(screens_default()))?,
-        ),
+        (KV_APP, check(c.app, None)?),
+        (KV_SCREENS, check(c.screens, Some(screens_default()))?),
     ];
+    let accent = c.accent.map(|c| c.parse::<Accent>()).transpose();
+    let accent = accent.map_err(|()| AppError::BadRequest("unknown color".into()))?;
     let before = Appearance::of(&state.db);
+    if let Some(accent) = accent {
+        db::try_kv_set(&state.db, KV_ACCENT, &accent.to_string())?;
+    }
     for (key, id) in new {
         if let Some(id) = id {
             db::try_kv_set(&state.db, key, id)?;
@@ -104,7 +109,7 @@ mod tests {
         let (_, v) = request(&app.router, Method::GET, URI, None).await;
         assert_eq!(
             v,
-            json!({"app": "system", "screens": screens_default(), "rleud": screens_default() == RLEUD})
+            json!({"app": "system", "screens": screens_default(), "accent": "", "rleud": screens_default() == RLEUD})
         );
         let (home, wall) = (page(&app, "/home").await, page(&app, "/").await);
         assert!(
@@ -115,24 +120,18 @@ mod tests {
 
         let mut live = app.state.infra.live.subscribe();
         for f in FONTS {
-            let screens = known(KV_SCREENS, f.id).unwrap_or(screens_default());
-            let body = json!({"app": f.id, "screens": screens});
+            let body = json!({"app": f.id, "screens": f.id});
             let (st, v) = request(&app.router, Method::POST, URI, Some(body.clone())).await;
-            assert_eq!((st, v), (StatusCode::OK, body));
-            // The defaults already apply: no change, no event.
-            if (f.id, screens) != ("system", screens_default()) {
-                let now = Appearance::of(&app.state.db);
-                assert_eq!(live.recv().await.unwrap(), LiveEvent::Appearance(now));
-            }
+            assert_eq!(st, StatusCode::OK);
+            assert_eq!((&v["app"], &v["screens"]), (&body["app"], &body["screens"]));
+            let now = Appearance::of(&app.state.db);
+            assert_eq!(live.recv().await.unwrap(), LiveEvent::Appearance(now));
             for (uri, files) in [
                 ("/home", f.app),
                 ("/login", f.app),
                 ("/start", f.app),
                 ("/", f.screens),
             ] {
-                if uri == "/" && files.is_empty() {
-                    continue; // app-only font: the wall display keeps its own
-                }
                 let html = page(&app, uri).await;
                 assert_eq!(html.matches(".woff2\"").count(), files.len(), "{uri}");
                 assert!(html.contains(&format!("/fonts/{}.css", f.id)), "{uri}");
@@ -159,10 +158,34 @@ mod tests {
         let (_, v) = request(&app.router, Method::GET, URI, None).await;
         assert_eq!(
             v,
-            json!({"app": "alexandria", "screens": screens_default(), "rleud": screens_default() == RLEUD})
+            json!({"app": "alexandria", "screens": screens_default(), "accent": "", "rleud": screens_default() == RLEUD})
         );
         let home = page(&app, "/home").await;
         assert!(home.contains("/fonts/alexandria.css") && !home.contains("pui-"));
+    }
+
+    /// Only pages of the app get the color; the wall display keeps its own.
+    #[tokio::test]
+    async fn color_is_in_the_pages_of_the_app() {
+        let app = TestApp::new();
+        let before = (page(&app, "/home").await, page(&app, "/").await);
+        let set = |c: &str| Some(json!({ "accent": c }));
+        let (st, v) = request(&app.router, Method::POST, URI, set("#0B63CE")).await;
+        assert_eq!((st, &v["accent"]), (StatusCode::OK, &json!("#0b63ce")));
+        for uri in ["/home", "/login", "/start"] {
+            let html = page(&app, uri).await;
+            assert!(
+                html.contains("<html data-accent style=\"--pick:#0b63ce\" "),
+                "{uri}"
+            );
+        }
+        assert_eq!(page(&app, "/").await, before.1);
+        for bad in ["blue", "#12345", "#+12345", "#12345g", "\"><script>"] {
+            let (st, _) = request(&app.router, Method::POST, URI, set(bad)).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        request(&app.router, Method::POST, URI, set("")).await;
+        assert_eq!(page(&app, "/home").await, before.0);
     }
 
     #[tokio::test]
@@ -171,7 +194,6 @@ mod tests {
         for body in [
             json!({"app": "../x"}),
             json!({"app": "rleud"}),
-            json!({"screens": "system"}),
             json!({"screens": "Rubik"}),
             json!({"font": "rubik"}),
         ] {
@@ -189,7 +211,7 @@ mod tests {
         let (_, v) = request(&app.router, Method::GET, URI, None).await;
         assert_eq!(
             v,
-            json!({"app": "system", "screens": "rubik", "rleud": screens_default() == RLEUD})
+            json!({"app": "system", "screens": "rubik", "accent": "", "rleud": screens_default() == RLEUD})
         );
     }
 }

@@ -1,5 +1,6 @@
-/* format.js – pure formatters (time, duration, names, thumbnail URL) without state. */
+/* format.js – pure formatters (time, duration, names, picture of a song) without state. */
 import { T } from "./i18n.js";
+import { esc } from "./dom.js";
 import { ytPicture } from "./titles.js";
 
 export function fmtDur(sec){
@@ -11,6 +12,12 @@ export function ytThumb(t){
   if (t && t.thumb) return t.thumb;                       // backend-provided full URL wins
   const id = t && (typeof t === "string" ? t : t.yt_id);
   return ytPicture(id);
+}
+/** Picture of a song row with its length; `t` as for ytThumb, `attrs` = more for the image. */
+export function songThumb(t, sec, attrs = ""){
+  const url = ytThumb(t);
+  return '<div class="trk__thumb">'+(url ? '<img src="'+esc(url)+'" alt="" loading="lazy" referrerpolicy="no-referrer" '+attrs+'onerror="this.remove()">' : '')+
+    (sec != null ? '<span class="dur">'+fmtDur(sec)+'</span>' : '')+'</div>';
 }
 export function fmtTs(sec){
   const d = new Date(sec*1000), p = n => String(n).padStart(2,"0");

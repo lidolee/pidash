@@ -114,6 +114,8 @@ Deno.test("devices: each one adds only its own parts", async () => {
     manage.show();
     eq(doc.documentElement.dataset.has, want);
     eq(all("[data-remove-device]").map((b) => b.dataset.removeDevice), rows, one);
+    // Under "Your devices" there is always at least one; displays are removed on the page of the devices.
+    eq(all('#devices a[href="/devices#displays-box"]').length, one === "displays" ? 1 : 0, one);
   }
 });
 
@@ -183,6 +185,20 @@ Deno.test("add device: every error has a sentence; the address only where it hel
     }
     $(".pl-modal").click();
   }
+  // After an address typed by hand it stays in its field: to correct it, or to press the button this time.
+  for (const [error, says] of [["button", "not pressed in time"], ["", "Enter an address from your home network"]]) {
+    pair = { hub: "hue", state: "failed", error: "not_found", left: null };
+    await open("hue");
+    await clock.advance(1000);
+    $("#add-address").value = "192.0.2.";
+    pair.error = error;
+    refuse = error ? "" : says;
+    await press(1);
+    await clock.advance(1000);
+    eq($(".pl-modal .pl-modal__text").textContent.includes(says), true, error);
+    eq($("#add-address").getAttribute("value"), "192.0.2.", error);
+    $(".pl-modal").click();
+  }
   refuse = "The lamp service is not running on this device";
   await open("hue");
   eq($(".pl-modal .pl-modal__text").textContent, refuse);
@@ -241,6 +257,7 @@ Deno.test("remove: asks first, then the device disappears", async () => {
   loadApp(doc, "/settings/devices");
   manage.show();
   sent.length = 0;
+  $('[data-remove-device="hue"]').focus();
   $('[data-remove-device="hue"]').click();
   eq(sent, []);
   $(".pl-modal__ok").click();
@@ -248,4 +265,5 @@ Deno.test("remove: asks first, then the device disappears", async () => {
   await flush();
   eq([sent[0].slice(0, 2), doc.documentElement.dataset.has], [["DELETE", "/api/v1/devices/hue"], ""]);
   eq(all("[data-remove-device]").length, 0);
+  eq(doc.activeElement?.id, "page-title", "the button is gone, the focus stays on the page");
 });

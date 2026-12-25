@@ -8,7 +8,8 @@ import { setListHtml } from "./limit.js";
 import { showLoadError } from "./load-error.js";
 import { match } from "./text.js";
 import { fetchRadio, radioLogo } from "./sources.js";
-import { SVG_PLAY, SVG_PAUSE, STAR_SVG, STAR_OUTLINE_SVG, CHEVRON_SVG, EQ_HTML, LI, listIcon } from "./icons.js";
+import { sourceButton } from "./player.js";
+import { STAR_SVG, STAR_OUTLINE_SVG, CHEVRON_SVG, EQ_HTML, LI, listIcon } from "./icons.js";
 
 // A station plays the same way as a playlist (data-play-src sets the source). The star puts it on
 // Home.
@@ -31,9 +32,7 @@ export function radioRow(s){
     '<div class="trk__body"><span class="trk__title">'+esc(s.name)+'</span>'+
     '<span class="trk__meta">'+esc(T.radioMeta)+'</span></div>'+
     (playing ? EQ_HTML : '')+
-    (playing
-      ? '<button type="button" class="btn btn--icon pl-play" data-pl-pause="'+esc(s.id)+'" title="'+T.pause+'" aria-label="'+T.pause+'">'+SVG_PAUSE+'</button>'
-      : '<button type="button" class="btn btn--icon pl-play" data-'+(isCurrent?'pl-resume':'play-src')+'="'+esc(s.id)+'" title="'+T.play+'" aria-label="'+esc(T.play+" "+s.name)+'">'+SVG_PLAY+'</button>')+
+    sourceButton(s.id, isCurrent, playing, T.play+" "+s.name)+
     '<button type="button" class="trk__fav" data-radio-fav="'+esc(s.id)+'" aria-pressed="'+!!s.favorite+'" title="'+esc(s.favorite ? T.favRemove : T.favAdd)+'" aria-label="'+esc(star)+'">'+(s.favorite?STAR_SVG:STAR_OUTLINE_SVG)+'</button>'+
   '</div>';
 }

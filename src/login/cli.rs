@@ -10,9 +10,10 @@ use chrono::DateTime;
 use parking_lot::Mutex;
 use rusqlite::{Connection, OpenFlags};
 
-use super::{
-    clean_name, hash, parse, random_hex, to_json, Kind, State, Stored, KV_KEY, SETUP_CODE,
-};
+use super::clients::{clean_name, Client, Kind};
+use super::rules::SETUP_CODE;
+use super::secret::{hash, random_hex};
+use super::stored::{parse, to_json, State, Stored, KV_KEY};
 use crate::db::{self, Db};
 use crate::error::AppError;
 
@@ -32,11 +33,14 @@ const USAGE: &str = "Usage: pidash key add <name> | pidash key list | pidash key
 /// Runs a management command and returns the exit code; `None`: no command, so run the server.
 pub(crate) fn run(args: &[String]) -> Option<i32> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let Some(answer) = only_told(&args) {
+        return Some(show(answer));
+    }
     let command: fn(&Path, &[&str]) -> Result<String, String> = match args.first() {
         Some(&"setup-code") => return Some(show(setup_code())),
         Some(&"login-reset") => |db, _| reset(db),
         Some(&"key") => |db, args| key(db, args),
-        Some(&("--help" | "-h" | "help")) => return Some(show(Ok(HELP.into()))),
+        Some(&"help") => return Some(show(Ok(HELP.into()))),
         Some(&("--version" | "-V")) => return Some(show(Ok(env!("CARGO_PKG_VERSION").into()))),
         // Otherwise a typo would start a second server with an empty database.
         Some(other) => return Some(show(Err(format!("Unknown command: {other}\n\n{HELP}")))),
@@ -47,6 +51,20 @@ pub(crate) fn run(args: &[String]) -> Option<i32> {
         path = "/var/lib/pidash/broker.db".into();
     }
     Some(show(command(&path, &args[1..])))
+}
+
+/// Arguments that run no command: a question about one, or more than it takes. Whoever asks what
+/// `login-reset` does must not lose the account.
+pub(super) fn only_told(args: &[&str]) -> Option<Result<String, String>> {
+    if args.iter().any(|a| ["--help", "-h"].contains(a)) {
+        return Some(Ok(HELP.into()));
+    }
+    match args {
+        [command @ ("setup-code" | "login-reset"), other, ..] => {
+            Some(Err(format!("{command} takes no {other}\n\n{HELP}")))
+        }
+        _ => None,
+    }
 }
 
 fn show(result: Result<String, String>) -> i32 {
@@ -98,7 +116,13 @@ fn edit<T>(
     path: &Path,
     f: impl FnOnce(Result<Stored, AppError>) -> Result<(Stored, T), AppError>,
 ) -> Result<T, String> {
-    let fail = |e: rusqlite::Error| format!("{}: {e}", path.display());
+    let fail = |e: rusqlite::Error| {
+        use rusqlite::ErrorCode::{CannotOpen, PermissionDenied, ReadOnly};
+        let closed = e.sqlite_error_code();
+        let closed = closed.is_some_and(|c| [CannotOpen, PermissionDenied, ReadOnly].contains(&c));
+        let hint = if closed { "\nIs `sudo` missing?" } else { "" };
+        format!("{}: {e}{hint}", path.display())
+    };
     // Without CREATE: a wrong path is an error, not a new empty database.
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE);
     let conn = conn.map_err(fail)?;
@@ -121,10 +145,7 @@ fn edit<T>(
 pub(super) fn reset(path: &Path) -> Result<String, String> {
     let (had, n, keys) = edit(path, |s| {
         // Unreadable: there may have been an account.
-        let mut s = s.unwrap_or_else(|_| Stored {
-            enabled: true,
-            ..Stored::default()
-        });
+        let mut s = s.unwrap_or_else(|_| Stored::locked());
         let had = !matches!(s.state(), State::Setup { .. });
         let before = s.all().count();
         s.sign_out_all();
@@ -173,11 +194,13 @@ pub(super) fn key(path: &Path, args: &[&str]) -> Result<String, String> {
         ["list"] => edit(path, |s| {
             let s = s?;
             let keys = s.clients.iter().filter(|c| c.kind == Kind::Key);
+            let account = s.state() == State::Account;
             let lines = keys.map(|c| {
                 let day = DateTime::from_timestamp(c.last_used, 0).unwrap_or_default();
-                let wait = match c.undecided {
-                    true => "\tnot active: choose Keep in PiDash (Settings, System)",
-                    false => "",
+                let wait = match (account, c.undecided) {
+                    (false, _) => "\tnot active: create your account, then choose Keep in PiDash",
+                    (true, true) => "\tnot active: choose Keep in PiDash (Settings, Account)",
+                    (true, false) => "",
                 };
                 format!(
                     "{}\t{}\tlast used {}{wait}",
@@ -196,7 +219,7 @@ pub(super) fn key(path: &Path, args: &[&str]) -> Result<String, String> {
         }),
         ["remove", id] => edit(path, |s| {
             let mut s = s?;
-            let known = |c: &&super::Client| c.kind == Kind::Key && c.id.to_string() == *id;
+            let known = |c: &&Client| c.kind == Kind::Key && c.id.to_string() == *id;
             let found = s.clients.iter().find(known).map(|c| c.id);
             let found =
                 found.ok_or_else(|| AppError::NotFound(format!("There is no key {id}.")))?;

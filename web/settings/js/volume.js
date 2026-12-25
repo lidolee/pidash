@@ -1,11 +1,11 @@
-/* volume.js – the volume slider (player bar) and mute.
+/* volume.js – the volume in the header: always the level, expanded the slider and mute.
    While dragging, the finger decides: only the latest value is ever sent, one after another (at
    most every GAP_MS). Messages from the server (SSE) during this time are echoes of older values and
    are only remembered. The server counts again once the last own command is HOLD_MS old, so the
    slider never jumps back.
    As long as Sunrise TV is open, the slider belongs to the TV (sound of the screens). */
 import { T } from "./i18n.js";
-import { $, fillRange } from "./dom.js";
+import { $, closing, fillRange } from "./dom.js";
 import { api } from "./api.js";
 import { toast } from "./toast.js";
 import { state } from "./state.js";
@@ -29,7 +29,7 @@ function paint(v){
   b.title = !v.ok ? T.speakersOffline : v.muted ? T.unmute : T.mute;
   b.setAttribute("aria-label", b.title);
   b.setAttribute("aria-pressed", String(v.ok && v.muted));
-  b.querySelector("path").setAttribute("d", v.ok && !v.muted ? VOL_ON_PATH : VOL_OFF_PATH);
+  for (const i of [b, $("vol-icon")]) i.querySelector("path").setAttribute("d", v.ok && !v.muted ? VOL_ON_PATH : VOL_OFF_PATH);
   el.setAttribute("aria-label", sunriseOpen() ? T.tvVolume : T.volume);
 }
 
@@ -110,6 +110,7 @@ export function initVolume(){
     if (last && !want && !busy && !timer) paint(last);
   });
   connectLists({ sunrise: onSunrise });
+  closing($("volume"));
   $("vol-mute").addEventListener("click", () => {
     if (!sunriseOpen()){ set({ percent: state.vol.percent, muted: !state.vol.muted }); return; }
     const p = state.vol.percent;   // Sunrise TV has no mute, only 0

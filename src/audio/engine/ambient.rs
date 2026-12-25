@@ -128,6 +128,11 @@ impl Engine {
         let mut n = self.sh.now_shared.write();
         n.paused = true;
         n.stalled = false;
+        // Switched while paused (live TV was stopped): the old source is no longer the one shown.
+        if !n.source.is_empty() && n.source != self.list.cur_source {
+            n.source = self.list.cur_source.clone();
+            n.file.clear();
+        }
         // The position stays visible (also after a seek while paused).
         n.position_ms = if self.stream.cur_stream.is_some() {
             0

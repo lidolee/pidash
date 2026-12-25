@@ -3,7 +3,7 @@
    itself reports (GET /api/v1/problems) and what the app cannot load right now. The same is shown
    under Settings → Help. */
 import { T, said } from "./i18n.js";
-import { $, esc, setBoxHtml } from "./dom.js";
+import { $, closing, esc, setBoxHtml } from "./dom.js";
 import { api } from "./api.js";
 import { lists } from "./lists.js";
 import { every } from "./tick.js";
@@ -45,7 +45,5 @@ export function initProblems(){
   loadProblems();
   every(60000, check);
   every(5000, check, () => !online);
-  const box = $("status");
-  document.addEventListener("click", e => { if (box.open && !e.target.closest("#status")) box.open = false; });
-  box.addEventListener("keydown", e => { if (e.key === "Escape" && box.open){ box.open = false; $("apistatus").focus(); } });
+  closing($("status"));
 }

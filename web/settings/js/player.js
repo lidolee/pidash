@@ -1,5 +1,5 @@
-/* player.js – the player: the card on Home and the bar at the bottom of every page show the same
-   state (state.np). Transport, time slider, source changes (shown at once, reverted on error),
+/* player.js – the player (on Home and at the top of its own page) and the pause button in the header
+   show the same state (state.np). Transport, time slider, source changes (shown at once, reverted on error),
    single songs, keyboard shortcuts. The lists learn about it only through lists.js. */
 import { T } from "./i18n.js";
 import { $, fillRange, esc } from "./dom.js";
@@ -14,6 +14,7 @@ import { DUR_CACHE, PENDING_T, wantsTitle, displayTitle, fetchTitle, ytPicture }
 import { loadAmbient, setAmbient, syncToggles, cancelPolls, paintSourceName, nameSource } from "./ambient.js";
 import { lists, connectLists } from "./lists.js";
 import { onQueueRev, onStopAfter } from "./queue.js";
+import { rowState } from "./tv.js";
 
 /** Show play/pause everywhere at once (buttons, source, list rows from the cache). */
 function paintPlayState(){
@@ -28,6 +29,7 @@ function paintPlayState(){
   const np = state.np;
   $("np-sub").textContent = tv ? sunriseStatus() : np.event ? (paused ? T.callToPrayer : T.callContinues)
     : np.stalled && !paused ? T.reconnecting
+    : np.livetv && !np.livetv.hls_url && !paused ? rowState(np.livetv.id).text
     : np.track != null && np.tracks != null ? T.track({ n: np.track, all: np.tracks }) : "";
   paintSourceName();
 }
@@ -57,6 +59,12 @@ export async function playSource(id){
   await loadAmbient(); syncToggles();
   lists.reload(); loadNowPlaying();
 }
+/** Play, pause or resume for the row of a source; the clicks are in player-clicks.js. */
+export function sourceButton(id, current, playing, label = T.play){
+  return playing
+    ? '<button type="button" class="btn btn--icon pl-play" data-pl-pause="'+esc(id)+'" title="'+T.pause+'" aria-label="'+T.pause+'">'+SVG_PAUSE+'</button>'
+    : '<button type="button" class="btn btn--icon pl-play" data-'+(current ? 'pl-resume' : 'play-src')+'="'+esc(id)+'" title="'+T.play+'" aria-label="'+esc(label)+'">'+SVG_PLAY+'</button>';
+}
 /** Play the song of a row (playlist, favorites, history, search, preview in the player). */
 export async function playTrack(row){
   if (!row || row._busy || row.hasAttribute("data-noplay")) return;
@@ -79,10 +87,12 @@ export async function loadNowPlaying(){
   applyNowPlaying(d);
 }
 
+/** Name the API gives the music file of the device (src/now_playing.rs). */
+const LOCAL_TITLE = "Local ambient";
 let title = "";   // of the music, even while Sunrise TV is in front
 function paintTitle(text){
   title = text;
-  for (const id of ["np-title", "mp-title"]) $(id).textContent = (sunriseOpen() ? sunriseTitle() : title) || "–";
+  $("np-title").textContent = (sunriseOpen() ? sunriseTitle() : title) || "–";
 }
 let lastNpKey = null;
 
@@ -99,7 +109,7 @@ export function applyNowPlaying(data){
   let npId = (np.yt_id || "").trim();
   if (!npId){ const base = (np.file || np.title || "").replace(/\.[a-z0-9]+$/i,""); if (/^[A-Za-z0-9_-]{11}$/.test(base)) npId = base; }
   // Radio: the current song; the station is already shown above it.
-  paintTitle(npId ? displayTitle(npId, np.title) : np.stream_title || np.title);
+  paintTitle(npId ? displayTitle(npId, np.title) : np.stream_title || (np.title === LOCAL_TITLE ? T.localAmbient : np.title));
   if (wantsTitle(npId, np.title)){
     PENDING_T.add(npId);
     fetchTitle(npId).then(t => { if (state.np === np) paintTitle(t || displayTitle(npId, np.title)); })
@@ -114,6 +124,7 @@ export function applyNowPlaying(data){
   // Set the picture only when the song changes (it would reload every time). A broken one removes itself.
   state.npImg = np.livetv ? np.livetv.poster_url || "" : isRadio() ? radioLogo(np.source || state.amb.source) : npId ? ytPicture(npId) : ytThumb(np);
   paintFrame();
+  dispatchEvent(new Event("pidash:nowplaying"));
   onQueueRev(np.queue_rev);
   onStopAfter(np.stop_after_current);
   syncToggles();
@@ -133,10 +144,10 @@ function paintFrame(){
     state.npThumb = key;
     const logo = url.includes("/logo-") ? ' class="logo"' : "";
     const img = url ? '<img src="'+esc(url)+'"'+logo+' alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : "";
-    for (const id of ["np-thumb", "mp-thumb"]) $(id).innerHTML = '<span class="pg">'+(tv ? LI.tv : LI.music)+'</span>' + img;
+    $("np-thumb").innerHTML = '<span class="pg">'+(tv ? LI.tv : LI.music)+'</span>' + img;
   }
   $("np-seekwrap").style.visibility = !tv && seekState.dur > 0 ? "" : "hidden";
-  for (const id of ["mp-prev", "mp-next", "np-prev", "np-next"]) $(id).disabled = tv || isRadio() || !!state.np.livetv;
+  for (const id of ["np-prev", "np-next"]) $(id).disabled = tv || isRadio() || !!state.np.livetv;
   renderSeek();
 }
 /** Sunrise TV opened or closed, or something else is on. */
@@ -151,8 +162,6 @@ function seekNow(){
 }
 function renderSeek(){
   const on = seekState.dur > 0 && !sunriseOpen(), pos = seekNow();
-  $("mp-fill").style.width = on ? (Math.min(1, pos / seekState.dur) * 100).toFixed(2) + "%" : "0%";
-  $("mp-time").textContent = on ? fmtDur(pos) + " / " + fmtDur(seekState.dur) : "";
   if (!on || seekState.dragging) return;
   const el = $("np-seek");
   el.max = String(Math.round(seekState.dur));
@@ -200,18 +209,16 @@ function onKey(e){
   }
 }
 
-/** Wires up the time slider, the buttons (card and bar) and the keyboard. */
+/** Wires up the time slider, the buttons and the keyboard. */
 export function initPlayer(){
   connectLists({ sunrise: onSunrise });
   every(1000, renderSeek, () => seekState.dur > 0 && !seekState.paused);
   const el = $("np-seek");
   el.addEventListener("input", () => { seekState.dragging = true; $("np-cur").textContent = fmtDur(+el.value); fillRange(el); });
   el.addEventListener("change", () => { seekState.dragging = false; seekTo(+el.value); });
-  for (const p of ["np", "mp"]){
-    $(p+"-prev").addEventListener("click", () => skip("prev"));
-    $(p+"-next").addEventListener("click", () => skip("next"));
-    $(p+"-play").addEventListener("click", togglePaused);
-  }
+  $("np-prev").addEventListener("click", () => skip("prev"));
+  $("np-next").addEventListener("click", () => skip("next"));
+  for (const id of ["np-play", "mp-play"]) $(id).addEventListener("click", togglePaused);
   $("np-stop").addEventListener("click", stopAll);
   $("np-shuffle").addEventListener("click", async ()=>{
     const prev = !!state.amb.shuffle;

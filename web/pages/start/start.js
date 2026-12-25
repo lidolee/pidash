@@ -6,7 +6,7 @@ import { api } from "../../settings/js/api.js";
 import { $ } from "../../settings/js/dom.js";
 import { T } from "../../settings/js/i18n.js";
 import { openModal } from "../../settings/js/modal.js";
-import { isOff, STEPS } from "../../settings/js/plugins.js";
+import { STEPS } from "../../settings/js/plugins.js";
 import { fail, flow, LINKS, run, START } from "./flow.js";
 import { initLang, saveLanguage } from "../../settings/js/lang.js";
 import * as calendar from "./calendar.js";

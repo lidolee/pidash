@@ -7,9 +7,9 @@ const ZDF = "/de/home/linearplayer/SV09007/ZDF%20HD", GUIDE = "/de/epg/initial",
 
 function same(a, b, msg) { if (a !== b) throw new Error(msg + ": " + a + " instead of " + b); }
 
-/** A screen playing ZDF. */
-async function screen() {
-  const w = { t: 1_797_990_000_000, rev: 1 }, timers = [], on = [];
+/** A screen playing ZDF. `answer`: what the background says instead of the state. */
+async function screen(answer = null) {
+  const w = { t: 1_797_990_000_000, rev: 1, answer }, timers = [], on = [];
   const listen = (type, fn) => on.push([type, fn]);
   const fire = (type, e = {}) => { for (const [t, fn] of on) if (t === type) fn({ isTrusted: true, ...e }); };
   const element = tag => ({ tag, style: {}, on: {}, append() {}, addEventListener(t, fn) { this.on[t] = fn; }, contentWindow: { postMessage() {} } });
@@ -37,8 +37,8 @@ async function screen() {
     setTimeout: (fn, ms) => timers.push({ at: w.t + ms, fn }),
     setInterval: (fn, every) => timers.push({ at: w.t + every, every, fn }),
     clearInterval() {},
-    chrome: { runtime: { sendMessage: m => Promise.resolve(m.type === "sync"
-      ? { state: { open: 1, rev: w.rev, path: ZDF, paused: false, pos: null, at: w.t, volume: 100, now: w.t }, sent: false, rtt: 2, offset: 0, server: SERVER } : true) } },
+    chrome: { i18n: { getMessage: k => k }, runtime: { sendMessage: m => Promise.resolve(m.type === "sync"
+      ? w.answer ?? { state: { open: 1, rev: w.rev, path: ZDF, paused: false, pos: null, at: w.t, volume: 100, now: w.t }, sent: false, rtt: 2, offset: 0, server: SERVER } : true) } },
   };
   env.globalThis = env;
   new Function("env", `with (env) { ${code} }`)(env);
@@ -54,9 +54,17 @@ async function screen() {
       for (let i = 0; i < 20; i++) await Promise.resolve();
     }
   };
+  /** The sentence that covers the page, if any. */
+  s.notice = () => made.find(e => e.textContent && e.style.display === "flex")?.textContent ?? "";
+  if (answer !== null) return s;
   await s.run(1000);
-  const [box, inner, pane] = made;
-  fire("message", { source: inner.contentWindow, origin: SERVER, data: { pidash: "frame", x: 10, y: 10, w: 800, h: 450, radius: 4 } });
+  const [inner, box, pane] = ["iframe", "div", "div"].map((tag, i) => made.filter(e => e.tag === tag && !("textContent" in e))[i === 2 ? 1 : 0]);
+  s.inner = inner;
+  same(s.notice() + inner.style.cssText.endsWith("opacity:0"), "waittrue", "nothing blank while the wall loads");
+  const report = () => fire("message", { source: inner.contentWindow, origin: SERVER, data: { pidash: "frame", x: 10, y: 10, w: 800, h: 450, radius: 4 } });
+  s.report = report;
+  report();
+  timers.push({ at: w.t + 5000, every: 5000, fn: () => s.mute || report() });
   await s.run(400);
   /** Does the frame cover the page? */
   s.framed = () => box.style.display !== "none" && !document.fullscreenElement;
@@ -121,4 +129,44 @@ Deno.test("channel changed, also in PiDash: the frame comes back at once", async
   s.w.rev = 2;
   await s.run(1000);
   same(s.framed(), true, "new state");
+});
+
+Deno.test("the wall does not load in the frame: a sentence instead of a white page, and it comes back", async () => {
+  const s = await screen();
+  same(s.notice(), "", "playing");
+  s.mute = true; s.inner.src = "";
+  await s.run(19_000); same(s.notice(), "", "one report late");
+  await s.run(7_000); same(s.notice(), "silent", "says so");
+  same([s.inner.src, s.inner.style.opacity].join(), SERVER + "/?sunrise=1,0", "loads again, Chrome's error page hidden");
+  s.inner.src = ""; await s.run(21_000); same(s.inner.src, SERVER + "/?sunrise=1", "and again");
+  s.mute = false; await s.run(6_000);
+  same([s.notice(), s.inner.style.opacity].join(), ",", "back");
+});
+
+Deno.test("in the background the wall is slow: no reload", async () => {
+  const s = await screen();
+  s.mute = true; s.inner.src = ""; s.document.hidden = true;
+  await s.run(120_000); same(s.notice() + s.inner.src, "", "left alone");
+});
+
+Deno.test("refused or no answer from the start: it says so until it works", async () => {
+  for (const [answer, early, late] of [[{ denied: true }, "wait", "denied"], [{ down: true }, "wait", "down"]]) {
+    const s = await screen(answer);
+    await s.run(1000); same(s.notice(), early, "at first");
+    await s.run(11_000); same(s.notice(), late, "then");
+    s.w.answer = null; await s.run(1000); same(s.notice(), "wait", "the wall loads");
+  }
+});
+
+Deno.test("refused later: it says so and goes on once the proof counts again", async () => {
+  const s = await screen();
+  s.w.answer = { denied: true }; await s.run(5000); same(s.notice(), "denied", "refused");
+  s.w.answer = null; await s.run(1000); same(s.notice(), "", "again");
+});
+
+Deno.test("a Sunrise TV the user opened is never covered", async () => {
+  for (const answer of [{ off: true }, undefined]) {
+    const s = await screen(answer ?? false);
+    await s.run(30_000); same(s.notice(), "", "untouched");
+  }
 });

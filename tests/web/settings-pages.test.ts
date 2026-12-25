@@ -10,12 +10,14 @@ const gets: string[] = [];
 const store: Record<string, string> = {};
 let answer: (url: string, method: string, body: unknown) => unknown = () => ({});
 Date.now = () => clock.now;
+const onNowPlaying: (() => void)[] = [];
 setGlobals({
   document: doc,
   location: { pathname: "/home", hash: "" },
   innerWidth: 1280,
   innerHeight: 800,
-  addEventListener() {},
+  addEventListener: (t: string, fn: () => void) => { if (t === "pidash:nowplaying") onNowPlaying.push(fn); },
+  dispatchEvent: (e: Event) => { if (e.type === "pidash:nowplaying") onNowPlaying.forEach((fn) => fn()); return true; },
   localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => store[k] = v },
   setTimeout: clock.setTimeout,
   clearTimeout: clock.clear,
@@ -116,6 +118,27 @@ Deno.test("search: one field finds songs, radio, TV and YouTube; every result ha
 
   $("#search-clear").click();
   eq([$("#layout").hidden, $("#search-results").hidden, field.value], [false, true, ""], "cleared");
+});
+
+Deno.test("search: the first results bring the field to the top once, the player above fills the screen", async () => {
+  searchPage("/listen");
+  answer = (u) => SEARCH[u] ?? {};
+  let moved = 0;
+  $("#search").scrollIntoView = () => moved++;
+  type("jazz");
+  await clock.advance(150);
+  type("jazz at");
+  await clock.advance(700);
+  eq(moved, 1);
+  $("#search-clear").click();
+  eq(moved, 1, "cleared: the page stays");
+  const css = Deno.readTextFileSync(new URL("../../web/settings/settings.css", import.meta.url));
+  eq(css.includes("#search:has(> .search-res:not([hidden]))"), true, "few results: still room to scroll");
+});
+
+Deno.test("header on the phone: the count of problems leaves room for the logo", () => {
+  const css = Deno.readTextFileSync(new URL("../../web/settings/settings.css", import.meta.url));
+  eq(/^ *\.gh-apistatus \.pd-status__label\{position:absolute;width:1px/m.test(css), true, "only read out");
 });
 
 Deno.test("search: long groups are shortened", async () => {
@@ -463,6 +486,13 @@ Deno.test("test button: while the call plays it shows and is named 'Stop', then 
   b().click();
   await clock.advance(150_000);
   eq(name(), test, "ended");
+  b().click();
+  await flush();
+  applyNowPlaying({ event: "asr", event_test: true });
+  await clock.advance(200_000);
+  eq(name(), stop, "a long call still plays");
+  applyNowPlaying({ event: null, event_test: false });
+  eq(name(), test, "over, or stopped elsewhere");
   answer = () => new Fail(500);
   b().click();
   await flush();
@@ -623,6 +653,12 @@ Deno.test("displays: dragging, a short failure and an overtaken poll", async () 
   late(server());
   await poll;
   eq(at("mute").hasAttribute("checked"), true, "mute does not jump back");
+  // Off or gone: the reason once, not "Not reachable – display unreachable".
+  const gone = (o = {}) => (answer = () => [{ id: "d", name: "Left", ...o }], loadDisplays());
+  await gone({ error: "display unreachable: connection closed" });
+  eq($("#displays .disp-err").textContent, "display unreachable: connection closed");
+  await gone();
+  eq($("#displays .disp-err").textContent, "Not reachable");
 });
 
 Deno.test("settings: typing and pending changes survive saving; 'Saved' disappears", async () => {
@@ -680,7 +716,7 @@ Deno.test("Live TV: if the start fails, the old source applies again", async () 
   eq([state.amb.source, state.np.paused, !!doc.querySelector(".fav--on")], ["p", true, false], "back");
 });
 
-Deno.test("Sunrise TV: card and bar show and control it on every page, then the music again", async () => {
+Deno.test("Sunrise TV: player and header show and control it on every page, then the music again", async () => {
   loadApp(doc, "/home");
   // deno-lint-ignore no-explicit-any
   let s: any = { open: null, screens: 1, volume: 60, paused: false, pos: 1, playing: {} };
@@ -699,13 +735,13 @@ Deno.test("Sunrise TV: card and bar show and control it on every page, then the 
   applyVolumeSnapshot({ bt_percent: 20, bt_ok: true });
   applyNowPlaying({ source: "radio:a", title: "Station", stream_title: "Song", paused: true });
   await flush();
-  const bar = () => [$("#mp-src").textContent, $("#mp-title").textContent, $("#mp-play").title, $("#vol").value];
-  const music = ["Station · paused", "Song", "Play", 20];
+  const bar = () => [$("#np-eyebrow").textContent, $("#np-title").textContent, $("#mp-play").title, $("#vol").value];
+  const music = ["Station", "Song", "Play", 20];
   eq(bar(), music, "radio with the current song");
   s = { ...s, open: 1, playing: { channel: "SV1", name: "SRF 1", title: "Tagesschau", live: true } };
   await loadSunrise();
   eq(bar(), ["Sunrise TV · SRF 1", "Tagesschau", "Pause", 60]);
-  eq(["mp-prev", "mp-next", "np-shuffle", "np-loop"].map((id) => $("#" + id).disabled), [true, true, true, true]);
+  eq(["np-prev", "np-next", "np-shuffle", "np-loop"].map((id) => $("#" + id).disabled), [true, true, true, true]);
   applyVolumeSnapshot({ bt_percent: 25, bt_ok: true });
   applyNowPlaying({ source: "radio:a", title: "Station", stream_title: "Song", paused: true });
   eq(bar().slice(1), ["Tagesschau", "Pause", 60], "the music reports in the background");

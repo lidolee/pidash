@@ -8,7 +8,7 @@ stylesheet, `web/pages/dashboard/dashboard.css`.
 
 - White background and **anthracite** as the only accent, reversed in the dark theme. Green means "running" and nothing else.
 - Corners have a radius of 4 px.
-- Titles, navigation, player bar and tiles are in the HTML from the start, so nothing jumps while loading.
+- Titles, navigation, player and tiles are in the HTML from the start, so nothing jumps while loading.
   `tests/web/settings-html.test.ts` keeps them in line with the modules.
 - A list never pushes what is below it. Until it is there, the rest of the page stays hidden, for 1 s; after that the
   list keeps the height it had on the last visit, and on a first visit the rest waits for it for up to 5 s
@@ -31,6 +31,11 @@ stylesheet, `web/pages/dashboard/dashboard.css`.
 
 Use the tokens for sizes and spacing. Exceptions are drawn dimensions such as icons and slider tracks. No `style="…"` in the markup except for
 calculated values such as the width of a bar.
+
+## Color
+
+Buttons, switches and markings use only the `--accent-*` tokens. Under Settings → Appearance another color can replace the anthracite of the app;
+`settings.css` adjusts its lightness so that it stays readable in both themes. The wall displays keep their own colors.
 
 ## Fonts
 

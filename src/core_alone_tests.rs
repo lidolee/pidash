@@ -223,6 +223,9 @@ const DIFFERENT: &[(&str, &str, &str)] = &[
 #[tokio::test]
 async fn the_core_api_answers_as_with_every_plugin_on() {
     let (on, off) = (TestApp::new(), bare());
+    crate::test_support::far_from_busy(&on.state);
+    let place = on.state.settings.read().clone();
+    *off.state.settings.write() = place;
     let (mut compared, mut seen) = (0, BTreeSet::new());
     for (method, pattern) in core_routes() {
         let skipped = NOT_COMPARED.iter().any(|(route, _)| *route == pattern);
@@ -232,6 +235,10 @@ async fn the_core_api_answers_as_with_every_plugin_on() {
         let path = concrete(&pattern);
         let mut with = request(&on.router, Method::GET, &path, None).await;
         let mut without = request(&off.router, Method::GET, &path, None).await;
+        for answer in [&mut with.1, &mut without.1] {
+            // The time of the request: the second may change between the two.
+            answer.as_object_mut().map(|o| o.remove("server_epoch"));
+        }
         for (i, (_, field, _)) in DIFFERENT.iter().enumerate() {
             if DIFFERENT[i].0 != pattern {
                 continue;

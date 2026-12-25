@@ -100,7 +100,8 @@ function setFlow(f){
 function askLink(id, value){
   const g = t.guides[id];
   openModal({
-    title: id === "other" ? t.askOther : t.askTitle(NAMES[id]), steps: g.steps, warn: g.warn,
+    title: id === "other" ? t.askOther : t.askTitle(NAMES[id]),
+    text: data[id] === false ? t.askNoSignIn(NAMES[id]) : "", steps: g.steps, warn: g.warn,
     field: { label: t.askLabel, value, placeholder: id === "apple" ? "webcal://…" : "https://…", required: t.askEmpty },
     okLabel: t.askOk,
     onOk: async url => {

@@ -1,5 +1,9 @@
 //! Supervisor tests with a fake yt-dlp and a fake ffmpeg (same pattern as `downloader.rs`).
 
+use std::time::Instant;
+
+use super::running::{after_exit, After};
+use super::supervisor::{resolve_retry_delay, RESOLVE_RETRIES};
 use super::*;
 use crate::test_support::write_script;
 use crate::tools::ytgate::error_kind;
@@ -870,4 +874,35 @@ async fn play_at_the_end_of_a_video_starts_from_the_beginning() {
     f.click();
     wait_until("once more", || f.count("pids") >= 2).await;
     assert!(f.ended.lock().is_empty(), "not ended");
+}
+
+/// An engine that never reports the end does not keep a finished video forever. Time in which it
+/// holds the audio (pause, adhan) does not count.
+#[tokio::test]
+async fn end_of_video_does_not_wait_for_the_engine_forever() {
+    let f = Fixture::start_timed(
+        true,
+        Timing {
+            finish_timeout: Duration::from_millis(400),
+            ..timing()
+        },
+    );
+    f.ctl("live", "false");
+    f.ctl("mode", "end");
+    f.play();
+    wait_until("channel ready", || {
+        f.live.status().is_some_and(|s| s.generation > 0)
+    })
+    .await;
+    let (gen, _rx) = f.live.feed().take().expect("channel");
+    f.live.feed().set_held(gen, true);
+    wait_until("ffmpeg exited", || {
+        !f.pids().is_empty() && !zombie_or_alive(f.pids()[0])
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert!(f.ended.lock().is_empty(), "held");
+    f.live.feed().set_held(gen, false);
+    wait_until("given up", || !f.ended.lock().is_empty()).await;
+    wait_until("cleaned up", || !f.root.join("hls").join(PLAYLIST).exists()).await;
 }

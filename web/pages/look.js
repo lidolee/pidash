@@ -1,5 +1,5 @@
-/* font.js – changes the font of an open page (app and wall). On load it is already in the HTML
-   (src/api/appearance.rs). */
+/* look.js – changes the font (app and wall) and the color (app) of a page that is open. A page that
+   loads has both in its HTML already (src/appearance.rs). */
 const sheets=()=>[...document.querySelectorAll("link[data-font]")];
 
 /** `id` = id of the font; null = the wall's built-in one. The old font stays until the new
@@ -13,4 +13,11 @@ export function useFont(id){
   link.onload=()=>{ const all=sheets(); all.slice(0,all.indexOf(link)).forEach(l=>l.remove()); };
   link.onerror=()=>link.remove();
   document.head.append(link);
+}
+
+/** Color of the app, "#rrggbb" or "" for the default (settings.css). */
+export function useAccent(color){
+  const root=document.documentElement;
+  root.toggleAttribute("data-accent",!!color);
+  if(color) root.style.setProperty("--pick",color); else root.style.removeProperty("--pick");
 }

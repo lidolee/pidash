@@ -29,13 +29,26 @@ PiDash serves the packed extension itself: `/ext/pidash-tv/updates.xml` and
 ```
 
 `192.0.2.10` stands for your PiDash, by address or by name, exactly as the screen opens it. The
-extension has no fixed address of its own, so `override_update_url` is needed for updates. The two
+extension has no fixed address of its own, so `override_update_url` is needed for updates; without it (or with
+`ExtensionInstallForcelist`) a screen keeps its first version forever. The two
 `runtime_…` lines are optional: they limit the extension to this one PiDash.
 
 The last two policies let the Sunrise page load the wall (http, home network) as its frame. Without
 them the frame stays empty.
 
-After a change: raise `version` in the manifest, run `scripts/pack-extension-tv.sh`.
+After a change: raise `version` in the manifest, run `scripts/pack-extension-tv.sh`. It also writes the version into
+`updates.xml`; do not change that by hand, Chrome would keep fetching a version that is not there.
+
+## Updates
+
+Browsers on the screens run for weeks, and Chrome replaces an extension only while it is idle. So the extension
+helps: once an hour `wall.js` tells PiDash its version (`POST /api/v1/sunrise/extension`). If PiDash serves a newer
+one, `background.js` asks Chrome to fetch it (Chrome allows that every five hours, and looks by itself about as often) and
+reloads itself as soon as the Sunrise window is closed. The wall page is not reloaded: it gets the new `wall.js`.
+
+Versions before 1.4.4 do not do this. If one is refused because it knows no proof, or a screen reports an old version for
+half a day, PiDash lists it as a problem: “Sunrise TV on …: the browser extension is out of date.” Restarting the browser
+on that screen helps.
 
 ## Install by hand (once per screen)
 
@@ -60,7 +73,11 @@ After a change: raise `version` in the manifest, run `scripts/pack-extension-tv.
   recording at the same point, a channel live. It also closes it when it plays something itself.
 - Chrome sends no PiDash cookie into that frame. `wall.js` therefore fetches a proof for the
   frame, and `background.js` adds it as a header to the frame's requests to PiDash, in that
-  tab only. It is kept in memory, allows showing only, and ends with the screen's session.
+  tab only. It is kept in memory, allows showing only, and ends with the screen's session. Without a proof the
+  window does not open, and `wall.js` tries again every minute. If PiDash refuses it later, `background.js` gets a new one
+  from the wall or closes the window: the wall then shows how to pair the screen.
+- The window is never blank: while the wall is missing, one sentence covers the page and says why, and the
+  frame is loaded again every 20 s.
 
 ## Permissions
 
@@ -70,6 +87,7 @@ After a change: raise `version` in the manifest, run `scripts/pack-extension-tv.
 - `https://www.sunrisetv.ch/*`: the TV page itself.
 - `declarativeNetRequestWithHostAccess`: the header for the frame. It gives no access beyond
   the sites above.
+- `scripting`: puts the new `wall.js` into the open wall after an update.
 - `storage`: which window belongs to PiDash.
 
 It has no access to cookies, history or other https sites.

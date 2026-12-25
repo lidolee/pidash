@@ -28,10 +28,10 @@ use self::view::{channel, title_of};
 use super::{Backup, Plugin, Task};
 use crate::db::{self, DbResult};
 use crate::error::AppError;
-use crate::live::{self, Part};
 use crate::media::feed::Feed;
 use crate::media::pipeline::{hls_file, Alongside, Pipeline, Timing, Want, PLAYLIST};
 use crate::media::MediaSource;
+use crate::now_playing::{self, Part};
 use crate::tools::Tools;
 use crate::{playback, AppState};
 
@@ -191,7 +191,7 @@ impl Plugin for LiveTv {
         let part = self
             .tv
             .dto(&state.db, &source, now_ms, state.output.delay_ms());
-        part.and_then(|p| live::part(&p))
+        part.and_then(|p| now_playing::part(&p))
     }
 }
 

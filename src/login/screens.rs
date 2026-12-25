@@ -4,10 +4,16 @@
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
-use super::{hash, random, random_hex};
+use axum::http::{HeaderMap, HeaderValue};
+
+use super::clients::{clean_name, Kind};
+use super::cookies::{cookie, cookies, session_cookie, SCREEN_COOKIE};
+use super::secret::{hash, random, random_hex};
+use super::stored::State;
+use super::Gate;
 use crate::error::AppError;
 
-pub(super) const TTL: Duration = Duration::from_secs(600);
+const TTL: Duration = Duration::from_secs(600);
 /// One device cannot displace the codes of others.
 const PER_IP: usize = 3;
 /// Few, otherwise a typo by the owner could easily hit someone else's code.
@@ -83,6 +89,70 @@ impl Screens {
         let i = self.0.iter().position(|w| w.code == code)?;
         let w = self.0.remove(i);
         Some((w.hash, w.ip))
+    }
+}
+
+impl Gate {
+    /// Code to display, its lifetime, and the cookie for the browser.
+    pub(crate) fn screen_begin(
+        &self,
+        ip: IpAddr,
+    ) -> Result<(String, Duration, Option<HeaderValue>), AppError> {
+        if self.state() != State::Account {
+            let first = "Create your PiDash account first.";
+            return Err(AppError::Conflict(first.into()));
+        }
+        let (code, secret) = self.screens.lock().begin(ip, Instant::now())?;
+        let cookie = cookie(SCREEN_COOKIE, &secret, TTL.as_secs(), "Strict");
+        Ok((code, TTL, cookie))
+    }
+
+    /// Pairing state of this browser; once confirmed, with its session cookie.
+    pub(crate) fn screen_state(
+        &self,
+        ip: IpAddr,
+        headers: &HeaderMap,
+    ) -> (&'static str, Option<HeaderValue>) {
+        for secret in cookies(headers, SCREEN_COOKIE) {
+            // The waiting ones first: the confirmation may arrive in between.
+            if self.screens.lock().waits(secret, ip, Instant::now()) {
+                return ("waiting", None);
+            }
+            let paired = self.find(&hash(secret));
+            if paired.is_some_and(|c| c.kind == Kind::Screen && c.addr == Some(ip)) {
+                return ("ok", session_cookie(secret));
+            }
+        }
+        ("expired", None)
+    }
+
+    /// How many browsers are showing a code. Only the number: the code itself is on the screen.
+    pub(crate) fn screens_waiting(&self) -> usize {
+        self.screens.lock().count(Instant::now())
+    }
+
+    /// The owner confirms a code. `Ok(false)`: too many wrong ones.
+    pub(crate) fn screen_confirm(
+        &self,
+        ip: IpAddr,
+        code: &str,
+        name: &str,
+    ) -> Result<bool, AppError> {
+        let now = Instant::now();
+        if !self.code_tries.lock().take(ip, now) {
+            return Ok(false);
+        }
+        let name = clean_name(name);
+        // Hold the lock to the end: the browser polls and must not see the entry as gone.
+        let mut screens = self.screens.lock();
+        let (hash, addr) = screens.take(code, now).ok_or_else(|| {
+            AppError::NotFound("This code is wrong or no longer valid. Check the screen.".into())
+        })?;
+        self.edit(|s| s.add(Kind::Screen, &name, hash, Some(addr)))?;
+        drop(screens);
+        self.code_tries.lock().clear(ip);
+        self.log("screen added", &name);
+        Ok(true)
     }
 }
 

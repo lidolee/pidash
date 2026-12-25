@@ -13,5 +13,8 @@ has "no incognito window" '.IncognitoModeAvailability == 1'
 has "no files, no browser pages, no page source" '.URLBlocklist | contains(["file://*", "chrome://*", "view-source:*"])'
 has "PiDash itself is not blocked" '.URLBlocklist | any(test("localhost|^http|^\\*")) | not'
 id=$(grep -oEm1 '[a-p]{32}' extensions/sunrise-tv/README.md)
-has "the TV extension still installs itself ($id)" ".ExtensionInstallForcelist | any(startswith(\"$id;http://localhost/\"))"
+has "the TV extension still installs itself ($id)" ".ExtensionSettings[\"$id\"] | .installation_mode == \"force_installed\" and (.update_url | startswith(\"http://localhost/\"))"
+# Without this Chrome asks the Web Store for updates, where the extension is not: it would stay at
+# its first version forever. ExtensionInstallForcelist cannot say it.
+has "and updates itself from the device" ".ExtensionSettings[\"$id\"].override_update_url == true"
 exit $FAIL

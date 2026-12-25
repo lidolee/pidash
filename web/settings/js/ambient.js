@@ -7,7 +7,7 @@ import { api } from "./api.js";
 import { state, FAV_ID } from "./state.js";
 import { fetchPlaylists, fetchRadio } from "./sources.js";
 import { currentPage } from "./nav.js";
-import { sr, sunriseOpen, sunriseName } from "./sunrise-state.js";
+import { sunriseOpen, sunriseName } from "./sunrise-state.js";
 
 export function srcName(id){
   if (!id || id === "local") return state.amb.local === false ? "" : T.localAmbient;
@@ -34,18 +34,10 @@ export async function nameSource(){
   paintSourceName();
 }
 
-/** Source name above the title (player card and bar). It can only be resolved once the playlists
+/** Source name above the title of the player. It can only be resolved once the playlists
  *  are loaded; before that the id would show. */
 export function paintSourceName(){
-  if (sunriseOpen()){
-    $("np-eyebrow").textContent = sunriseName();
-    $("mp-src").textContent = [sunriseName(), sr.paused ? T.paused : ""].filter(Boolean).join(" · ");
-    return;
-  }
-  const name = srcName(state.amb.source);
-  $("np-eyebrow").textContent = name;
-  const { event, stalled, paused } = state.np;
-  $("mp-src").textContent = [name, event ? T.callToPrayer : paused ? T.paused : stalled ? T.reconnecting : ""].filter(Boolean).join(" · ");
+  $("np-eyebrow").textContent = sunriseOpen() ? sunriseName() : srcName(state.amb.source);
 }
 
 export async function loadAmbient(){

@@ -219,13 +219,27 @@ pub async fn group(state: &AppState, id: &str, action: LightAction) -> Result<St
     send_to_groups(state, &format!("group {id} {}", action.cmd())).await
 }
 
-/// If the daemon itself reports `ERR`, the request was wrong (400 with the daemon's text); if it
-/// is unreachable, a service is down (503).
+/// The hub of a lamp, or the lamp itself, did not react: the request was fine. The daemon reports
+/// `ERR: hub: …` (IKEA), `ERR: hue: …` or, for a group, `ERR: … did not switch`.
+fn no_reaction(error: &str) -> bool {
+    error.starts_with("ERR: hub:")
+        || error.starts_with("ERR: hue:")
+        || error.ends_with(" did not switch")
+}
+
+/// The daemon's text for people.
+fn without_mark(error: &str) -> &str {
+    error.strip_prefix("ERR: ").unwrap_or(error)
+}
+
+/// If the daemon itself reports `ERR`, the request was wrong (400 with the daemon's text), unless
+/// the lamps do not react; if it is unreachable, a service is down (both 503).
 impl From<LightError> for AppError {
     fn from(e: LightError) -> Self {
         match e {
             LightError::Off => AppError::NotFound("unknown device".into()),
-            LightError::Daemon(m) => AppError::BadRequest(m),
+            LightError::Daemon(m) if no_reaction(&m) => daemon_unreachable(),
+            LightError::Daemon(m) => AppError::BadRequest(without_mark(&m).into()),
             LightError::Unreachable => daemon_unreachable(),
         }
     }

@@ -539,6 +539,51 @@ class Climate(unittest.TestCase):
             release.set()
 
 
+class OneHubGone(unittest.TestCase):
+    """Both hubs are paired and one of them does not answer."""
+
+    def setUp(self):
+        for name, value in (("_hue_conf", lambda: ("192.0.2.2", "x")), ("hue_devices", self.hue), ("GONE_SEC", 0), ("last_list", {})):
+            self.addCleanup(setattr, daemon, name, getattr(daemon, name))
+            setattr(daemon, name, value)
+        self.bridge = [{"id": "hue_1", "kind": "light", "on": True, "source": "hue"}]
+
+    def hue(self):
+        if self.bridge is None:
+            raise OSError("bridge offline")
+        return self.bridge
+
+    def test_the_lamps_of_the_other_hub_stay_usable(self):
+        lamp, air = dev("l_1", "light", isOn=True), dev("k_1", "environmentSensor", currentTemperature=20.0)
+        self.assertEqual([d.get("offline") for d in devices(lamp, air)], [None] * 3)
+        Hub.raw = None
+        out = json.loads(daemon.cmd_devices([]))
+        self.assertEqual([(d["id"], d.get("offline")) for d in out], [("l_1", True), ("k_1", True), ("hue_1", None)])
+        self.assertIsNone(out[1]["temp_c"], "an old reading must not look like a new one")
+        self.bridge = None
+        out = devices(lamp)
+        self.assertEqual([(d["id"], d.get("offline")) for d in out], [("l_1", None), ("hue_1", True)])
+
+    def test_a_short_dropout_changes_nothing(self):
+        daemon.GONE_SEC = 15
+        before = devices(dev("l_1", "light", isOn=True))
+        Hub.raw = None
+        self.assertEqual(json.loads(daemon.cmd_devices([])), before)
+
+    def test_a_hanging_ikea_hub_does_not_hold_up_hue(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        for name, value in (("ikea_devices", lambda: release.wait(20) and []), ("HUE_WAIT", 0.1)):
+            self.addCleanup(setattr, daemon, name, getattr(daemon, name))
+            setattr(daemon, name, value)
+        self.assertEqual([d["id"] for d in json.loads(daemon.cmd_devices([]))], ["hue_1"])
+
+    def test_no_answer_from_any_hub_is_an_error(self):
+        Hub.raw = self.bridge = None
+        with self.assertRaises(OSError):
+            daemon.cmd_devices([])
+
+
 class Offline(unittest.TestCase):
     def test_only_devices_without_a_connection_are_offline(self):
         out = devices(dev("l_1", "light", isOn=True, isReachable=False), dev("l_2", "light", isOn=True, isReachable=True),

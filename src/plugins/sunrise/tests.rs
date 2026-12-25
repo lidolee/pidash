@@ -332,6 +332,31 @@ fn restart_during_the_call_to_prayer_resumes_afterwards() {
     assert_eq!(again.inner.lock().resume.as_ref().unwrap().path, ZDF);
 }
 
+#[test]
+fn versions_compare_like_in_chrome() {
+    assert_eq!(outdated("1.1.0"), Some(true));
+    assert_eq!(outdated("1.4"), Some(true));
+    assert_eq!(outdated("1.10.0"), Some(false));
+    let offer = OFFER.split("version='").last().unwrap();
+    let offer = offer.split('\'').next().unwrap();
+    assert_eq!(outdated(offer), Some(false), "{offer}");
+    for bad in ["", "1.", "x", "1.2.3.4.5", "-1", "1.4.99999999999"] {
+        assert_eq!(outdated(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn the_problem_names_the_screens_in_both_languages() {
+    assert!(problem(&[]).is_none());
+    let p = problem(&["Hall".into(), "Kitchen".into()]).unwrap();
+    assert_eq!(
+        p.text,
+        "Sunrise TV on Hall, Kitchen: the browser extension is out of date."
+    );
+    let found = crate::i18n::find(&p.text).unwrap();
+    assert_eq!(found["values"], json!({"screens": "Hall, Kitchen"}));
+}
+
 /// `(Content-Security-Policy, X-Frame-Options)` of the answer to a GET.
 async fn frame_headers(app: &TestApp, path: &str) -> (Option<String>, Option<String>) {
     use crate::test_support::{build_request, send};

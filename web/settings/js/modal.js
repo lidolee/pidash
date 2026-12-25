@@ -8,7 +8,7 @@ import { closeMenus } from "./menu.js";
            okLabel, danger?: bool, onOk: async (value) => error text | null }
    Escape, a click outside and Cancel close it; Enter in the field = OK. If onOk returns an error
    text, the dialog stays open and shows it. Tab and Shift+Tab stay inside the dialog; on closing,
-   the focus returns to the element that opened it. */
+   the focus returns to the element that opened it, or to the title of the page. */
 const FOCUSABLE = 'button:not([disabled]),input:not([disabled]),[href],select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** Empty dialog (the title with id="pl-modal-t" belongs in `html`): focus trap, Escape, click
@@ -25,7 +25,9 @@ export function openFrame(html, onClose, described = false){
     ov.remove();
     document.removeEventListener("keydown", onKey, true);
     if (onClose) onClose();
-    if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus({ preventScroll: true });
+    // Its row may be gone (removed): then the title of the page, so that Tab does not start at the top.
+    const back = opener && opener.isConnected ? opener : document.getElementById("page-title");
+    if (back && typeof back.focus === "function") back.focus({ preventScroll: true });
   };
   const onKey = e => {
     if (e.key === "Escape"){ e.preventDefault(); close(); return; }

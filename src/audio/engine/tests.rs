@@ -582,6 +582,28 @@ fn live_tv_is_drained_during_the_adhan_even_after_a_pipeline_restart() {
     );
 }
 
+/// Stop on live TV puts the previous source back and pauses. The engine may still report the
+/// channel once in between, and must not leave it there.
+#[test]
+fn a_source_switched_while_paused_is_the_one_shown() {
+    let mut r = Rig::new(-600.0);
+    let tx = live_tv(&mut r, "dQw4w9WgXcQ");
+    tx.try_send(vec![0.0; 9600]).unwrap();
+    r.until("TV plays", |e| {
+        e.sh.now_shared.read().source.starts_with("livetv:")
+    });
+    let mut p = r.engine.sh.plan.write();
+    p.source = "radio:srf1".into();
+    p.stream = Some("http://127.0.0.1:9/none".into());
+    p.version += 1;
+    drop(p);
+    r.tx.send(AudioCmd::AmbientStop).unwrap();
+    r.tick();
+    r.tick();
+    let now = r.engine.sh.now_shared.read().clone();
+    assert_eq!((now.source.as_str(), now.paused), ("radio:srf1", true));
+}
+
 /// What the engine tells the pipeline in each situation: plays, holds, drains, has ended.
 #[test]
 fn feed_is_played_held_drained_and_marked_as_ended() {

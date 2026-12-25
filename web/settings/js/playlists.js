@@ -6,15 +6,14 @@ import { api } from "./api.js";
 import { modeText } from "./format.js";
 import { sortable } from "./sortable.js";
 import { openModal } from "./modal.js";
-import { closeMenus } from "./menu.js";
+import { closeMenus, menuItemHtml } from "./menu.js";
 import { limitList } from "./limit.js";
 import { showLoadError } from "./load-error.js";
 import { state, openTracks, FAV_ID } from "./state.js";
-import { LI, listIcon, GRIP_SVG, SVG_PLAY, SVG_PAUSE, DOTS_SVG, EDIT_SVG, DEL_SVG, SHUF_SVG, LOOP_SVG, EQ_HTML } from "./icons.js";
+import { LI, listIcon, GRIP_SVG, DOTS_SVG, EDIT_SVG, DEL_SVG, SHUF_SVG, LOOP_SVG, EQ_HTML } from "./icons.js";
 import { ambientReady, loadAmbient, syncToggles, paintSourceName } from "./ambient.js";
 import { renderTracks, attachTrackSort } from "./tracks.js";
-import { menuItemHtml } from "./queue.js";
-import { loadNowPlaying } from "./player.js";
+import { loadNowPlaying, sourceButton } from "./player.js";
 import { lists } from "./lists.js";
 import { fetchPlaylists } from "./sources.js";
 import { isOff } from "./plugins.js";
@@ -69,9 +68,7 @@ export function renderPlaylists(withTracks){
         '<span class="list__badge">'+esc(T.builtIn)+'</span>'+
         (localPlaying ? EQ_HTML : '')+
         '<div class="list__actions">'+
-          (localPlaying
-            ? '<button type="button" class="btn btn--icon pl-play" data-pl-pause="local" title="'+T.pause+'" aria-label="'+T.pause+'">'+SVG_PAUSE+'</button>'
-            : '<button type="button" class="btn btn--icon pl-play" data-'+(localCurrent?'pl-resume':'play-src')+'="local" title="'+T.play+'" aria-label="'+T.play+'">'+SVG_PLAY+'</button>')+
+          sourceButton("local", localCurrent, localPlaying)+
           '<button type="button" class="btn btn--icon pl-dots--off" disabled aria-hidden="true" title="'+esc(T.builtIn)+'">'+DOTS_SVG+'</button>'+
         '</div>'+
       '</div>'+
@@ -93,11 +90,7 @@ export function renderPlaylists(withTracks){
           '<span class="list__badge" title="'+esc(T.songs(n))+'">'+n+'</span>'+
           (playing ? EQ_HTML : '')+
           '<div class="list__actions">'+
-            (playing
-              ? '<button type="button" class="btn btn--icon pl-play" data-pl-pause="'+FAV_ID+'" title="'+T.pause+'" aria-label="'+T.pause+'">'+SVG_PAUSE+'</button>'
-              : (n >= 1
-                ? '<button type="button" class="btn btn--icon pl-play" data-'+(cur?'pl-resume':'play-src')+'="'+FAV_ID+'" title="'+T.play+'" aria-label="'+T.play+'">'+SVG_PLAY+'</button>'
-                : ''))+
+            (playing || n >= 1 ? sourceButton(FAV_ID, cur, playing) : '')+
             '<button type="button" class="btn btn--icon pl-dots--off" disabled aria-hidden="true" title="'+esc(T.builtIn)+'">'+DOTS_SVG+'</button>'+
           '</div>'+
         '</div>'+
@@ -142,11 +135,9 @@ export function renderPlaylists(withTracks){
               ? '<button type="button" class="btn btn--icon pl-mode'+(loopOn?' on':'')+'" data-pl-mode="loop" data-pl="'+esc(p.id)+'" aria-pressed="'+loopOn+'" title="'+esc(modeText(true, loopOn))+'" aria-label="'+T.repeat+'">'+LOOP_SVG+'</button>'+
                 '<button type="button" class="btn btn--icon pl-mode'+(shufOn?' on':'')+'" data-pl-mode="shuffle" data-pl="'+esc(p.id)+'" aria-pressed="'+shufOn+'" title="'+esc(modeText(false, shufOn))+'" aria-label="'+T.shuffle+'">'+SHUF_SVG+'</button>'
               : '')+
-            (playing
-              ? '<button type="button" class="btn btn--icon pl-play" data-pl-pause="'+esc(p.id)+'" title="'+T.pause+'" aria-label="'+T.pause+'">'+SVG_PAUSE+'</button>'
-              : '<button type="button" class="btn btn--icon pl-play" data-'+(isCurrent?'pl-resume':'play-src')+'="'+esc(p.id)+'" title="'+T.play+'" aria-label="'+T.play+'">'+SVG_PLAY+'</button>')+
+            sourceButton(p.id, isCurrent, playing)+
             '<div class="pl-menu">'+
-              '<button type="button" class="btn btn--icon pl-menu__btn" data-menu="'+esc(p.id)+'" title="'+T.more+'" aria-label="'+T.more+'" aria-haspopup="true" aria-expanded="false">'+DOTS_SVG+'</button>'+
+              '<button type="button" class="btn btn--icon" data-menu="'+esc(p.id)+'" title="'+T.more+'" aria-label="'+T.more+'" aria-haspopup="true" aria-expanded="false">'+DOTS_SVG+'</button>'+
               '<div class="pl-menu__pop" role="menu">'+
                 (count > 2 ? modeItemHtml("shuffle", p.id, shufOn) + modeItemHtml("loop", p.id, loopOn) : '')+
                 menuItemHtml(EDIT_SVG, T.rename, 'data-rename="'+esc(p.id)+'"')+

@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "pidash"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "argon2",
  "async-stream",

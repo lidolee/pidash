@@ -12,10 +12,8 @@ use axum::{
     Router,
 };
 
-use crate::assets::{
-    asset, extension_updates, manifest, page_app, page_index, page_login, page_start,
-    versioned_asset,
-};
+use crate::assets::{asset, extension_updates, versioned_asset};
+use crate::pages::{manifest, page_app, page_index, page_login, page_start};
 use crate::{api, login, start, web, AppState};
 
 /// Builds the complete HTTP router.
@@ -111,6 +109,7 @@ pub(crate) fn router_with(
         .layer(middleware::from_fn_with_state(gate, web::csrf_guard))
         // Before the login: a phone should end up on "Home" afterwards, not on the wall.
         .layer(middleware::from_fn(phone_home))
+        .layer(middleware::from_fn(page_without_slash))
         // gzip and br for text assets and JSON; not for SSE, media, images and fonts (see
         // `compression_layer`).
         .layer(compression_layer())
@@ -185,6 +184,18 @@ async fn old_settings_page(uri: axum::http::Uri) -> Response {
     match login::is_control_page(uri.path()) {
         true => Redirect::temporary("/settings").into_response(),
         false => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// `/settings/`, as some people and programs write it, is the page `/settings`.
+async fn page_without_slash(req: Request, next: Next) -> Response {
+    let uri = req.uri();
+    match uri.path().strip_suffix('/') {
+        Some(page) if req.method() == Method::GET && login::is_control_page(page) => {
+            let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+            Redirect::temporary(&format!("{page}{query}")).into_response()
+        }
+        _ => next.run(req).await,
     }
 }
 

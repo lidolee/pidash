@@ -2,8 +2,14 @@
 //! ambient audio (rodio -> Snapcast), prayer times (salah) and scheduler. Runs as a systemd
 //! service on port 80.
 //!
-//! `main.rs` only holds the startup order: state in [`state`], router in [`router`],
-//! background tasks in [`supervisor`], embedded files in [`assets`], HTTP handlers in [`api`].
+//! `main.rs` only holds the startup order. What happens before the plugins load their data stands
+//! above `main`; a test in `plugins.rs` goes by that. State in [`state`], router in [`router`],
+//! background tasks in [`supervisor`], web files in [`assets`] and [`pages`], HTTP handlers in
+//! [`api`].
+
+// A function beyond 100 lines (the default of the lint) does more than one thing. Tests may be
+// longer: a table of cases or a sequence of requests is one thing.
+#![cfg_attr(not(test), warn(clippy::too_many_lines))]
 
 mod announce;
 mod api;
@@ -44,10 +50,13 @@ mod live;
 mod login;
 mod media;
 mod network;
+mod now_playing;
 mod output;
+mod pages;
 mod places;
 mod playback;
 mod player;
+mod plugin;
 mod plugins;
 mod problems;
 mod process;
@@ -60,6 +69,7 @@ mod repair;
 mod request;
 mod router;
 mod setup;
+mod sound_check;
 mod start;
 mod state;
 mod storage;
@@ -74,7 +84,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 
 use config::Settings;
 
@@ -83,16 +93,9 @@ pub(crate) use router::build_router;
 // engine methods reachable through the fields as dead code.
 pub use state::{AppState, AudioSnapshot};
 
-#[tokio::main]
-async fn main() {
-    // Administration on the device: `pidash setup-code`, `login-reset`, `key …`.
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(code) = login::cli::run(&args) {
-        std::process::exit(code);
-    }
-
-    // Logs go to stderr -> journald. The level comes from RUST_LOG (e.g.
-    // `RUST_LOG=pidash=debug`); INFO if it is missing or invalid.
+/// Logs go to stderr -> journald. The level comes from RUST_LOG (e.g. `RUST_LOG=pidash=debug`);
+/// INFO if it is missing or invalid.
+fn start_logging() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -100,16 +103,22 @@ async fn main() {
         )
         .with_target(false)
         .init();
+}
 
-    // Read the environment once and freeze it: from here on all modules get their PIDASH_*
-    // values from `env_config::global()`.
-    env_config::install(env_config::EnvConfig::from_process_env());
+/// What the device has stored, and the plugins that are on with it.
+struct Stored {
+    settings: Settings,
+    db: db::Db,
+    /// The file could not be opened: `db` is an empty one in memory.
+    db_temporary: bool,
+    plugins: plugins::Plugins,
+}
 
-    // Apply a released restore before anything reads the settings or the DB.
-    backup::bundle::apply_pending(&backup::bundle::Places::from_env(), chrono::Utc::now());
-
+/// Settings, database and music library, repaired where needed: the start never fails because of
+/// them.
+fn open_stored() -> Stored {
     let had_settings = config::existed(&config::config_path());
-    let settings = Settings::load();
+    let mut settings = Settings::load();
     tracing::info!(
         "start: place {},{} ({}), volume {}%",
         settings.latitude,
@@ -118,15 +127,6 @@ async fn main() {
         settings.volume_percent
     );
 
-    // Shared by the web server and the audio engine.
-    let settings = Arc::new(RwLock::new(settings));
-
-    // One-off test event: a click on "Test" sets it, the engine and /api/audio read it, so the
-    // test adhan plays in sync on Bluetooth and in all browsers.
-    let test_event = Arc::new(RwLock::new(None));
-
-    // Open the DB before the engine starts. A damaged DB is repaired; the start never fails
-    // because of it.
     let (db, db_temporary) = repair::open_for_start(&db::db_path(), &backup::backup_dir());
     if db_temporary {
         plugins::recall_switches(&db, &db::db_path());
@@ -142,7 +142,7 @@ async fn main() {
         if !matches!(saved, Ok(Ok(()))) {
             tracing::error!(?saved, "settings of the new device not saved");
         }
-        *settings.write() = new;
+        settings = new;
     }
     // YouTube protection: a stored block (bot check) stays in force after a restart.
     tools::YtGate::global().attach(&db);
@@ -157,6 +157,56 @@ async fn main() {
         ),
         Err(e) => tracing::error!(error = %e, "audio library not prepared"),
     }
+    Stored {
+        settings,
+        db,
+        db_temporary,
+        plugins,
+    }
+}
+
+/// The speaker: a plugin's way out, otherwise the device's own. That one gets its level before
+/// the engine plays the first sound, unless PipeWire hangs: no call to prayer waits for that.
+async fn choose_output(plugins: &plugins::Plugins, db: &db::Db) -> Arc<dyn output::Output> {
+    let mark_units = {
+        let (plugins, db) = (plugins.clone(), db.clone());
+        move || plugins.mark_units(&db, env_config::global().runtime_dir().as_deref())
+    };
+    match plugins.output() {
+        Some(output) => {
+            mark_units();
+            output
+        }
+        None => {
+            let local = output::Local::new(db.clone(), audio::conf().bt_mac.as_deref());
+            let local = Arc::new(local);
+            // Only then: when the units of Snapcast stop, the speaker already has its level.
+            let wait = output::local::START_WAIT;
+            local.clone().prepare_within(wait, mark_units).await;
+            local
+        }
+    }
+}
+
+/// The state with the running audio engine.
+struct Running {
+    state: Arc<AppState>,
+    /// Lowering the speaker for an announcement: the engine reports here when one
+    /// (adhan/salawat/Friday) begins or ends; `output::duck` then sets the speaker to 70 % and
+    /// back afterwards.
+    duck_rx: mpsc::UnboundedReceiver<bool>,
+    audio_join: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Starts the audio engine and builds the state around it.
+async fn start_engine(settings: Settings, db: db::Db, plugins: plugins::Plugins) -> Running {
+    // Shared by the web server and the audio engine.
+    let settings = Arc::new(RwLock::new(settings));
+
+    // One-off test event: a click on "Test" sets it, the engine and /api/audio read it, so the
+    // test adhan plays in sync on Bluetooth and in all browsers.
+    let test_event = Arc::new(RwLock::new(None));
+
     // Hand-over from the pipelines of plugins to the engine (sound on the ambient sink).
     let feeds = plugins.feeds();
     let plan = Arc::new(RwLock::new(audio::AmbientPlan {
@@ -165,10 +215,7 @@ async fn main() {
     }));
     audio::rebuild_plan(&db, &plan);
 
-    // Lowering the speaker for an announcement: the engine reports on this channel when one
-    // (adhan/salawat/Friday) begins or ends; `output::duck` then sets the speaker to 70 % and back
-    // afterwards.
-    let (duck_tx, duck_rx) = tokio::sync::mpsc::unbounded_channel::<bool>();
+    let (duck_tx, duck_rx) = mpsc::unbounded_channel::<bool>();
     // Now playing: the engine writes the current ambient track and the pause, the player reads
     // them (ambient only, never the adhan).
     let paused = playback::starts_paused(&db, &plugins);
@@ -183,27 +230,7 @@ async fn main() {
     let audio_status = Arc::new(audio::AudioStatus::default());
     // When the clock was last known to be right (adhan even without internet).
     clock_trust::start(&db);
-    // The speaker: a plugin's way out, otherwise the device's own. That one gets its level
-    // before the engine plays the first sound, unless PipeWire hangs: no call to prayer waits
-    // for that.
-    let mark_units = {
-        let (plugins, db) = (plugins.clone(), db.clone());
-        move || plugins.mark_units(&db, env_config::global().runtime_dir().as_deref())
-    };
-    let output: Arc<dyn output::Output> = match plugins.output() {
-        Some(output) => {
-            mark_units();
-            output
-        }
-        None => {
-            let local = output::Local::new(db.clone(), audio::conf().bt_mac.as_deref());
-            let local = Arc::new(local);
-            // Only then: when the units of Snapcast stop, the speaker already has its level.
-            let wait = output::local::START_WAIT;
-            local.clone().prepare_within(wait, mark_units).await;
-            local
-        }
-    };
+    let output = choose_output(&plugins, &db).await;
     let opener = output.opener();
     tracing::info!("audio: the engine plays into the {}", opener.name());
     let (audio, audio_join) = audio::spawn_with_heartbeat(
@@ -254,13 +281,47 @@ async fn main() {
         audio_state: RwLock::new(audio_state0),
         audio_tx,
         last_vol_cmd: Mutex::new(None),
-        infra: {
-            let mut i = infra::Infra::from_env();
-            i.engine_beat = engine_beat;
-            i.audio_status = audio_status;
-            i
+        infra: infra::Infra {
+            engine_beat,
+            audio_status,
+            ..infra::Infra::from_env()
         },
     });
+    Running {
+        state,
+        duck_rx,
+        audio_join,
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    // Administration on the device: `pidash setup-code`, `login-reset`, `key …`.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = login::cli::run(&args) {
+        std::process::exit(code);
+    }
+
+    start_logging();
+
+    // Read the environment once and freeze it: from here on all modules get their PIDASH_*
+    // values from `env_config::global()`.
+    env_config::install(env_config::EnvConfig::from_process_env());
+
+    // Apply a released restore before anything reads the settings or the DB.
+    backup::bundle::apply_pending(&backup::bundle::Places::from_env(), chrono::Utc::now());
+
+    let Stored {
+        settings,
+        db,
+        db_temporary,
+        plugins,
+    } = open_stored();
+    let Running {
+        state,
+        duck_rx,
+        audio_join,
+    } = start_engine(settings, db, plugins).await;
 
     // Nothing is fetched at startup: a stored video is ended, not resolved (only a click starts
     // it again). The engine has been paused for it from its first plan.
@@ -284,12 +345,21 @@ async fn main() {
     // Pings the systemd watchdog only while DB and engine heartbeat are healthy.
     tokio::spawn(health::watchdog_loop(state.clone()));
 
-    let app = build_router(state, host_allow);
+    serve(build_router(state, host_allow)).await;
+}
 
+/// Listens until the shutdown and then ends the process.
+async fn serve(app: axum::Router) {
     let addr = format!("0.0.0.0:{}", env_config::global().port());
-    let listener = tokio::net::TcpListener::bind(&addr)
-        .await
-        .unwrap_or_else(|e| panic!("cannot bind to {addr}: {e}"));
+    let listener = match tokio::net::TcpListener::bind(&addr).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            // Not a panic: that would wait for the audio thread, which never ends (see the exit
+            // below), and the service would hang instead of being started again.
+            tracing::error!("cannot listen on {addr}: {e}");
+            std::process::exit(1);
+        }
+    };
     tracing::info!("listening on http://{addr}");
     // Only now is the service reachable: READY for systemd's `Type=notify`.
     health::notify_ready();

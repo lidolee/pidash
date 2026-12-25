@@ -3,7 +3,8 @@
 //! A background task collects the state ([`Facts`]) every minute, and immediately on reports
 //! from the engine, and [`assess`] evaluates it as a pure function. The endpoint only returns
 //! the last result. Within [`LEAD`] before an announcement the grace periods do not apply, so
-//! anything that would prevent it is visible in time.
+//! anything that would prevent it is visible in time. Why nothing can be heard at this moment is
+//! another question: [`crate::sound_check`].
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +16,6 @@ use chrono::{DateTime, TimeZone, Utc};
 use parking_lot::RwLock;
 use serde::Serialize;
 
-use crate::announce::sound_there;
 use crate::audio::{Fault, Outcome, Record};
 use crate::clock_trust::{self, ClockState};
 use crate::{audio, backup, db, health, setup, storage, AppState};
@@ -85,6 +85,8 @@ struct Facts {
     server_problem: Option<Problem>,
     speaker_down: Option<Duration>,
     disk_free: Option<u64>,
+    /// Is the data on a read-only file system?
+    read_only: bool,
     /// Age of the newest backup; `None` = fine or not due yet.
     backup: Option<BackupState>,
     /// What the plugins report.
@@ -97,30 +99,25 @@ enum BackupState {
     Age(Duration),
 }
 
-/// Evaluates the state (pure function). Errors first.
+/// Evaluates the state (pure function). Errors first; within a level the order below stays.
 fn assess(f: &Facts) -> Vec<Problem> {
     let mut out = Vec::new();
-    let mut add = |id, level, text: String, hint| {
-        out.push(Problem {
-            id,
-            level,
-            text,
-            hint,
-        });
-    };
-    let soon = f.report.unheard.as_ref();
-    // Grace period over, or an announcement coming up?
-    let due = |down: Option<Duration>, grace| down.is_some_and(|d| d >= grace || soon.is_some());
-    // Say which announcement would be missed next.
-    let affects = |text: &str| match soon {
-        Some(unheard) => format!("{text} {unheard}"),
-        None => text.to_string(),
-    };
+    out.extend(clock_problem(f));
+    out.extend(f.report.causes.iter().cloned());
+    out.extend(output_problem(f));
+    out.extend(speaker_problem(f));
+    out.extend(f.report.missed.iter().cloned());
+    out.extend(disk_problem(f));
+    out.extend(backup_problem(f));
+    out.extend(f.plugins.iter().cloned());
+    out.sort_by_key(|p| p.level != Level::Error);
+    out
+}
 
-    match f.clock {
-        ClockState::Synced => {}
-        ClockState::Trusted => add(
-            "clock",
+fn clock_problem(f: &Facts) -> Option<Problem> {
+    let (level, text, hint) = match f.clock {
+        ClockState::Synced => return None,
+        ClockState::Trusted => (
             Level::Warn,
             match (&f.last_synced, f.announces) {
                 (Some(d), true) => format!("The clock was last checked over the internet on {d}. The call to prayer still plays."),
@@ -128,10 +125,9 @@ fn assess(f: &Facts) -> Vec<Problem> {
                 (Some(d), false) => format!("The clock was last checked over the internet on {d}."),
                 (None, false) => "The clock is not being checked over the internet.".into(),
             },
-            Some("Check the internet connection. Without it the clock slowly becomes inaccurate."),
+            "Check the internet connection. Without it the clock slowly becomes inaccurate.",
         ),
-        ClockState::Untrusted => add(
-            "clock",
+        ClockState::Untrusted => (
             Level::Error,
             if f.announces {
                 "The correct time is not known, so no call to prayer will be played."
@@ -139,84 +135,106 @@ fn assess(f: &Facts) -> Vec<Problem> {
                 "The correct time is not known."
             }
             .into(),
-            Some("Connect PiDash to the internet; the clock then sets itself within a few minutes."),
+            "Connect PiDash to the internet; the clock then sets itself within a few minutes.",
         ),
+    };
+    Some(Problem {
+        id: "clock",
+        level,
+        text,
+        hint: Some(hint),
+    })
+}
+
+impl Facts {
+    /// Grace period over, or an announcement coming up?
+    fn due(&self, down: Option<Duration>, grace: Duration) -> bool {
+        down.is_some_and(|d| d >= grace || self.report.unheard.is_some())
     }
 
-    for p in &f.report.causes {
-        add(p.id, p.level, p.text.clone(), p.hint);
+    /// `text`, and which announcement would be missed next.
+    fn affects(&self, text: &str) -> String {
+        match &self.report.unheard {
+            Some(unheard) => format!("{text} {unheard}"),
+            None => text.to_string(),
+        }
     }
+}
 
-    if due(f.output_down, OUTPUT_GRACE) {
-        add(
-            "audio-output",
-            Level::Error,
-            affects("PiDash cannot play any sound because the audio output is not available."),
-            Some("Restart the Raspberry Pi if this does not go away within a few minutes."),
-        );
-    }
+fn output_problem(f: &Facts) -> Option<Problem> {
+    f.due(f.output_down, OUTPUT_GRACE).then(|| Problem {
+        id: "audio-output",
+        level: Level::Error,
+        text: f.affects("PiDash cannot play any sound because the audio output is not available."),
+        hint: Some("Restart the Raspberry Pi if this does not go away within a few minutes."),
+    })
+}
+
+fn speaker_problem(f: &Facts) -> Option<Problem> {
     // Without an answer from the output, nothing is known about the speaker either.
     if f.server_down.is_some() {
-        if let Some(p) = f
-            .server_problem
-            .as_ref()
-            .filter(|_| due(f.server_down, SPEAKER_GRACE))
-        {
-            add(p.id, p.level, affects(&p.text), p.hint);
-        }
-    } else if due(f.speaker_down, SPEAKER_GRACE) {
-        let level = if soon.is_some() {
-            Level::Error
-        } else {
-            Level::Warn
-        };
-        add(
-            "speaker",
-            level,
-            affects("The Bluetooth speaker is not connected."),
-            Some("Switch the speaker on and place it near the Raspberry Pi."),
-        );
+        let p = f.server_problem.as_ref()?;
+        return f.due(f.server_down, SPEAKER_GRACE).then(|| Problem {
+            text: f.affects(&p.text),
+            ..p.clone()
+        });
     }
+    f.due(f.speaker_down, SPEAKER_GRACE).then(|| Problem {
+        id: "speaker",
+        level: match f.report.unheard {
+            Some(_) => Level::Error,
+            None => Level::Warn,
+        },
+        text: f.affects("The Bluetooth speaker is not connected."),
+        hint: Some("Switch the speaker on and place it near the Raspberry Pi."),
+    })
+}
 
-    for p in &f.report.missed {
-        add(p.id, p.level, p.text.clone(), p.hint);
-    }
-
-    match f.disk_free {
-        Some(b) if b < DISK_ERROR => add(
-            "disk",
+fn disk_problem(f: &Facts) -> Option<Problem> {
+    let (level, text, hint) = match f.disk_free {
+        _ if f.read_only => (
+            Level::Error,
+            "The storage cannot be written to. PiDash can no longer save anything.".into(),
+            "Restart the Raspberry Pi. If this comes back, the memory card is failing: replace it.",
+        ),
+        Some(b) if b < DISK_ERROR => (
             Level::Error,
             "The storage is full. PiDash can no longer save anything reliably.".into(),
-            Some("Delete music you no longer need."),
+            "Delete music you no longer need.",
         ),
-        Some(b) if b < DISK_WARN => add(
-            "disk",
+        Some(b) if b < DISK_WARN => (
             Level::Warn,
             format!(
                 "Only {:.1} GB of storage is free, so no new music is downloaded.",
                 b as f64 / 1e9
             ),
-            Some("Delete music you no longer need."),
+            "Delete music you no longer need.",
         ),
-        _ => {}
-    }
+        _ => return None,
+    };
+    Some(Problem {
+        id: "disk",
+        level,
+        text,
+        hint: Some(hint),
+    })
+}
 
-    let backup_text = match f.backup {
-        Some(BackupState::Missing) => Some("There is no backup of the PiDash data yet.".into()),
-        Some(BackupState::Age(a)) if a > BACKUP_MAX_AGE => Some(format!(
+fn backup_problem(f: &Facts) -> Option<Problem> {
+    let text = match f.backup? {
+        BackupState::Missing => "There is no backup of the PiDash data yet.".into(),
+        BackupState::Age(a) if a > BACKUP_MAX_AGE => format!(
             "The last backup of the PiDash data is {} days old.",
             a.as_secs() / 86_400
-        )),
-        _ => None,
+        ),
+        BackupState::Age(_) => return None,
     };
-    if let Some(text) = backup_text {
-        let hint = "A backup is normally made every day. Check that there is enough free storage.";
-        add("backup", Level::Warn, text, Some(hint));
-    }
-
-    out.extend(f.plugins.iter().cloned());
-    out.sort_by_key(|p| p.level != Level::Error);
-    out
+    Some(Problem {
+        id: "backup",
+        level: Level::Warn,
+        text,
+        hint: Some("A backup is normally made every day. Check that there is enough free storage."),
+    })
 }
 
 /// Age of the newest file in the backup directory. Temporary files do not count, and neither does
@@ -270,7 +288,7 @@ fn heard(mut r: Record, audible: bool) -> Record {
 pub async fn run(state: Arc<AppState>) {
     let (mut server, mut speaker) = (Since::default(), Since::default());
     let started = Instant::now();
-    let mut slow = (None, None);
+    let mut slow = (None, false, None);
     let mut round = 0u32;
     let mut tick = tokio::time::interval(EVERY);
     loop {
@@ -304,86 +322,15 @@ pub async fn run(state: Arc<AppState>) {
     }
 }
 
-/// Answer to "I hear nothing" ([`sound_check`]).
-#[derive(Debug, PartialEq, Serialize)]
-pub struct Sound {
-    /// Speakers and displays currently receiving the sound.
-    speakers: Vec<String>,
-    /// Causes PiDash has found, most important first; their texts are under `start.causes`.
-    /// Empty: the sound is going out.
-    causes: Vec<&'static str>,
-}
-
-struct SoundFacts {
-    /// Built with audio (not the case on development machines).
-    built: bool,
-    file: FileCheck,
-    output_down: bool,
-    /// Who receives the sound; `None` = the output does not answer.
-    speakers: Option<Vec<String>>,
-    /// Volume of the Bluetooth speaker, if there is one.
-    volume: Option<(u8, bool)>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum FileCheck {
-    Fine,
-    Missing,
-    Damaged,
-}
-
-/// Why the sound `file` cannot be heard right now. Unlike [`assess`], without grace periods:
-/// someone is standing there waiting.
-pub async fn sound_check(state: &AppState, file: &str) -> Sound {
-    let (speakers, level) = tokio::join!(state.output.listeners(), state.output.level());
-    let status = &state.infra.audio_status;
-    judge(SoundFacts {
-        built: cfg!(feature = "audio"),
-        file: if !sound_there(file) {
-            FileCheck::Missing
-        } else if status.broken_files().contains(&file) {
-            FileCheck::Damaged
-        } else {
-            FileCheck::Fine
-        },
-        output_down: status.output_down_for().is_some(),
-        speakers,
-        volume: level.map(|l| (l.percent, l.muted)),
-    })
-}
-
-fn judge(f: SoundFacts) -> Sound {
-    let mut causes = Vec::new();
-    match f.file {
-        FileCheck::Fine => {}
-        FileCheck::Missing => causes.push("file_missing"),
-        FileCheck::Damaged => causes.push("file_damaged"),
-    }
-    if !f.built {
-        causes.push("no_sound_build");
-    } else if f.output_down {
-        causes.push("no_output");
-    }
-    match (&f.speakers, f.volume) {
-        (None, _) => causes.push("no_server"),
-        (Some(l), _) if l.is_empty() => causes.push("no_speaker"),
-        (_, Some((_, true))) => causes.push("muted"),
-        (_, Some((0..=9, _))) => causes.push("quiet"),
-        _ => {}
-    }
-    Sound {
-        speakers: f.speakers.unwrap_or_default(),
-        causes,
-    }
-}
-
 /// An open warning is checked every round: whoever cleans up should see it disappear.
 fn slow_due(round: u32, open: &[Problem]) -> bool {
     round.is_multiple_of(SLOW_EVERY) || open.iter().any(|p| matches!(p.id, "disk" | "backup"))
 }
 
-async fn slow_facts(up: Duration) -> (Option<u64>, Option<BackupState>) {
+async fn slow_facts(up: Duration) -> (Option<u64>, bool, Option<BackupState>) {
     let disk = storage::media_disk(&audio::media_dir()).await;
+    let data = db::db_path();
+    let read_only = storage::read_only(data.parent().unwrap_or(Path::new("."))).await;
     let age =
         tokio::task::spawn_blocking(|| newest_backup(&backup::backup_dir(), SystemTime::now()))
             .await
@@ -394,14 +341,14 @@ async fn slow_facts(up: Duration) -> (Option<u64>, Option<BackupState>) {
         // The first backup only runs a few minutes after startup.
         None => (up > Duration::from_secs(1800)).then_some(BackupState::Missing),
     };
-    (disk.map(|d| d.avail_bytes), backup)
+    (disk.map(|d| d.avail_bytes), read_only, backup)
 }
 
 fn collect(
     state: &AppState,
     server_down: Option<Duration>,
     speaker_down: Option<Duration>,
-    (disk_free, backup): (Option<u64>, Option<BackupState>),
+    (disk_free, read_only, backup): (Option<u64>, bool, Option<BackupState>),
 ) -> Facts {
     let now = Utc::now();
     let tz = state.settings.read().tz();
@@ -426,6 +373,7 @@ fn collect(
         server_problem: state.output.unreachable(),
         speaker_down,
         disk_free,
+        read_only,
         // Without the correct time, any age is meaningless.
         backup: backup.filter(|_| clock.plays()),
         plugins: state.plugins.problems(state),
@@ -533,6 +481,7 @@ mod tests {
             }),
             speaker_down: None,
             disk_free: Some(50 << 30),
+            read_only: false,
             backup: Some(BackupState::Age(Duration::from_secs(86_400))),
             plugins: Vec::new(),
         }
@@ -554,33 +503,6 @@ mod tests {
         assert_eq!(speaker_state(&db, None), (false, true));
         assert_eq!(speaker_state(&db, Some(true)), (false, true));
         assert_eq!(speaker_state(&db, Some(false)), (true, false));
-    }
-
-    #[test]
-    fn no_sound_names_only_detected_causes() {
-        let base = || SoundFacts {
-            built: true,
-            file: FileCheck::Fine,
-            output_down: false,
-            speakers: Some(vec!["Kitchen".into()]),
-            volume: Some((60, false)),
-        };
-        let check = |change: fn(&mut SoundFacts)| {
-            let mut f = base();
-            change(&mut f);
-            judge(f).causes
-        };
-        assert!(check(|_| {}).is_empty());
-        assert!(check(|f| f.volume = None).is_empty(), "only displays play");
-        assert_eq!(check(|f| f.volume = Some((60, true))), ["muted"]);
-        assert_eq!(check(|f| f.volume = Some((3, false))), ["quiet"]);
-        assert_eq!(
-            check(|f| (f.file, f.output_down) = (FileCheck::Missing, true)),
-            ["file_missing", "no_output"]
-        );
-        assert_eq!(check(|f| f.speakers = Some(vec![])), ["no_speaker"]);
-        assert_eq!(check(|f| f.speakers = None), ["no_server"]);
-        assert_eq!(judge(base()).speakers, ["Kitchen"]);
     }
 
     #[test]
@@ -642,6 +564,11 @@ mod tests {
             (
                 "disk full",
                 |f| f.disk_free = Some(1 << 20),
+                &[("disk", Error)],
+            ),
+            (
+                "memory card failed",
+                |f| f.read_only = true,
                 &[("disk", Error)],
             ),
             ("space unknown", |f| f.disk_free = None, &[]),

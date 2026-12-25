@@ -68,7 +68,7 @@ fn start(p: &Paths, r: Request, blocked: Option<String>) -> Result<Json<Value>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{request, TestApp};
+    use crate::test_support::{far_from_busy, request, TestApp};
     use axum::http::{Method, StatusCode};
 
     #[test]
@@ -88,6 +88,7 @@ mod tests {
     #[tokio::test]
     async fn without_the_root_part_503() {
         let app = TestApp::new();
+        far_from_busy(&app.state);
         let (s, b) = request(&app.router, Method::GET, "/api/v1/update", None).await;
         assert_eq!((s, &b["supported"]), (StatusCode::OK, &json!(false)));
         for path in ["/api/v1/update/check", "/api/v1/update/system"] {

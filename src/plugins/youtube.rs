@@ -24,8 +24,8 @@ use axum::Router;
 use tokio::sync::Notify;
 
 use self::ctx::SyncCtx;
-use self::pipeline::{add_url, retry_track, sync};
-use self::worker::{download_worker, never_synced};
+use self::pipeline::{add_url, never_synced, retry_track, sync};
+use self::worker::download_worker;
 use super::{Plugin, Task};
 use crate::db::PlaylistId;
 use crate::error::AppError;

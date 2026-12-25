@@ -71,6 +71,32 @@ fn all_shipped_user_units_are_restarted_on_upgrade() {
     );
 }
 
+/// `%systemd_user_post` enables a unit for all users; if the removal does not take that back, its
+/// link in /etc/systemd/user stays behind and points to nothing.
+#[test]
+fn enabled_user_units_are_disabled_on_removal() {
+    let spec = include_str!("../packaging/rpm/pidash.spec");
+    let units = |macro_name: &str| -> BTreeSet<&str> {
+        let lines = spec.lines().map(str::split_whitespace);
+        let found = lines.filter_map(|mut l| (l.next() == Some(macro_name)).then_some(l));
+        found.flatten().collect()
+    };
+    let enabled = units("%systemd_user_post");
+    assert!(enabled.contains("geb-route.service"), "{enabled:?}");
+    assert_eq!(units("%systemd_user_preun"), enabled);
+}
+
+/// `head` ends after the first line. If the script before it is still writing, it dies of SIGPIPE,
+/// and with `pipefail` the signing of a release stops now and then, without a message.
+#[test]
+fn signing_does_not_cut_off_the_script_that_names_the_keys() {
+    let sign = include_str!("../.github/scripts/sign.sh");
+    let calls = sign.lines().filter(|l| l.contains("signing-keys.sh"));
+    let calls: Vec<_> = calls.filter(|l| !l.starts_with('#')).collect();
+    assert!(!calls.is_empty());
+    assert!(calls.iter().all(|l| !l.contains("| head")), "{calls:?}");
+}
+
 /// Above 15 s the counter of the bcm2835 overflows: in the worst case the Pi then reboots
 /// immediately, over and over.
 #[test]

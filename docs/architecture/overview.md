@@ -72,7 +72,8 @@ Middleware in `src/router.rs`, from the outside in:
 4. Host check: only known names and addresses of the device.
 5. Compression, except for streams and media.
 6. Redirect of phones from `/` to `/home`.
-7. Origin check and sign-in (`csrf_guard` in `src/web.rs`, rules in `src/login.rs`).
+7. Origin check and sign-in (`csrf_guard` in `src/web.rs`, decided in `src/login/check.rs` with the
+   table in `src/login/rules.rs`).
 8. Cache headers and the check of the `actor` parameter.
 
 See [SECURITY.md](../../SECURITY.md) for the reasoning and [api.md](../api.md) for the endpoints.
@@ -84,16 +85,16 @@ See [SECURITY.md](../../SECURITY.md) for the reasoning and [api.md](../api.md) f
 | Start, routes, state | `main.rs`, `router.rs`, `state.rs`, `infra.rs`, `supervisor.rs`, `env_config.rs`, `listener.rs` |
 | API handlers | `api/` |
 | Clock, place and announcements | `clock.rs`, `clock_trust.rs`, `hhmm.rs`, `places.rs`, `coordinates.rs`, `calculation.rs`, `announce.rs` |
-| Audio | `audio.rs`, `audio/`, `player.rs`, `playback.rs`, `radio.rs`, `output.rs`, `output/` (speaker of the device, lowering for an announcement), `plugins/snapcast/` |
+| Audio | `audio.rs`, `audio/`, `player.rs`, `player/` (sleep timer, measuring loudness), `playback.rs`, `radio.rs`, `output.rs`, `output/` (speaker of the device, lowering for an announcement), `plugins/snapcast/` |
 | Music and video | `library.rs`, `library/fetch.rs`, `media.rs`, `media/` (addresses, feeds, the pipeline below Live TV and Mecca), `tools.rs`, `tools/ytgate.rs`, `dl_progress.rs`, `radio_meta.rs`, `plugins/youtube/`, `plugins/livetv/`, `plugins/mecca/` |
 | Settings and data | `config.rs`, `db/`, `backup/`, `repair.rs`, `recovery.rs`, `storage.rs`, `files.rs` |
-| Access | `login.rs`, `login/`, `web.rs`, `request.rs`, `network.rs`, `relay.rs`, `google.rs` |
+| Access | `login.rs`, `login/` (`rules.rs`: who may call what, `check.rs`: the decision about a request), `web.rs`, `web/hosts.rs`, `request.rs`, `network.rs`, `relay.rs`, `google.rs` |
 | Lamp service client, devices | `lights.rs`, `lights/`, `setup.rs` |
-| Information | `problems.rs`, `health.rs` |
+| Information | `problems.rs`, `sound_check.rs`, `health.rs` |
 | Setup, updates, requests to the root helper | `start.rs`, `update.rs`, `helper.rs` |
-| Plugins: contract and registry | `plugins.rs` ([plugins.md](plugins.md)) |
+| Plugins: contract, and the set of this device | `plugin.rs`, `plugins.rs` ([plugins.md](plugins.md)) |
 | Plugins: one module each, most with a folder of the same name | `plugins/calendar.rs`, `desk.rs`, `displays.rs`, `hue.rs`, `ikea.rs`, `livetv.rs`, `mecca.rs`, `prayer.rs`, `snapcast.rs`, `sunrise.rs`, `weather.rs`, `youtube.rs` |
-| Web interface | `assets.rs`, `appearance.rs`, `i18n.rs`, `live.rs`, `bus.rs` |
+| Web interface | `assets.rs`, `pages.rs`, `appearance.rs`, `i18n.rs`, `live.rs`, `now_playing.rs`, `bus.rs` |
 | Helpers | `process.rs`, `linesock.rs`, `backoff.rs`, `error.rs`, `extract.rs`, `qr.rs` |
 
 `tests/layering.rs` enforces the boundaries:

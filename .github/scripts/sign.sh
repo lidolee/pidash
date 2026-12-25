@@ -28,7 +28,8 @@ gpg_args=(--batch --pinentry-mode loopback --passphrase-file "$GNUPGHOME/passphr
 gpg "${gpg_args[@]}" --quiet --import <<<"$PIDASH_SIGNING_KEY"
 unset PIDASH_SIGNING_KEY PIDASH_SIGNING_PASSPHRASE
 
-want="$(PIDASH_KEYS="$keys" bash "$here/signing-keys.sh" check | head -n1)"
+want="$(PIDASH_KEYS="$keys" bash "$here/signing-keys.sh" check)"
+want="${want%%$'\n'*}" # the first line; `| head` would now and then kill the script with SIGPIPE
 have="$(gpg --batch --list-secret-keys --with-colons | awk -F: '$1 == "sec" { p = 1 } p && $1 == "fpr" { print $10; p = 0 }')"
 [ "$have" = "$want" ] || {
   echo "sign.sh: the secret is not the private half of packaging/keys/RPM-GPG-KEY-pidash" >&2

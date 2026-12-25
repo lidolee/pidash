@@ -263,7 +263,7 @@ Deno.test("player: an event during our own command does not count; the state is 
   await clock.advance(300);
   eq(open.map((s) => s.url), ["/api/v1/audio/nowplaying"], "state fetched");
   await open.shift()!.reply({ paused: true, source: "p", title: "Song" });
-  eq([$("#mp-title").textContent, $("#np-title").textContent, $("#mp-play").title], ["Song", "Song", "Play"], "card and bar agree");
+  eq([$("#np-title").textContent, ...play()], ["Song", "Play", "Play"], "player and header agree");
 });
 
 Deno.test("live: reconnect after 40 s of silence; stragglers of the old connection do not count", async () => {
@@ -294,7 +294,7 @@ Deno.test("live: repeat, shuffle and sleep timer set elsewhere show up after the
 });
 
 const play = () => ["#np-play", "#mp-play"].map((s) => $(s).title);
-const say = () => [$("#np-sub").textContent, $("#mp-src").textContent.split(" · ").at(-1)];
+const say = () => $("#np-sub").textContent;
 const now = (o: Record<string, unknown>) =>
   live().on.nowplaying({ data: JSON.stringify({ source: "p", track: 1, tracks: 9, position: 10, duration: 100, event: null, stalled: false, ...o }) });
 
@@ -302,21 +302,21 @@ Deno.test("call to prayer: the button shows and sets what applies afterwards; th
   await reset();
   state.playlists = [{ id: "p", name: "Calm" }];
   now({ paused: false, user_paused: false });
-  eq([play(), say()], [["Pause", "Pause"], ["Track 1 of 9", "Calm"]], "before");
+  eq([play(), say()], [["Pause", "Pause"], "Track 1 of 9"], "before");
   now({ paused: true, user_paused: false, event: "Asr" });
-  eq([play(), say()], [["Pause", "Pause"], ["Call to prayer · continues afterwards", "Call to prayer"]], "call playing");
-  const at = $("#mp-time").textContent;
+  eq([play(), say()], [["Pause", "Pause"], "Call to prayer · continues afterwards"], "call playing");
+  const at = $("#np-cur").textContent;
   await clock.advance(5000);
-  eq($("#mp-time").textContent, at, "the music is stopped");
+  eq($("#np-cur").textContent, at, "the music is stopped");
   initPlayer();
   open = [];
   $("#np-play").click();
   await flush();
-  eq([play()[0], say()[0]], ["Play", "Call to prayer"], "at once");
+  eq([play()[0], say()], ["Play", "Call to prayer"], "at once");
   eq(open[0].body, { action: "pause" }, "command");
   await open.shift()!.reply("ok");
   now({ paused: true, user_paused: true, event: "Asr" });
-  eq([play()[0], say()[0]], ["Play", "Call to prayer"], "stays");
+  eq([play()[0], say()], ["Play", "Call to prayer"], "stays");
   now({ paused: true, event: "Asr" });
   eq(play()[0], "Play", "server without user_paused");
 });
@@ -325,12 +325,34 @@ Deno.test("radio: a lost station shows as 'Reconnecting …'; Prev/Next follow t
   await reset();
   state.amb = { source: "p" };
   now({ paused: false, source: "radio:x", track: null, stalled: true });
-  eq(say(), ["Reconnecting …", "Reconnecting …"]);
+  eq(say(), "Reconnecting …");
   eq([$("#np-next").disabled, $("#np-seekwrap").style.visibility], [true, "hidden"], "radio");
   now({ paused: true, source: "radio:x", track: null, stalled: true });
-  eq(say(), ["", "paused"], "stopped");
+  eq(say(), "", "stopped");
   now({ paused: false });
   eq([$("#np-next").disabled, $("#np-seekwrap").style.visibility], [false, ""], "playlist again, before /ambient");
+});
+
+Deno.test("live TV: a channel without a picture says so in the player", async () => {
+  await reset();
+  state.amb = { source: "livetv:a" };
+  const tv = (livetv: Record<string, unknown>, paused = false) => now({ paused, source: "livetv:a", track: null, livetv: { id: "a", ...livetv } });
+  tv({ state: "error", retry_in_ms: 4000 });
+  eq(say(), "Starting …", "the server tries again");
+  tv({ state: "error", retry_in_ms: 4000 }, true);
+  eq(say(), "", "paused");
+  tv({ state: "ready", hls_url: "/x.m3u8" });
+  eq(say(), "", "picture");
+});
+
+Deno.test("local music: the title is in the language of the page", async () => {
+  await reset();
+  const { T } = await import("../../web/settings/js/i18n.js");
+  const before = T.localAmbient;
+  T.localAmbient = "Eigene Musik";
+  now({ paused: false, source: "local", title: "Local ambient" });
+  T.localAmbient = before;
+  eq($("#np-title").textContent, "Eigene Musik");
 });
 
 Deno.test("repeat: a tap sets the shown state instead of toggling blindly", async () => {

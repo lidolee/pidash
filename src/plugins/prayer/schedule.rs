@@ -174,28 +174,29 @@ pub fn today_view_at(s: &Settings, now: DateTime<Utc>) -> TodayView {
     let today = now.date_naive();
     let times = times::compute_for_settings(today, s);
 
-    // Next of the five prayers (plus tomorrow's Fajr), for display only. In summer, yesterday's
-    // Isha can be after midnight.
-    let mut candidates: Vec<(&str, DateTime<Tz>)> = Vec::new();
+    // Next of the five prayers, for display only. In summer, yesterday's Maghrib and Isha can be
+    // after midnight.
     let yesterday = today.pred_opt().unwrap_or(today);
-    if let Some(t) = times::compute_for_settings(yesterday, s) {
-        candidates.push(("Isha", t.isha));
-    }
-    if let Some(t) = &times {
-        candidates.extend([
-            ("Fajr", t.fajr),
-            ("Dhuhr", t.dhuhr),
-            ("Asr", t.asr),
-            ("Maghrib", t.maghrib),
-            ("Isha", t.isha),
-        ]);
-    }
     let tomorrow = today.succ_opt().unwrap_or(today);
-    if let Some(t) = times::compute_for_settings(tomorrow, s) {
-        candidates.push(("Fajr", t.fajr));
-    }
-
-    let next = candidates.into_iter().find(|(_, t)| *t > now);
+    let days = [
+        times::compute_for_settings(yesterday, s),
+        times,
+        times::compute_for_settings(tomorrow, s),
+    ];
+    let next = days
+        .iter()
+        .flatten()
+        .flat_map(|t| {
+            [
+                ("Fajr", t.fajr),
+                ("Dhuhr", t.dhuhr),
+                ("Asr", t.asr),
+                ("Maghrib", t.maghrib),
+                ("Isha", t.isha),
+            ]
+        })
+        .filter(|(_, t)| *t > now)
+        .min_by_key(|(_, t)| *t);
 
     TodayView {
         date: today,
@@ -547,6 +548,26 @@ mod tests {
         };
         assert_eq!(next(-60), ("Isha".to_string(), isha));
         assert_eq!(next(60).0, "Fajr");
+    }
+
+    /// Reykjavik in June: the sun sets after midnight, so yesterday's Maghrib is still to come.
+    #[test]
+    fn today_view_at_maghrib_after_midnight() {
+        let s = Settings {
+            latitude: 64.1,
+            longitude: -21.9,
+            timezone: "Atlantic/Reykjavik".into(),
+            ..Settings::default()
+        };
+        let day = NaiveDate::from_ymd_opt(2027, 6, 21).unwrap();
+        let maghrib = times::compute_for_settings(day, &s).unwrap().maghrib;
+        assert_ne!(maghrib.date_naive(), day);
+        let v = today_view_at(&s, maghrib.with_timezone(&Utc) - TimeDelta::seconds(60));
+        assert_eq!(v.date, maghrib.date_naive());
+        assert_eq!(
+            (v.next_label.as_deref(), v.next_time),
+            (Some("Maghrib"), Some(maghrib))
+        );
     }
 
     /// Before Fajr the next prayer is Fajr; after Dhuhr it is Asr.

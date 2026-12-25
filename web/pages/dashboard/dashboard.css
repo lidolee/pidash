@@ -232,7 +232,7 @@ html.kiosk, html.kiosk *{cursor:none !important}
 .a-row .a-time{color:var(--muted); font-weight:500; white-space:nowrap; font-variant-numeric:tabular-nums}
 .a-fill{display:none}                   /* filler slot, only visible on screens */
 
-/* Without prayer times (src/plugins.rs) #prayers is only the place of the TV picture. On screens
+/* Without prayer times (src/pages.rs) #prayers is only the place of the TV picture. On screens
    the appointments take the space of the prayer times and the other way round; without both, the
    clock fills the screen (areas in modes 2 and 3). */
 [data-off~=prayer] #prayers:not(.ltv){display:none}

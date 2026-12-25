@@ -3,6 +3,29 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.13.1
+
+### New
+
+- **Player:** the large player comes first on its page, and the volume is in the header, in percent.
+- **Appearance:** choose the color of the app. The fonts Onest, Geist and Figtree are new, and the fonts are listed one
+  below the other.
+- **Manage devices** lists the displays too.
+
+### Corrected
+
+- **Prayer times:** the next prayer and the bar that leads to it are right on nights when Maghrib or Isha is after midnight.
+- **Sunrise TV:** the browser extension updates itself, and its window says why there is no wall instead of staying blank.
+  PiDash reports an outdated extension on a screen as a problem.
+- **Lamps:** an IKEA hub or Hue bridge that is gone no longer takes the lamps of the other along.
+- **Calendars:** an alarm no longer renames or shortens its event, and a series that ends on a bare date is shown.
+- **Weather** also works at places outside the area of the Swiss weather model.
+- **Player:** the sleep timer, a station that is gone and a pause during a call to prayer show on every open page.
+- **Playlists:** a database error no longer blocks the listing of playlists for a minute.
+- **Sign-in:** a refused API key is told why.
+- **Problems** are checked again as soon as the settings change, and storage that can only be read is one of them.
+- Clearer messages when a display, a lamp or a video does not work, and corrections to the layout on the phone.
+
 ## 0.13.0
 
 The first public version.

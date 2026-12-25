@@ -557,6 +557,7 @@
  "/api/v1/appearance": {
   "app": "system",
   "screens": "google-sans",
+  "accent": "",
   "rleud": false
  },
  "/api/v1/audio/normalize": {

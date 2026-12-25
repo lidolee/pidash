@@ -25,14 +25,13 @@ async function getHost() {
   const v = PidashHost.normalizeHost(host || DEFAULT_HOST);
   return v.ok ? v.host : DEFAULT_HOST;
 }
-// Writing calls: JSON plus the API key (options page), in case PiDash only accepts signed-in
-// browsers.
-async function writeHeaders() {
+// The API key (options page) goes with every call, reading ones too: once PiDash has an account,
+// it answers nothing without one.
+async function keyHeaders() {
   const { apiKey } = await chrome.storage.local.get({ apiKey: "" });
-  const h = { "Content-Type": "application/json" };
-  if (apiKey) h.Authorization = `Bearer ${apiKey}`;
-  return h;
+  return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
 }
+const writeHeaders = async () => ({ "Content-Type": "application/json", ...await keyHeaders() });
 const api = (host, path) => `http://${host}${path}`;
 
 function isYouTube(u) {
@@ -88,6 +87,7 @@ function canonicalVideoUrl(u) {
 // Readable text from an error response. PiDash returns {"error":{"message":"…"}}; extractor
 // and proxy errors arrive as plain text or HTML.
 async function httpErrorMessage(r) {
+  if (r.status === 401) return (await keyHeaders()).Authorization ? t("keyRefused") : t("keyMissing");
   const body = await r.text().catch(() => "");
   try {
     const j = JSON.parse(body);
@@ -134,7 +134,7 @@ async function loadGroups() {
   const sel = $("group");
   const prev = sel.value; // keep the user's selection across refreshes
   try {
-    const r = await fetch(api(host, "/api/v1/playlists"), { cache: "no-store" });
+    const r = await fetch(api(host, "/api/v1/playlists"), { cache: "no-store", headers: await keyHeaders() });
     if (!r.ok) throw new Error(await httpErrorMessage(r));
     const pls = await r.json();
     sel.innerHTML = "";
@@ -161,7 +161,7 @@ async function loadGroups() {
       if (videoUrl) status("", false);
     }
   } catch (e) {
-    status(t("unreachableAt", host), true);
+    status(e instanceof TypeError ? t("unreachableAt", host) : describeError(e), true);
     $("sendBtn").disabled = true;
   }
 }

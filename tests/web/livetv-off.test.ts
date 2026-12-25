@@ -29,7 +29,7 @@ setGlobals({
 const OFF = "livetv mecca";
 doc.documentElement.dataset.off = OFF;
 
-/** The page as the server delivers it (src/plugins.rs, `page`). */
+/** The page as the server delivers it (src/pages.rs, `plugin_parts`). */
 const html = pageHtml("settings/app.html", "en", OFF);
 doc.body.innerHTML = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>") + 7);
 for (const page of doc.querySelectorAll(".st-page")) page.hidden = page.dataset.path !== "/listen";

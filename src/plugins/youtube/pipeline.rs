@@ -102,6 +102,21 @@ async fn run_pipeline(
     Ok(())
 }
 
+/// The playlists that have an address and never got their songs: created while nothing
+/// fetched (a playlist file taken in with YouTube off), or just before a restart.
+pub(super) fn never_synced(db: &Db) -> Vec<PlaylistId> {
+    let all = db::try_list_playlists(db).unwrap_or_else(|e| {
+        tracing::error!(error = %e, "could not read the playlists");
+        Vec::new()
+    });
+    let waiting = all
+        .into_iter()
+        .filter(|p| p.status == "new" && p.track_count == 0 && !p.url.trim().is_empty());
+    waiting
+        .filter_map(|p| PlaylistId::parse(&p.id).ok())
+        .collect()
+}
+
 /// Limit of tracks per sync (kv `ambient_max_tracks`, otherwise 100).
 fn max_tracks(db: &Db) -> db::DbResult<usize> {
     Ok(db::try_kv_get(db, "ambient_max_tracks")?

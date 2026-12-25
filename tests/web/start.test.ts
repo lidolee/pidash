@@ -242,9 +242,12 @@ const end = (step: string) => [...$("step-" + step).querySelectorAll(".start__en
 const cal = (id: string, name: string) => ({ id, name, color: "#4a90d9", primary: false, selected: true });
 const account = { id: "g", kind: "account", provider: "google", name: "sam@example.com", last_sync: null as number | null, problem: null, calendars: [] as unknown[] };
 
-Deno.test("calendar: Google only if configured; the way back shows a check mark and the calendars", async () => {
+Deno.test("calendar: signing in to Google only if configured; the way back shows a check mark and the calendars", async () => {
   await open("calendar");
-  eq([!!$("con-add-google"), $("google-demo").hidden, !!$("con-add-apple"), end("calendar")[0].textContent], [false, true, true, "Later"], "without Google");
+  eq([$("google-demo").hidden, !!$("con-add-apple"), end("calendar")[0].textContent], [true, true, "Later"], "without the sign-in at Google");
+  $("con-add-google").click();
+  eq([went, doc.querySelector(".pl-modal__steps")!.textContent.includes("Secret address")], [[], true], "Google leads to the steps for a link");
+  doc.querySelector(".pl-modal__cancel")!.click();
   await open("calendar", "", { google: true });
   eq([$("google-demo").hidden, $("profile-connections").querySelectorAll("li").length, end("calendar")[0].textContent], [false, 4, "Later"]);
   $("con-add-google").click();
@@ -344,6 +347,6 @@ Deno.test("texts: every calculation method and every cause has a name", () => {
   const calc = src("calculation.rs").split("pub static METHODS")[1].split("\n];")[0];
   const keys = [...calc.matchAll(/angles\(\s*("[\w-]+"|\w+),/g)].map((m) => m[1] === "UMM_AL_QURA" ? "umm-al-qura" : m[1].slice(1, -1));
   eq([...keys, "pidash"].toSorted(), Object.keys(EN.start.methods).toSorted());
-  const causes = [...src("problems.rs").matchAll(/causes\.push\("(\w+)"\)/g)].map((m) => m[1]);
+  const causes = [...src("sound_check.rs").matchAll(/causes\.push\("(\w+)"\)/g)].map((m) => m[1]);
   eq([...causes, "none"].toSorted(), Object.keys(EN.start.causes).toSorted());
 });

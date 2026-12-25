@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use super::{Plugin, Task};
 use crate::bus::LiveEvent;
 use crate::error::AppError;
+use crate::problems::{Level, Problem};
 use crate::{announce, db, AppState};
 
 /// The window closes this many seconds before an announcement.
@@ -167,6 +168,10 @@ impl Plugin for Sunrise {
         self.save(&state.db, &boot_id());
     }
 
+    fn problem(&self, state: &AppState) -> Option<Problem> {
+        problem(&state.infra.extensions.stale(Instant::now()))
+    }
+
     fn showing(&self, _: &AppState) -> bool {
         self.opened().is_some()
     }
@@ -181,6 +186,35 @@ impl Plugin for Sunrise {
         let wall = path == "/" && query == Some("sunrise=1");
         wall.then(|| HeaderValue::from_static("frame-ancestors https://www.sunrisetv.ch"))
     }
+}
+
+fn problem(screens: &[String]) -> Option<Problem> {
+    let screens = (!screens.is_empty()).then(|| screens.join(", "))?;
+    Some(Problem {
+        id: "sunrise-extension",
+        level: Level::Warn,
+        text: format!("Sunrise TV on {screens}: the browser extension is out of date."),
+        hint: Some("Restart the browser on this screen."),
+    })
+}
+
+/// What PiDash serves to the wall displays under /ext/pidash-tv/.
+const OFFER: &str = include_str!("../../web/ext/pidash-tv/updates.xml");
+
+/// `1.4.2`, as Chrome compares it: up to four numbers.
+fn version(v: &str) -> Option<[u32; 4]> {
+    let mut out = [0; 4];
+    for (i, part) in v.split('.').enumerate() {
+        *out.get_mut(i)? = part.parse().ok()?;
+    }
+    Some(out)
+}
+
+/// Is `installed` older than the extension PiDash serves? `None`: not a version.
+fn outdated(installed: &str) -> Option<bool> {
+    let offer = OFFER.split_once("<updatecheck")?.1;
+    let offer = offer.split_once("version='")?.1.split('\'').next()?;
+    Some(version(installed)? < version(offer)?)
 }
 
 #[derive(Serialize)]

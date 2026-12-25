@@ -33,10 +33,10 @@ use super::{Plugin, Plugins, Task};
 use crate::announce::{FAJR, FRIDAY_MORNING, SALAWAT};
 use crate::config::Settings;
 use crate::hhmm::{at_hhmm, hhmm_valid};
-use crate::live::{self, Part};
 use crate::media::feed::Feed;
 use crate::media::link::validate_youtube_url;
 use crate::media::pipeline::{serve_hls, Pipeline, Timing, Want, PLAYLIST};
+use crate::now_playing::{self, Part};
 use crate::tools::Tools;
 use crate::{clock_trust, AppState};
 
@@ -183,7 +183,7 @@ impl Plugin for Mecca {
     }
 
     fn now_playing(&self, state: &AppState, _now_ms: i64) -> Part {
-        self.dto(state).and_then(|m| live::part(&m))
+        self.dto(state).and_then(|m| now_playing::part(&m))
     }
 }
 
@@ -302,7 +302,7 @@ async fn run(state: Ctx) {
             tick.tick().await;
             let now = state.mecca.dto(&state);
             if told.as_ref().is_some_and(|t| *t != now) {
-                live::push_now_playing(&state);
+                now_playing::push(&state);
             }
             told = Some(now);
         }

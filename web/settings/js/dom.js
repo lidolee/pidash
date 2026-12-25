@@ -62,3 +62,8 @@ export function ytSel(yt){
   const css = globalThis.CSS;
   return (css && css.escape) ? css.escape(yt) : String(yt).replace(/["\\]/g,"\\$&");
 }
+/** A <details> that floats over the page: closes on a click elsewhere and on Escape. */
+export function closing(box){
+  document.addEventListener("click", e => { if (box.open && !box.contains(e.target)) box.open = false; });
+  box.addEventListener("keydown", e => { if (e.key === "Escape" && box.open){ box.open = false; box.querySelector("summary").focus(); } });
+}

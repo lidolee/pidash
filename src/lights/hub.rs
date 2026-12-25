@@ -49,7 +49,7 @@ pub(crate) fn explain(e: LightError) -> AppError {
 #[derive(Deserialize)]
 pub(crate) struct Add {
     /// Only needed when the search finds nothing.
-    address: Option<Ipv4Addr>,
+    address: Option<String>,
 }
 
 /// Starts the search.
@@ -59,12 +59,18 @@ pub(crate) async fn add(
     ap: &ActorParam,
     b: Add,
 ) -> Result<StatusCode, AppError> {
-    if b.address.is_some_and(|a| !a.is_private()) {
-        return Err(AppError::BadRequest(
-            "Enter an address from your home network, such as 192.168.1.20".into(),
-        ));
-    }
-    lights::pair(state, hub, b.address).await.map_err(explain)?;
+    let typed = b.address.as_deref().map(str::parse::<Ipv4Addr>);
+    let address = match typed {
+        None => None,
+        Some(Ok(a)) if a.is_private() => Some(a),
+        // Typed by hand: a slip is as likely as an address from elsewhere.
+        Some(_) => {
+            return Err(AppError::BadRequest(
+                "Enter an address from your home network, such as 192.168.1.20".into(),
+            ))
+        }
+    };
+    lights::pair(state, hub, address).await.map_err(explain)?;
     log(state, ap, "add", hub);
     Ok(StatusCode::NO_CONTENT)
 }

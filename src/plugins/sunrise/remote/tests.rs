@@ -1,6 +1,6 @@
 use super::*;
 use crate::plugins::sunrise::{close, of};
-use crate::test_support::{request, TestApp};
+use crate::test_support::{far_from_busy, request, TestApp};
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
@@ -9,6 +9,7 @@ const URL: &str = "/api/v1/sunrise";
 /// Two programmes: the previous one (from 90 min to 30 min ago) and the current one.
 fn app() -> (TestApp, i64) {
     let app = TestApp::new();
+    far_from_busy(&app.state);
     let now = now_ms() / 1000;
     let g = &of(&app.state).sunrise.guide;
     let c = |id: &str, name: &str, pre| Channel {

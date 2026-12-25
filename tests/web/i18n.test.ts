@@ -89,7 +89,7 @@ Deno.test("keys: none missing, none left over", () => {
 });
 
 /* What is the same in both languages: proper names, prayers, symbols. */
-const NAMES = /^(PiDash|YouTube|Shafi|Hanafi|(Al )?(Fajr|Shuruq|Dhuhr|Asr|Maghrib|Isha)|Adhan|Salawat|Barakat|Test|Radio|Sunrise TV|Europe\/Zurich|HDMI \d|DisplayPort|Google|Outlook|Apple|Deutsch|English|DE|EN|IKEA DIRIGERA|Philips Hue|LUFS|DIRIGERA|Alexandria|Estedad|Google Sans|Rubik|IBM Plex Sans Arabic|Almarai|Fustat|Rleud)$/;
+const NAMES = /^(PiDash|YouTube|Shafi|Hanafi|(Al )?(Fajr|Shuruq|Dhuhr|Asr|Maghrib|Isha)|Adhan|Salawat|Barakat|Test|Radio|Sunrise TV|Europe\/Zurich|HDMI \d|DisplayPort|Google|Outlook|Apple|Deutsch|English|DE|EN|IKEA DIRIGERA|Philips Hue|LUFS|DIRIGERA|Alexandria|Estedad|Google Sans|Rubik|IBM Plex Sans Arabic|Almarai|Fustat|Onest|Geist|Figtree|Rleud)$/;
 const plain = (s: string) => s.replace(/&\w+;|&#\d+;/g, " ").trim();
 
 Deno.test("html: no fixed text", () => {

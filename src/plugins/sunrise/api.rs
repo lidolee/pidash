@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use axum::extract::{Query, State};
+use axum::extract::{Extension, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,7 @@ use super::remote::{self, Control, Playing};
 use super::{Change, Ctx, View};
 use crate::error::AppError;
 use crate::extract::{declared_actor, ActorParam, JsonBody};
+use crate::login::Visitor;
 use crate::{db, setup};
 
 const DAY: i64 = 86_400;
@@ -25,6 +26,7 @@ pub(super) fn router() -> axum::Router<Ctx> {
         .route("/api/v1/sunrise/close", post(close))
         .route("/api/v1/sunrise/state", post(change))
         .route("/api/v1/sunrise/failed", post(failed))
+        .route("/api/v1/sunrise/extension", post(extension))
         .route("/api/v1/sunrise/play", post(play))
         .route("/api/v1/sunrise/control", post(control))
         .route("/api/v1/sunrise/channels", get(channels).post(set_channels))
@@ -78,6 +80,30 @@ struct Failed {
 async fn failed(State(state): State<Ctx>, JsonBody(f): JsonBody<Failed>) -> StatusCode {
     state.sunrise.fail(f.rev, f.failed);
     StatusCode::NO_CONTENT
+}
+
+#[derive(Deserialize)]
+struct Installed {
+    version: String,
+}
+
+#[derive(Serialize)]
+struct Offer {
+    /// PiDash has a newer one: the extension asks Chrome to fetch it.
+    update: bool,
+}
+
+/// The extension on a wall display says once an hour which version it is.
+async fn extension(
+    visitor: Option<Extension<Visitor>>,
+    JsonBody(i): JsonBody<Installed>,
+) -> Result<Json<Offer>, AppError> {
+    let update = super::outdated(&i.version)
+        .ok_or_else(|| AppError::BadRequest("This is not a version number.".into()))?;
+    if let Some(Extension(v)) = visitor {
+        v.gate.extension_reported(v.caller, update);
+    }
+    Ok(Json(Offer { update }))
 }
 
 #[derive(Deserialize)]

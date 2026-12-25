@@ -1,4 +1,4 @@
-/* plugins.js – plugins that are switched off (src/plugins.rs names them in `<html data-off>`). */
+/* plugins.js – plugins that are switched off (src/pages.rs names them in `<html data-off>`). */
 const off = (document.documentElement.dataset.off || "").split(" ");
 export const isOff = id => off.includes(id);
 /** The devices someone adds by hand, as far as their plugin is on (add-device.js lists them,

@@ -57,6 +57,7 @@ POST /api/v1/speakers/{id}/volume: owner, API key
 POST /api/v1/sunrise/channels: owner, API key, screen
 POST /api/v1/sunrise/close: owner, API key, screen
 POST /api/v1/sunrise/control: owner, API key
+POST /api/v1/sunrise/extension: owner, API key, screen
 POST /api/v1/sunrise/failed: owner, API key, screen
 POST /api/v1/sunrise/open: owner, API key
 POST /api/v1/sunrise/play: owner, API key

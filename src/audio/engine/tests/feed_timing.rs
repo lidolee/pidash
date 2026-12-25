@@ -19,6 +19,8 @@ const OTHER: &str = "bNyUyrR0PHo";
 const TICK: f64 = 0.1;
 /// The engine checks this slowly while the clock cannot be trusted (`UNSYNCED_TICK`).
 const SLOW: f64 = 0.5;
+/// Ticks before a scene begins. The device is open after 11, on a busy machine a few later.
+const WARM_UP: usize = 19;
 /// Length of the call to prayer here.
 const CALL: f64 = 3.0;
 
@@ -113,9 +115,13 @@ impl Scene {
         };
         s.r.base -= 3600.0;
         let t0 = Instant::now();
-        while !up(&s.r.engine) {
+        // Always the same number of ticks, however soon the device is there: how much of rodio's
+        // silence has passed decides when the first sound starts.
+        let mut ticks = 0;
+        while ticks < WARM_UP || !up(&s.r.engine) {
             assert!(t0.elapsed() < Duration::from_secs(20), "no device");
             s.tick_quietly(TICK, false);
+            ticks += 1;
         }
         s.r.base += 3600.0 - s.mono - until_call;
         s

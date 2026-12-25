@@ -23,6 +23,8 @@ pub struct Infra {
     pub audio_status: Arc<crate::audio::AudioStatus>,
     /// Most recently detected problems (`GET /api/v1/problems`).
     pub problems: crate::problems::Shared,
+    /// State of the browser extension on the screens.
+    pub extensions: Arc<crate::login::Extensions>,
     /// Socket of the lamp service.
     pub lamp_socket: std::path::PathBuf,
 }
@@ -54,6 +56,7 @@ impl Infra {
             google: Arc::new(crate::google::Google::new(None)),
             audio_status: Arc::default(),
             problems: Default::default(),
+            extensions: Arc::default(),
             lamp_socket: Default::default(),
         }
     }

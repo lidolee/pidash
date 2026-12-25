@@ -106,6 +106,11 @@ Deno.test("css: the hiding rule is the one this test assumes", async () => {
   if (!css.includes(".is-limited .is-over:not(.trk--playing,.on){display:none}")) throw new Error("rule missing");
 });
 
+Deno.test("css: on the phone the download state of a playlist leaves its name and menu in sight", async () => {
+  const css = await Deno.readTextFile(new URL("../../web/settings/settings.css", import.meta.url));
+  if (!css.includes(".list__head .list__state{flex:1 1 0;width:0;overflow:hidden")) throw new Error("rule missing");
+});
+
 Deno.test("list: ten rows, then Show all N; no button up to ten", async () => {
   await page(ids(10).map((_, i) => track(i + 1)));
   eq([visible().length, more()], [10, null], "ten songs");
@@ -561,10 +566,11 @@ Deno.test("help: names which drive is meant", async () => {
   const { loadSystem } = await import(JS + "sysinfo.js");
   doc.body.innerHTML = '<div id="sys-box"></div><div id="sys-details"></div>';
   answer = (_m, url) => url === "/api/v1/status" ? { media_disk: { total_bytes: 100e9, avail_bytes: 26e9 } }
-    : { disk_percent: 22, disk_used_gb: 11, disk_total_gb: 50 };
+    : { mem_used_mb: 512, mem_total_mb: 8192, disk_percent: 22, disk_used_gb: 11, disk_total_gb: 50 };
   await loadSystem();
   const tile = $("#sys-box").querySelectorAll(".sys-tile")[2];
   eq([tile.querySelector(".sys-tile__label")!.textContent, tile.querySelector(".sys-tile__sub")!.textContent], ["System storage", "11.0 / 50.0 GB"]);
+  eq($("#sys-box").querySelectorAll(".sys-tile")[1].querySelector(".sys-tile__sub")!.textContent, "0.5 / 8.0 GB", "same unit as the drive");
   eq($("#sys-details").querySelectorAll(".sysdl__row").at(-1)!.textContent, "Music storage26.0 GB free");
 });
 
@@ -582,7 +588,7 @@ Deno.test("speakers: the list says who is in sync; the numbers are under Details
 Deno.test("local ambient: only plays when a file is really running", async () => {
   await page([]);
   const local = () => ($("[data-pl=local] .pl-eq") ? "playing" : "silent") + "/" + !!$("[data-pl=local] [data-pl-pause]");
-  // As in nowplaying_dto (src/live.rs): the title is "Local ambient" even without a file.
+  // As in `dto` (src/now_playing.rs): the title is "Local ambient" even without a file.
   const now = (source: string, paused: boolean) => (state.np = { source, paused, title: "Local ambient", yt_id: "" }, renderPlaylists(false), local());
   eq(now("", false), "silent/false", "no file there");
   eq(now("local", false), "playing/true");

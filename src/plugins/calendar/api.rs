@@ -14,7 +14,7 @@ use super::{feeds, google, microsoft, Appt, Ctx};
 use crate::error::AppError;
 use crate::extract::JsonBody;
 use crate::login::Visitor;
-use crate::{assets, AppState};
+use crate::{pages, AppState};
 
 type Done = Result<StatusCode, AppError>;
 
@@ -34,7 +34,7 @@ pub(super) fn router() -> axum::Router<Ctx> {
 /// The settings page; it is part of the one document of the app.
 pub(super) fn page() -> axum::Router<Arc<AppState>> {
     use axum::routing::get;
-    axum::Router::new().route("/settings/calendars", get(assets::page_app))
+    axum::Router::new().route("/settings/calendars", get(pages::page_app))
 }
 
 /// Upcoming appointments; 503 until the calendar has been loaded once (otherwise it would look

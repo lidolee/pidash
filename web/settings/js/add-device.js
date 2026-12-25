@@ -6,7 +6,7 @@ import { esc } from "./dom.js";
 import { api } from "./api.js";
 import { LI } from "./icons.js";
 import { openFrame } from "./modal.js";
-import { has, loadDevices } from "./devices-state.js";
+import { displayEntry, has, loadDevices } from "./devices-state.js";
 import { ADDABLE, isOff } from "./plugins.js";
 
 const URL = "/api/v1/devices", PAIRING = URL + "/pairing", DISPLAYS = "/api/v1/displays";
@@ -58,12 +58,12 @@ export function addDevice(only){
   async function hub(id, address){
     const now = show(t.names[id], wait(address ? t.connecting(address) : t.searching[id]), [cancel]);
     try { await api.post(URL + "/" + id + "?actor=manual", { address }); }
-    catch(e){ if (now()) hubFailed(id, "", e.message); return; }
+    catch(e){ if (now()) hubFailed(id, "", address, e.message); return; }
     if (!now()){ if (!box.isConnected) api.del(PAIRING).catch(() => {}); return; }
     pairing = true;
-    watch(id, "searching");
+    watch(id, "searching", address);
   }
-  async function watch(id, shown){
+  async function watch(id, shown, typed){
     const mine = step;
     let p = null;
     try { p = await api.get(PAIRING); } catch(_e){ /* next attempt */ }
@@ -78,18 +78,19 @@ export function addDevice(only){
     } else if (p && p.state !== "searching"){
       pairing = false;
       if (p.state === "done") done(t.doneTitle(t.names[id]), t.doneText[id], p.address && t.doneAddress(p.address));
-      else hubFailed(id, p.error);
+      else hubFailed(id, p.error, typed);
       return;
     }
-    timer = setTimeout(() => watch(id, shown), POLL_MS);
+    timer = setTimeout(() => watch(id, shown, typed), POLL_MS);
   }
-  function hubFailed(id, error, message){
-    const byHand = error === "not_found" || error === "unreachable";
-    show(t.failTitle, text(message || t.errors[error] || t.errors[id][error] || t.errors[id].refused)+(byHand ? addressField(t.addressHint[id]) : ""),
+  /** `typed`: the address entered by hand; it stays in its field to be corrected or used again. */
+  function hubFailed(id, error, typed, message){
+    const byHand = typed || error === "not_found" || error === "unreachable";
+    show(t.failTitle, text(message || t.errors[error] || t.errors[id][error] || t.errors[id].refused)+(byHand ? addressField(t.addressHint[id], typed) : ""),
       [back, [t.again, () => { const a = $("#add-address")?.value.trim(); hub(id, a || undefined); }, "btn--primary"]]);
   }
-  const addressField = hint => '<label class="gh-field-label" for="add-address">'+esc(t.address)+'</label>'+
-    '<input class="gh-input pl-modal__input" id="add-address" autocomplete="off" spellcheck="false" placeholder="192.168.1.20" aria-describedby="add-address-hint">'+
+  const addressField = (hint, typed = "") => '<label class="gh-field-label" for="add-address">'+esc(t.address)+'</label>'+
+    '<input class="gh-input pl-modal__input" id="add-address" autocomplete="off" spellcheck="false" placeholder="192.168.1.20" value="'+esc(typed)+'" aria-describedby="add-address-hint">'+
     '<p class="st-hint" id="add-address-hint">'+esc(hint)+'</p>';
 
   /* ---- Sunrise TV ---- */
@@ -106,11 +107,11 @@ export function addDevice(only){
     const now = show(t.names.display, wait(host ? t.connecting(host) : t.searching.display), [cancel]);
     let found, known;
     try { [found, known] = await Promise.all([api.post(DISPLAYS + "/search", host ? { host } : {}), api.get(DISPLAYS)]); }
-    catch(e){ if (now()) displayFailed(e.message); return; }
+    catch(e){ if (now()) displayFailed(e.message, false, host); return; }
     if (!now()) return;
     const taken = new Set(known.map(d => d.host)), one = host && found[0];
     if (one && !one.problem && !taken.has(one.host)) return nameIt(one, known);
-    if (!found.length || one) return displayFailed(one && taken.has(one.host) ? t.already : one ? t.problems[one.problem] : t.noDisplay, true);
+    if (!found.length || one) return displayFailed(one && taken.has(one.host) ? t.already : one ? t.problems[one.problem] : t.noDisplay, true, host);
     show(t.found(found.length), '<div class="list add__list">'+found.map((d, i) =>
       row('data-host="'+i+'"'+(d.problem || taken.has(d.host) ? " disabled" : ""), LI.tv, d.model || t.names.display, d.host + " · " + (taken.has(d.host) ? t.connected : t.short[d.problem] || t.ready))).join("")+'</div>'+
       (found.some(d => d.problem) ? menuHint() : ""), [back, [t.byAddress, () => displayFailed("", true)]]);
@@ -118,8 +119,8 @@ export function addDevice(only){
   }
   // Menu names: Samsung user manual QBC/QHC/QMC (BN81-24537A-12), chapter "Menu", page 113.
   const menuHint = () => '<p class="disp-hint">'+esc(t.menuHint)+'</p><ol class="steps"><li>'+t.menuSteps.map(esc).join("</li><li>")+'</li></ol>';
-  function displayFailed(message, hint){
-    show(message ? t.failTitle : t.names.display, (message ? text(message) : "")+addressField(t.addressHint.display)+(hint && message ? menuHint() : ""),
+  function displayFailed(message, hint, typed){
+    show(message ? t.failTitle : t.names.display, (message ? text(message) : "")+addressField(t.addressHint.display, typed)+(hint && message ? menuHint() : ""),
       [back, [message ? t.again : t.connect, () => display($("#add-address").value.trim() || undefined), "btn--primary"]]);
   }
   function nameIt(d, known){
@@ -133,8 +134,7 @@ export function addDevice(only){
       e.target.disabled = true;
       let id = "d1";
       for (let i = 1; known.some(k => k.id === id); i++) id = "d" + (i + 1);
-      const list = known.map(({ id, name, host, port, display_id, room }) => ({ id, name, host, port, display_id, room }));
-      try { await api.put(DISPLAYS + "?actor=manual", [...list, { id, name, room, host: d.host }]); } catch(x){ e.target.disabled = false; return fail(x); }
+      try { await api.put(DISPLAYS + "?actor=manual", [...known.map(displayEntry), { id, name, room, host: d.host }]); } catch(x){ e.target.disabled = false; return fail(x); }
       done(t.doneTitle(name), t.doneText.display);
     }, "btn--primary"]]);
   }

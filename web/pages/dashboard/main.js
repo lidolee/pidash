@@ -16,7 +16,7 @@ import { loadWeather } from "./weather.js";
 import { loadAppts } from "./appts.js";
 import { loadWarnings, rotateWarn } from "./warn.js";
 
-/* The page leaves out the plugins that are off and names them here (src/plugins.rs). */
+/* The page leaves out the plugins that are off and names them here (src/pages.rs). */
 const off=(document.documentElement.dataset.off||"").split(" ");
 /* Parts of the wall that belong to a plugin: `load` runs at the start, every `every` ms and when
    the server pushes `event`, if there is one. */
@@ -63,7 +63,7 @@ startMediaPush({
   ...Object.fromEntries(parts.filter(p=>p.event).map(p=>[p.event,p.load.fresh])),
   sunrise(id){ document.documentElement.dataset.sunrise=id||""; },   // read by extensions/sunrise-tv/wall.js
   // The default "rleud" is in dashboard.css and has no stylesheet of its own.
-  appearance(d){ if(d.screens!=="rleud"||document.querySelector("link[data-font]")) import("../font.js").then(m=>m.useFont(d.screens==="rleud"?null:d.screens),()=>{}); },
+  appearance(d){ if(d.screens!=="rleud"||document.querySelector("link[data-font]")) import("../look.js").then(m=>m.useFont(d.screens==="rleud"?null:d.screens),()=>{}); },
   back(){ loadSrcNames.fresh(); parts.forEach(p=>p.load.fresh()); loadWarnings.fresh(); syncClock.fresh(3); }
 });
 setInterval(mediaTick,2000);

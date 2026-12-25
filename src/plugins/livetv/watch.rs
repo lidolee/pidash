@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::view::trim_ms;
 use super::{Ctx, Tv};
-use crate::live;
+use crate::now_playing;
 
 /// How often the state of the pipeline is compared.
 const EVERY: Duration = Duration::from_millis(100);
@@ -88,7 +88,7 @@ pub(super) async fn run(state: Ctx) {
         }
         if prev.as_ref().is_some_and(|p| *p != cur) {
             tracing::debug!("nowplaying: live TV changed -> push");
-            live::push_now_playing(&state);
+            now_playing::push(&state);
         }
         prev = Some(cur);
     }

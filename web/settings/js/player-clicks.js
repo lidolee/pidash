@@ -51,4 +51,3 @@ export function handleRowClick(e){
   playTrack(row);
   return true;
 }
-
