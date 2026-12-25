@@ -27,6 +27,7 @@ const SERVER: Record<string, unknown> = {
   "/api/v1/ambient": { source: "radio:srf1", shuffle: false, loop: true, local: true },
   "/api/v1/audio/nowplaying": { source: "radio:srf1", title: "SRF 1", paused: false, position: 0, duration: null, livetv: null, mecca: null, event: null },
   "/api/v1/volume": { percent: 40, muted: false },
+  "/api/v1/bluetooth": { by_hand: false, error: null, found: [], speaker: null, state: "idle" },
   "/api/v1/devices": { desk: false, displays: false, hue: false, ikea: false, speaker: true, sunrise: false },
   "/api/v1/plugins": { plugins: switches, restarting: false },
   "/api/v1/login/clients": { clients: [], waiting: 0 },
@@ -75,6 +76,13 @@ const settle = async (ms: number) => { await loaded(); await flush(); await cloc
 const paths = () => new Set(asked.map(([, url]) => url.split("?")[0]));
 
 loadApp(doc, "/home");
+await import("../../web/settings/js/pages/app.js");
+await settle(0);
+/** As with the browser's Back and Forward. */
+function go(path: string) {
+  here.pathname = path;
+  for (const back of onWindow.popstate ?? []) back({});
+}
 const pages = doc.querySelectorAll(".st-page").map((page) => page.dataset.path);
 
 Deno.test("pages: none of a plugin is left, the core ones are there", () => {
@@ -82,11 +90,8 @@ Deno.test("pages: none of a plugin is left, the core ones are there", () => {
 });
 
 Deno.test("every page starts and runs for two minutes without asking for a route of a plugin", async () => {
-  await import("../../web/settings/js/pages/app.js");
-  await settle(120000);
   for (const path of pages) {
-    here.pathname = path;
-    for (const back of onWindow.popstate ?? []) back({});
+    go(path);
     await settle(120000);
     eq(doc.querySelectorAll(".st-page").filter((page) => !page.hidden).map((page) => page.dataset.path), [path], "shown");
     eq(doc.querySelectorAll(".pd-hint").map((hint) => hint.textContent), [], path + ": a part of the page failed to load");
@@ -96,15 +101,13 @@ Deno.test("every page starts and runs for two minutes without asking for a route
 });
 
 Deno.test("the header reports no problem that only a missing plugin causes", async () => {
-  here.pathname = "/home";
-  for (const back of onWindow.popstate ?? []) back({});
+  go("/home");
   await settle(120000);
   eq(doc.getElementById("status-label")!.textContent, "Online");
 });
 
 Deno.test("features: all twelve are listed as off", async () => {
-  here.pathname = "/settings/features";
-  for (const back of onWindow.popstate ?? []) back({});
+  go("/settings/features");
   await settle(1000);
   const all = doc.querySelectorAll("#features [data-feature]");
   eq(all.map((box) => box.dataset.feature).sort().join(" "), ALL_OFF);
@@ -120,8 +123,7 @@ Deno.test("devices: nothing can be added, so no way leads there and no button of
   const root = doc.documentElement.dataset;
   eq([addable.filter((id) => !root.off!.split(" ").includes(id)), root.has!.split(" ").includes("any")], [[], false], "the rule applies");
   eq(doc.querySelectorAll('a[href="/settings/devices"]').map((a) => a.style.display ?? ""), ["", ""], "and no script decides");
-  here.pathname = "/settings/devices";
-  for (const back of onWindow.popstate ?? []) back({});
+  go("/settings/devices");
   await settle(1000);
   eq(doc.querySelector("#devices [data-add-device]"), null);
   eq(doc.querySelector("#devices .pd-empty__text")!.textContent, "Music and radio work without any.");
@@ -132,8 +134,7 @@ Deno.test("library: a song shows the neutral cover and no link, and nothing is a
   SERVER["/api/v1/audio/nowplaying"] = { source: "mix", file: "aaaaaaaaaaa.mp3", yt_id: "aaaaaaaaaaa", title: "aaaaaaaaaaa", paused: false, position: 1, duration: 60 };
   SERVER["/api/v1/ambient"] = { source: "mix", shuffle: false, loop: true, local: true };
   SERVER["/api/v1/playlists/mix/tracks"] = [{ yt_id: "aaaaaaaaaaa", title: "aaaaaaaaaaa", file: "aaaaaaaaaaa.mp3", duration: 60, thumb: "" }];
-  here.pathname = "/listen";
-  for (const back of onWindow.popstate ?? []) back({});
+  go("/listen");
   await settle(120000);
   doc.querySelector('[data-tracks="mix"]')!.click();
   await settle(120000);
@@ -146,8 +147,7 @@ Deno.test("library: a song shows the neutral cover and no link, and nothing is a
 });
 
 Deno.test("search: the field and the count name songs and radio, no TV and no YouTube", async () => {
-  here.pathname = "/listen";
-  for (const back of onWindow.popstate ?? []) back({});
+  go("/listen");
   await settle(1000);
   const field = doc.getElementById("lib-search")!;
   eq([field.getAttribute("placeholder"), field.getAttribute("aria-label")], ["Songs, radio", "Search songs and radio stations"]);
@@ -163,8 +163,7 @@ Deno.test("search: the field and the count name songs and radio, no TV and no Yo
 });
 
 Deno.test("help: the setup is described with the steps it has", async () => {
-  here.pathname = "/settings/help";
-  for (const back of onWindow.popstate ?? []) back({});
+  go("/settings/help");
   await settle(1000);
   const hints = doc.querySelectorAll(".st-page").find((page) => page.dataset.path === "/settings/help")!.querySelectorAll(".st-hint");
   eq(hints.map((hint) => hint.textContent).filter((text) => text.includes("guides")), ["It guides you through place and screens once more."]);

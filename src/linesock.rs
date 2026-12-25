@@ -1,6 +1,5 @@
-//! Line socket helper: write one request and read up to the first newline (or EOF). Used by
-//! [`crate::snapctl`] (TCP JSON-RPC) and [`crate::lights`] (Unix line protocol); both speak
-//! "request in, one reply line out". Generic over the stream type.
+//! Line socket helper: write one request and read up to the first newline (or EOF). Speaks the
+//! protocol of the lamp service for [`crate::lights`]. Generic over the stream type.
 
 use std::time::Duration;
 
@@ -9,8 +8,8 @@ use tokio::time::timeout;
 
 const MAX: usize = 4 * 1024 * 1024;
 
-/// Limit for write and read of a single daemon request. 3 s is extremely generous (snapserver
-/// and the dirigera daemon normally answer within milliseconds) and only applies to a real
+/// Limit for write and read of a single daemon request. 3 s is extremely generous (the
+/// lamp service normally answers within milliseconds) and only applies to a real
 /// hang: a daemon that accepts the connection but never answers. Without it the calling HTTP
 /// handler would block forever.
 const IO_TIMEOUT: Duration = Duration::from_secs(3);

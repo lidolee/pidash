@@ -43,8 +43,8 @@ const { handlePlayerClick, handleRowClick } = await import(JS + "player-clicks.j
 const { initAudioClicks } = await import(JS + "audio-clicks.js");
 const { initSearch, clearSearch } = await import(JS + "search.js");
 const { loadFavs, renderFavs, loadPrayer, paintPrayer } = await import(JS + "home.js");
-const { initPrayers } = await import(JS + "prayers.js");
-const { initSettingsForm, loadSettings } = await import(JS + "settings-form.js");
+const { init: initPrayers } = await import(JS + "prayers.js");
+const { init: initSettingsForm, loadSettings } = await import(JS + "settings-form.js");
 const { initDesk, loadDesk } = await import(JS + "desk.js");
 const { initLamps, lampKinds, loadLamps, showLamps } = await import(JS + "lamps.js");
 const { initProblems } = await import(JS + "problems.js");
@@ -393,7 +393,7 @@ Deno.test("settings: only the changed field is saved, the rest stays as on the s
   };
   const method = { key: "egypt", fajr_angle: 20, isha_angle: 18, isha_minutes: 0, corrections: [0, 0, 0, 0, 0, 0] };
   answer = (u, m, body) => {
-    if (u.startsWith("/api/settings") && m === "POST") server = body as typeof server;
+    if (u.startsWith("/api/settings") && m === "PATCH") Object.assign(server, body);
     if (u.startsWith("/api/settings")) return server;
     if (u.startsWith("/api/v1/geocode")) return [{ name: "Newtown", region: "Region, Country", latitude: 1.5, longitude: 2.5, timezone: "Europe/Berlin", country_code: "XX" }];
     if (u.startsWith("/api/v1/start/methods")) return [method];
@@ -465,8 +465,8 @@ Deno.test("place: errors and an empty answer appear as a sentence", async () => 
     await clock.advance(400);
     return $("#place-results").textContent;
   };
-  eq(await search([]), "No place found. Try another spelling.");
-  eq(await search(new Fail(503, "The place search is not reachable.")), "The place search is not reachable.");
+  eq(await search([]), "No place found. Try the postcode or the nearest town.");
+  eq(await search(new Fail(503, "PiDash cannot search for places right now.")), "PiDash cannot search for places right now.");
 });
 
 Deno.test("test button: while the call plays it shows and is named 'Stop', then 'Test' again", async () => {
@@ -584,6 +584,7 @@ Deno.test("search: your own songs stay after 'Add to playlist'", async () => {
   answer = (u) => u.startsWith("/api/v1/youtube") ? [{ yt_id: "y1", title: "New jazz" }] : SEARCH[u] ?? {};
   type("jazz");
   await clock.advance(700);
+  eq($('[data-menu="add:y1"]').getAttribute("aria-label"), "Add to playlist: Jazz");
   $("[data-ytadd=y1]").click();
   await flush();
   eq(groups(), ["Your songs", "Radio stations", "TV channels", "YouTube"]);
@@ -668,11 +669,11 @@ Deno.test("displays: dragging, a short failure and an overtaken poll", async () 
 
 Deno.test("settings: typing and pending changes survive saving; 'Saved' disappears", async () => {
   loadApp(doc, "/settings/prayer");
-  let server: Record<string, unknown> = { adj_fajr: 0, adj_asr: 0, enable_fajr: true, enable_isha: true, latitude: 1, longitude: 2 };
+  const server: Record<string, unknown> = { adj_fajr: 0, adj_asr: 0, enable_fajr: true, enable_isha: true, latitude: 1, longitude: 2 };
   const waiting: (() => void)[] = [];
   answer = (_u, m, body) => {
-    if (m !== "POST") return { ...server };
-    return new Promise((r) => waiting.push(() => (server = body as typeof server, r({}))));
+    if (m !== "PATCH") return { ...server };
+    return new Promise((r) => waiting.push(() => (Object.assign(server, body), r({}))));
   };
   initPrayers(); // draws the switches; the form already listens on the document
   await loadSettings();
@@ -799,7 +800,7 @@ Deno.test("settings: every row of the list names its state; what does not load s
     "/api/v1/audio/sync": { clients: [{ connected: true, host: "a" }, { connected: true, host: "Snapweb client" }, { connected: false, host: "b" }] },
     "/api/v1/profile": { username: "alex" },
     "/api/v1/login/clients": { clients: [{ kind: "screen", name: "Kitchen" }, { kind: "device", name: "iPhone" }] },
-    "/api/v1/update": { installed: "0.11.0", check: { result: "available", available: "0.12.0" } },
+    "/api/v1/update": { installed: "0.11.0-1.el10", check: { result: "available", available: "0.12.0-1.el10" } },
   };
   answer = (u) => server[u] ?? new Fail(500);
   await loadMenu();

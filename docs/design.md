@@ -24,7 +24,7 @@ stylesheet, `web/pages/dashboard/dashboard.css`.
 | `--accent-ink` | Text in the accent color |
 | `--focus` | Focus ring |
 | `--radius`, `--radius-pill` | 4 px, fully round |
-| `--ctrl-h` | Height of buttons and fields: 32 px; 36 px on touch screens, in the setup and at sign-in |
+| `--ctrl-h` | Height of buttons and fields: 32 px; 36 px in the setup and at sign-in; 44 px on touch screens |
 | `--chip-h` | Height of chips: 20 px |
 | `--fs-xs` … `--fs-2xl` | 12, 14, 16, 18, 24, 30 px |
 | `--sp-1` … `--sp-7` | 4, 8, 12, 16, 24, 32, 48 px |
@@ -54,8 +54,11 @@ HTML (`src/appearance.rs`), and open pages switch on the event `appearance`.
 - **Rows on a phone** (up to 560 px): handle, picture, title, one button. Everything else moves into the menu; no action is lost.
 - **Headings:** one title per page. A section title that only repeats it gets `.sr-only`.
 - **Focus:** one `:focus-visible` rule with at least 3:1 contrast in both themes.
-- **Touch:** rows are at least 44 px high. Switches and handles have a larger invisible touch area.
-- **Loading errors** are neither "loading" nor "empty": `js/load-error.js` shows the reason and a retry button. Data that is already there stays.
+- **Touch:** rows, buttons and fields are at least 44 px high. Switches and handles have a larger invisible touch area.
+- **Contrast:** text at least 4.5:1, icons at least 3:1, on every surface of both themes.
+- **Loading errors** are neither "loading" nor "empty": `js/load-error.js` shows the reason and a retry button (`failedLoad` decides when). Data that is already there stays.
+- **A choice shows at once** and is sent afterwards: `showThenSend` in `js/optimistic.js` takes back only what the failed command changed, and
+  drops answers that are older than the choice.
 
 ## Components
 

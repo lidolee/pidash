@@ -201,9 +201,9 @@ pub(crate) fn page_html(rel: &str, html: &str, id: &str) -> String {
         .collect();
     let preloads = |l: &&str| !l.starts_with("<link rel=\"preload\" href=\"/fonts/");
     let kept: Vec<_> = html.split('\n').filter(preloads).collect();
-    // Right after the stylesheet that names Rleud: further down the browser may lay out the page
-    // before it gets there, and then loads the files of Rleud.
-    let sheet = format!("{WALL_CSS}\n<link data-font rel=\"stylesheet\" href=\"/fonts/{id}.css\">");
+    // Before the stylesheet that names Rleud: once that one is there, the browser may lay out the
+    // page without waiting for the next one, and then loads the files of Rleud.
+    let sheet = format!("<link data-font rel=\"stylesheet\" href=\"/fonts/{id}.css\">\n{WALL_CSS}");
     kept.join("\n")
         .replace(&format!("/fonts/{APP}.css"), &format!("/fonts/{id}.css"))
         .replacen(WALL_CSS, &sheet, 1)
@@ -226,6 +226,6 @@ mod tests {
         let wall = page_html("index.html", &wall, FREE);
         assert!(!wall.contains("Rleud-"));
         let sheet = "<link data-font rel=\"stylesheet\" href=\"/fonts/google-sans.css\">";
-        assert!(wall.contains(&format!("{WALL_CSS}\n{sheet}\n")));
+        assert!(wall.contains(&format!("{sheet}\n{WALL_CSS}\n")));
     }
 }

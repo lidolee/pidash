@@ -2,6 +2,8 @@
 // loads the English texts before any front-end module needs them.
 const STATIC = new URL("../../web/", import.meta.url);
 
+/** Every language with a catalogue; English is the one the others are compared with. */
+export const LANGUAGES = [...Deno.readDirSync(new URL("settings/js/i18n/", STATIC))].map((f) => f.name.replace(".js", "")).sort();
 // deno-lint-ignore no-explicit-any
 export type Texts = Record<string, any>;
 export function catalogue(lang: string): Texts {

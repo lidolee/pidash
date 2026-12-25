@@ -1,13 +1,15 @@
 //! Self-repair: what had to be repaired at startup (settings from the last good copy, database
 //! from a backup, …), as notices for the user.
 //!
-//! **Interface for other modules:** [`notices`] returns the open notices (cheap: memory only).
-//! They are also stored in the database (`kv`), so another restart does not lose them, and
-//! expire after [`KEEP_SECS`].
+//! **Interface for other modules:** [`notices`] returns the open notices (cheap: from memory; it
+//! writes once when a notice gets its time or expires). They are also stored in the database
+//! (`kv`), so another restart does not lose them, and expire after [`KEEP_SECS`], counted by a
+//! clock that is right.
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
+use crate::clock_trust;
 use crate::db::{self, Db};
 
 /// kv key of the stored notices (never part of a backup file).
@@ -33,6 +35,10 @@ pub struct Notice {
     pub hint: Option<String>,
     /// Epoch seconds.
     pub at: i64,
+    /// The clock was not known to be right at `at`: a device without a battery starts in the
+    /// past. The time counts from the moment the clock is right ([`Notices::settle`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unsure: bool,
 }
 
 impl Notice {
@@ -43,6 +49,7 @@ impl Notice {
             text: text.into(),
             hint: hint.map(Into::into),
             at: db::now(),
+            unsure: !clock_trust::clock_state().plays(),
         }
     }
 }
@@ -120,12 +127,12 @@ impl Notices {
 
     /// Stores notices in the database from now on. Notices stored earlier are added; those of
     /// this start take precedence.
-    fn attach(&mut self, db: &Db, now: i64) {
+    fn attach(&mut self, db: &Db) {
         let old: Vec<Notice> = db::kv_get(db, KV_KEY)
             .and_then(|js| serde_json::from_str(&js).ok())
             .unwrap_or_default();
         for n in old {
-            if now - n.at < KEEP_SECS && !self.list.iter().any(|x| x.id == n.id) {
+            if !self.list.iter().any(|x| x.id == n.id) {
                 self.list.push(n);
             }
         }
@@ -142,12 +149,19 @@ impl Notices {
         }
     }
 
-    fn current(&self, now: i64) -> Vec<Notice> {
-        self.list
-            .iter()
-            .filter(|n| now - n.at < KEEP_SECS)
-            .cloned()
-            .collect()
+    /// Once the clock is right: gives the notices without a certain time the current one and
+    /// removes the expired ones.
+    fn settle(&mut self, now: i64) {
+        let before = self.list.clone();
+        for n in &mut self.list {
+            if n.unsure || n.at > now {
+                (n.at, n.unsure) = (now, false);
+            }
+        }
+        self.list.retain(|n| now - n.at < KEEP_SECS);
+        if self.list != before {
+            self.store();
+        }
     }
 }
 
@@ -156,9 +170,18 @@ static NOTICES: Mutex<Notices> = Mutex::new(Notices {
     db: None,
 });
 
-/// Open notices (for `GET /api/v1/problems`). Only reads memory.
+/// Open notices (for `GET /api/v1/problems`). Reads from memory; writes to the database once when a
+/// notice gets its time or expires ([`Notices::settle`]).
 pub fn notices() -> Vec<Notice> {
-    NOTICES.lock().current(db::now())
+    let mut open = NOTICES.lock();
+    if clock_trust::clock_state().plays() {
+        open.settle(db::now());
+    }
+    let shown = |n: &Notice| Notice {
+        unsure: false, // only for the storage
+        ..n.clone()
+    };
+    open.list.iter().map(shown).collect()
 }
 
 pub fn report(n: Notice) {
@@ -172,7 +195,7 @@ pub fn clear(id: &str) {
 
 /// Call after opening the database (see [`Notices::attach`]).
 pub fn attach(db: &Db) {
-    NOTICES.lock().attach(db, db::now());
+    NOTICES.lock().attach(db);
 }
 
 /// The notice for a device without prayer times says nothing about them and has a translation.
@@ -207,6 +230,7 @@ mod tests {
     fn n(id: &str, text: &str, at: i64) -> Notice {
         Notice {
             at,
+            unsure: false,
             ..Notice::new(id, Level::Warn, text, None)
         }
     }
@@ -216,20 +240,49 @@ mod tests {
         let db = open_in_memory();
         let mut a = Notices::default();
         a.report(n("db", "old", 100));
-        a.attach(&db, 100);
+        a.attach(&db);
         a.report(n("db", "new", 200));
 
         let mut b = Notices::default();
         b.report(n("settings", "x", 300));
-        b.attach(&db, 300);
-        let texts: Vec<_> = b.current(300).into_iter().map(|n| n.text).collect();
-        assert_eq!(texts, ["x", "new"]);
-        assert_eq!(b.current(200 + KEEP_SECS).len(), 1, "old notice gone");
+        b.attach(&db);
+        b.settle(300);
+        let texts = |n: &Notices| n.list.iter().map(|n| n.text.clone()).collect::<Vec<_>>();
+        assert_eq!(texts(&b), ["x", "new"]);
+        b.settle(200 + KEEP_SECS);
+        assert_eq!(texts(&b), ["x"], "old notice gone");
+        let mut c = Notices::default();
+        c.attach(&db);
+        assert_eq!(texts(&c), ["x"], "for good");
 
         b.clear("settings");
-        b.clear("db");
-        let mut c = Notices::default();
-        c.attach(&db, 300);
-        assert!(c.current(300).is_empty());
+        let mut d = Notices::default();
+        d.attach(&db);
+        assert!(d.list.is_empty());
+    }
+
+    /// The repair happened right after the start, with the clock in 1970 or in the far future. The
+    /// week begins when the clock is right, also after another start.
+    #[test]
+    fn a_wrong_clock_does_not_hide_a_notice() {
+        const TODAY: i64 = 1_800_000_000;
+        for wrong in [0, 2 * TODAY] {
+            let db = open_in_memory();
+            let mut a = Notices::default();
+            a.report(Notice {
+                unsure: true,
+                ..n("db", "repaired", wrong)
+            });
+            a.attach(&db);
+            let mut b = Notices::default();
+            b.attach(&db);
+            assert_eq!(b.list.len(), 1);
+            b.settle(TODAY);
+            assert_eq!(b.list[0].at, TODAY);
+            b.settle(TODAY + KEEP_SECS - 1);
+            assert_eq!(b.list.len(), 1);
+            b.settle(TODAY + KEEP_SECS);
+            assert!(b.list.is_empty());
+        }
     }
 }

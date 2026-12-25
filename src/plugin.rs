@@ -152,6 +152,12 @@ pub(crate) trait Plugin: std::any::Any + Send + Sync + 'static {
         None
     }
 
+    /// Does it play on this Bluetooth speaker, besides the one the owner chose for the device? Then
+    /// the speaker stays paired when another one takes that place.
+    fn uses_speaker(&self, _state: &AppState, _address: &str) -> bool {
+        false
+    }
+
     // ---------- What it lends to the core: sources, sound, lamps ----------
 
     /// A source of the player with sound of its own. The audio engine starts before the state

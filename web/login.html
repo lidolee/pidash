@@ -12,8 +12,12 @@
     e||(e=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
     document.documentElement.setAttribute("data-theme",e);}catch(x){
     document.documentElement.setAttribute("data-theme","light");}
-    // Opened from the dashboard: show it as a screen right away, otherwise it jumps.
-    if(/[?&]screen\b/.test(location.search))document.documentElement.setAttribute("data-screen","");})();
+    // Opened from the dashboard: show it as a screen right away, otherwise it jumps. Not on a phone: it is
+    // the one that signs in and types the codes. Being a screen is then the second choice below the form,
+    // and /login does not offer it there at all. A wall without touch is never taken for a phone.
+    var phone=matchMedia("(any-pointer:coarse) and (max-width:560px),(any-pointer:coarse) and (max-height:480px)").matches,
+      screen=/[?&]screen\b/.test(location.search);
+    if(screen!==phone)document.documentElement.setAttribute(phone?"data-phone":"data-screen","");})();
 </script>
 <link rel="preload" href="/fonts/pui-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/pui-700.woff2" as="font" type="font/woff2" crossorigin>
@@ -25,7 +29,7 @@
 </head>
 <body class="login">
 <main class="login__box">
-  <select class="gh-input lang" id="lang" aria-label="{{lang.title}}"><option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select>
+  <select class="gh-input lang" id="lang" aria-label="{{lang.title}}"><option value="{{lang}}">{{lang}}</option></select>
   <!-- The logo from app.html (kept identical by settings-html.test.ts). -->
   <h1 class="login__title"><svg class="brand-logo" viewBox="0 0 29.635669 4.9078858" role="img" aria-label="PiDash">
           <g transform="translate(-165.95667,-160.01862)">
@@ -48,8 +52,31 @@
     <div class="st-field">
       <label class="gh-field-label" for="password">{{login.password}}</label>
       <input class="gh-input" id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+      <label class="checkrow"><input type="checkbox" data-shows="password">{{login.showPassword}}</label>
     </div>
     <button type="submit" class="btn btn--primary">{{login.signIn}}</button>
+  </form>
+  <button type="button" class="login__link" id="forgot">{{login.forgot}}</button>
+  <!-- New password with the code from the device's own screen (forgot.js). -->
+  <form id="reset" class="login__form" method="post" hidden>
+    <p class="login__lead" id="reset-lead" role="status">{{login.resetLead}}</p>
+    <!-- For the password manager. -->
+    <input id="reset-user" name="username" autocomplete="username" hidden>
+    <div class="login__form" id="reset-fields">
+      <div class="st-field">
+        <label class="gh-field-label" for="reset-code">{{login.resetCode}}</label>
+        <input class="gh-input" id="reset-code" inputmode="numeric" autocomplete="off" maxlength="9" required>
+      </div>
+      <div class="st-field">
+        <label class="gh-field-label" for="reset-password">{{login.newPassword}}</label>
+        <input class="gh-input" id="reset-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required aria-describedby="reset-password-hint">
+        <label class="checkrow"><input type="checkbox" data-shows="reset-password">{{login.showPassword}}</label>
+        <p class="st-hint" id="reset-password-hint">{{prof.passwordHint}}</p>
+      </div>
+    </div>
+    <button type="submit" class="btn btn--primary">{{login.resetOk}}</button>
+    <button type="button" class="login__link" id="reset-again">{{login.resetAgain}}</button>
+    <button type="button" class="login__link" id="reset-back">{{login.resetBack}}</button>
   </form>
   <!-- Only while there is no account yet. -->
   <form id="setup" class="login__form" method="post" hidden>
@@ -65,11 +92,14 @@
     </div>
     <div class="st-field">
       <label class="gh-field-label" for="new-username">{{login.username}}</label>
-      <input class="gh-input" id="new-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="32" required>
+      <input class="gh-input" id="new-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="new-username-err">
+      <p class="login__err" id="new-username-err" role="alert"></p>
     </div>
     <div class="st-field">
       <label class="gh-field-label" for="new-password">{{login.password}}</label>
-      <input class="gh-input" id="new-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required aria-describedby="new-password-hint">
+      <input class="gh-input" id="new-password" name="password" type="password" autocomplete="new-password" maxlength="200" required aria-describedby="new-password-err new-password-hint">
+      <p class="login__err" id="new-password-err" role="alert"></p>
+      <label class="checkrow"><input type="checkbox" data-shows="new-password">{{login.showPassword}}</label>
       <p class="st-hint" id="new-password-hint">{{prof.passwordHint}}</p>
     </div>
     <button type="submit" class="btn btn--primary">{{login.createOk}}</button>
@@ -77,14 +107,22 @@
   <button type="button" class="login__link" id="screen">{{login.useAsScreen}}</button>
   <!-- Screen: shows the pairing code or, on the device itself, the code for the first account. -->
   <div id="pair">
-    <div class="login__show">
+    <div class="login__show" id="show">
       <svg class="login__qr" id="qr" role="img" aria-label="{{login.setupQr}}" hidden><path/></svg>
       <div><p class="login__code" id="code" aria-live="polite">&nbsp;</p>
       <p class="login__how" id="how">{{login.pairHow}}</p>
+      <p class="login__how" id="how-password" hidden>{{login.passwordHow}}</p>
       <button type="button" class="login__link" id="back">{{login.instead}}</button></div>
+    </div>
+    <!-- In its place while the device has no network: no phone could open the address. -->
+    <div class="login__offline" id="offline" hidden>
+      <h2>{{login.offline}}</h2>
+      <p id="offline-why" aria-live="polite" dir="auto" hidden></p>
+      <ul id="offline-how"><li>{{login.offlineCable}}</li><li id="offline-file">{{login.offlineFile}}</li></ul>
     </div>
   </div>
   <div class="login__err" id="err" role="alert"></div>
+  <a class="login__link" id="forgot-help" href="https://github.com/lidolee/pidash/blob/master/docs/install.md#forgot-the-password" target="_blank" rel="noopener noreferrer" hidden>{{login.forgotHelp}}</a>
 </main>
 <script type="module" src="/pages/login/login.js"></script>
 </body>

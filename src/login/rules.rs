@@ -44,6 +44,12 @@ pub(super) const FRAME: &str = "/api/v1/login/screen/frame";
 pub(super) const SETUP: &str = "/api/v1/login/setup";
 /// The code for it, only for the device itself.
 pub(super) const SETUP_CODE: &str = "/api/v1/login/setup-code";
+/// Pairs a screen with its code.
+pub(super) const SCREENS: &str = "/api/v1/login/screens";
+/// Asks for the code for a new password; the device's own screen reads it here.
+pub(super) const FORGOT: &str = "/api/v1/login/forgot";
+/// Sets a new password with that code.
+pub(super) const RESET: &str = "/api/v1/login/reset";
 /// Asked by pidash-update.sh on the device without a key: is a prayer near?
 pub(super) const UPDATE: &str = "/api/v1/update";
 pub(super) const CONNECTIONS: &str = "/api/v1/profile/connections";
@@ -56,6 +62,7 @@ const PEOPLE_ONLY: &[&str] = &[
     LOGIN,
     CONNECT_CALENDAR,
     "/api/v1/backup",
+    "/api/v1/bluetooth",
     "/api/v1/devices",
     "/api/v1/plugins",
     "/api/v1/profile",
@@ -116,7 +123,8 @@ pub(super) fn is_page(path: &str) -> bool {
         )
 }
 
-/// Without any credentials: the sign-in page with its files, sign-in and setup, the return from Google
+/// Without any credentials: the sign-in page with its files, sign-in and setup, a new password with the
+/// code from the device's own screen, the return from Google
 /// (there the flow that was begun counts, [`super::flow`]), the pairing of a screen, the signed browser
 /// extension (Chrome fetches it without a cookie; it contains nothing secret) and `/healthz` (then
 /// only "ok").
@@ -125,7 +133,7 @@ pub(crate) fn is_open(m: &Method, path: &str) -> bool {
         return is_read(m) || m == Method::POST;
     }
     if m == Method::POST {
-        return [LOGIN, SETUP].contains(&path);
+        return [LOGIN, SETUP, FORGOT, RESET].contains(&path);
     }
     // `/r/{rev}/…`: the same file with its revision in the address.
     let file = path
@@ -158,7 +166,7 @@ pub(super) fn for_screens(m: &Method, path: &str) -> bool {
 /// connecting or disconnecting a calendar. Not the switches of the plugins: they give no access,
 /// erase nothing, and the next click undoes them.
 pub(super) fn needs_fresh(m: &Method, path: &str) -> bool {
-    m == Method::POST && path == "/api/v1/login/screens"
+    m == Method::POST && path == SCREENS
         || m == Method::POST && path.starts_with(CLIENT)
         || path.starts_with("/api/v1/backup/")
         || m == Method::POST && [CONNECTIONS, OUTLOOK].contains(&path)

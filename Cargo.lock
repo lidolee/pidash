@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "pidash"
-version = "0.13.4"
+version = "0.14.0"
 dependencies = [
  "argon2",
  "async-stream",
@@ -1402,7 +1402,6 @@ dependencies = [
  "rrule",
  "rusqlite",
  "rustix",
- "salah",
  "serde",
  "serde_json",
  "tempfile",
@@ -1613,15 +1612,6 @@ name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
-
-[[package]]
-name = "salah"
-version = "0.7.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04af71d94fdd3fb168cac15a85b2cc89ef8a3518206294cdb4bb923a885c5738"
-dependencies = [
- "chrono",
-]
 
 [[package]]
 name = "same-file"

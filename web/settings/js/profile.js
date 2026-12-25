@@ -63,7 +63,7 @@ async function onPassword(e){
 const SCREENS_HTML = '<h2 class="st-section__title sr-only">'+T.prof.screens+'</h2>'+
   '<p class="st-hint profile__note">'+T.prof.screensHint+'</p>'+
   '<form class="st-fields" id="screen-form" novalidate>'+
-    '<div class="st-field"><label class="gh-field-label" for="screen-code">'+T.prof.screenCode+'</label><input class="gh-input" id="screen-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" aria-describedby="screen-err"></div>'+
+    '<div class="st-field"><label class="gh-field-label" for="screen-code">'+T.prof.screenCode+'</label><input class="gh-input" id="screen-code" autocomplete="off" inputmode="numeric" maxlength="12" aria-describedby="screen-err"></div>'+
     '<div class="st-field"><label class="gh-field-label" for="screen-name">'+T.prof.screenName+'</label><input class="gh-input" id="screen-name" autocomplete="off" maxlength="40" placeholder="'+T.prof.screenExample+'" aria-describedby="screen-err"></div>'+
     '<button type="submit" class="btn btn--primary">'+T.prof.pairScreen+'</button></form>'+
   '<div class="pl-modal__err" id="screen-err" role="alert"></div><div id="screen-list"></div>';
@@ -133,10 +133,10 @@ export function init(){
   if (!isOff("calendar")) initConnections(() => load("/settings/calendars"));
   every(60000, () => { if (!api.pending()) return load(currentPage()); }, () => currentPage() in PAGES);
 }
-/** `also`: the load of the list below the account, the connected devices (login.js). */
+/** `also`: the load of the list below: the connected devices (login.js), the room climate (climate.js). */
 export function show(path, also){
   const done = load(path);
   if (path === "/settings/account") revealAfter("profile-me", Promise.all([done, also]), "sys-login");
   else if (path === "/settings/calendars") revealAfter("profile-connections", done);
-  else revealAfter("profile-screens", done);
+  else revealAfter("profile-screens", Promise.all([done, also]));
 }

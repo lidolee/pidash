@@ -1,7 +1,7 @@
 // Settings, pages Account, Calendars and Screens: account, calendars (connect, on/off, disconnect), screens, signing out.
 import { Doc, loadApp } from "./dom.ts";
 import { catalogue } from "./texts.ts";
-import { eq, flush, setGlobals } from "./fakes.ts";
+import { eq, flush, setGlobals, settle, testsAfter } from "./fakes.ts";
 
 const doc = new Doc();
 const went: string[] = [], sent: [string, string, unknown][] = [];
@@ -43,7 +43,6 @@ setGlobals({
 loadApp(doc, "/settings/calendars");
 const { init, show } = await import("../../web/settings/js/profile.js");
 const $ = (s: string) => doc.querySelector(s)!;
-const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
 const open = async (path = "/settings/calendars") => (here.pathname = path, show(path), await settle());
 const flip = async (id: string, on: boolean) => {
   $("#" + id).checked = on;
@@ -51,19 +50,34 @@ const flip = async (id: string, on: boolean) => {
   await settle();
 };
 init();
+await open();
+/** What opening the page with the result from Google did to the address. */
+const cleaned = went.slice();
+const test = testsAfter(async () => {
+  doc.querySelector(".pl-modal__cancel")?.click();
+  google = revoked = ok = outlook = true;
+  error = { message: "disk full" };
+  flow = null;
+  store.clear();
+  loadApp(doc, "/settings/calendars");
+  init();
+  await open("/settings/account");
+  await open();
+  went.length = sent.length = 0;
+});
 
-Deno.test("profile: name; the result from Google is shown and no longer in the address", async () => {
+test("profile: name; the result from Google is shown and no longer in the address", async () => {
   await open("/settings/account");
   eq([$(".profile-me__name").textContent, $(".profile-me__pic").textContent], ["alex.example", "AE"]);
   eq($("#profile-me").hasAttribute("data-loading"), false);
   await open();
-  eq([went.splice(0), $("#con-result").getAttribute("role")], [["/settings/calendars"], "alert"]);
+  eq([cleaned, $("#con-result").getAttribute("role")], [["/settings/calendars"], "alert"]);
   eq($("#con-result").textContent.includes("allow both permissions"), true);
   eq($("#profile-connections").textContent.includes("visible on all paired screens"), true, "who sees the appointments");
   eq($("#profile-connections").hasAttribute("data-loading"), false);
 });
 
-Deno.test("account: the page waits for the list of devices below it too", async () => {
+test("account: the page waits for the list of devices below it too", async () => {
   $("#profile-me").setAttribute("data-loading", "");
   let listed = () => {};
   show("/settings/account", new Promise<void>((ok) => listed = ok));
@@ -75,7 +89,7 @@ Deno.test("account: the page waits for the list of devices below it too", async 
 });
 
 const text = (s: string) => $(s).textContent;
-Deno.test("connections: name, origin, problem with the last state; those from the file cannot be disconnected", async () => {
+test("connections: name, origin, problem with the last state; those from the file cannot be disconnected", async () => {
   await open();
   const cards = doc.querySelectorAll("#profile-connections .con");
   eq(cards.map((c) => c.querySelector(".list__name")!.textContent), ["Calendar", "Fam <b>", "alex@example.com", "sam@example.com"]);
@@ -89,7 +103,7 @@ Deno.test("connections: name, origin, problem with the last state; those from th
   eq([cards[2].textContent.includes("last known"), !!cards[2].querySelector("[data-again]")], [false, true], "never loaded");
 });
 
-Deno.test("google: connect, another account, reconnect; disconnecting gives the access back", async () => {
+test("google: connect, another account, reconnect; disconnecting gives the access back", async () => {
   $("#con-add-google").click();
   $("#con-again-3").click();
   eq([went.splice(0), sent.length], [["/login/google/calendar", "/login/google/calendar"], 0]);
@@ -103,7 +117,9 @@ Deno.test("google: connect, another account, reconnect; disconnecting gives the 
   eq(!!doc.querySelector("#con-again-3"), false, "without a client file");
 });
 
-Deno.test("connections: adding a link with instructions and a warning; errors stay in the dialog", async () => {
+test("connections: adding a link with instructions and a warning; errors stay in the dialog", async () => {
+  google = false;
+  await open();
   for (const [id, step] of [["google", "Secret address"], ["apple", "Public Calendar"], ["other", ".ics"]]) {
     $("#con-add-" + id).click();
     eq([text(".pl-modal__steps").includes(step), text(".pl-modal").includes("Anyone who has this link can see this calendar.")], [true, true], id);
@@ -127,7 +143,7 @@ Deno.test("connections: adding a link with instructions and a warning; errors st
   eq(doc.querySelector(".pl-modal"), null);
 });
 
-Deno.test("connections: the switch sends what is off; disconnecting says what stays with the provider", async () => {
+test("connections: the switch sends what is off; disconnecting says what stays with the provider", async () => {
   await flip("con-2-1", true);
   eq(sent.splice(0), [["PUT", "/api/v1/profile/connections/o1", { off: [] }]]);
   ok = false;
@@ -141,7 +157,7 @@ Deno.test("connections: the switch sends what is off; disconnecting says what st
   eq(sent.splice(0), [["DELETE", "/api/v1/profile/connections/l1", undefined]]);
 });
 
-Deno.test("outlook: code, blocked, connected; only the link without an app ID", async () => {
+test("outlook: code, blocked, connected; only the link without an app ID", async () => {
   $("#con-add-outlook").click();
   await settle();
   eq(sent.splice(0), [["POST", "/api/v1/profile/outlook", {}]]);
@@ -167,7 +183,7 @@ Deno.test("outlook: code, blocked, connected; only the link without an app ID", 
   $(".pl-modal__cancel").click();
 });
 
-Deno.test("connections: code and values from the server become a sentence", async () => {
+test("connections: code and values from the server become a sentence", async () => {
   await open();
   ok = false;
   $("#con-add-apple").click();
@@ -187,7 +203,7 @@ Deno.test("connections: code and values from the server become a sentence", asyn
   sent.length = 0;
 });
 
-Deno.test("connections: the link is back after the password prompt", async () => {
+test("connections: the link is back after the password prompt", async () => {
   const link = "webcal://p1.example.com/x";
   const back = async () => { const m = await import("../../web/settings/js/connections.js?again" + Math.random()); m.initConnections(() => {}); await m.loadConnections(); await settle(); };
   await open();
@@ -209,7 +225,7 @@ Deno.test("connections: the link is back after the password prompt", async () =>
   sent.length = 0;
 });
 
-Deno.test("texts: every calendar code has a sentence in the catalogue", async () => {
+test("texts: every calendar code has a sentence in the catalogue", async () => {
   const known = catalogue("en").server;
   for (const f of ["fetch", "feeds", "accounts", "link", "microsoft"]) {
     const src = await Deno.readTextFile(new URL(`../../src/plugins/calendar/${f}.rs`, import.meta.url));
@@ -217,7 +233,7 @@ Deno.test("texts: every calendar code has a sentence in the catalogue", async ()
   }
 });
 
-Deno.test("screens: pair with code and name; the detour through the login page keeps the input; remove", async () => {
+test("screens: pair with code and name; the detour through the login page keeps the input; remove", async () => {
   await open("/settings/screens");
   eq(doc.querySelectorAll("#screen-list .trk__title").map((e) => e.textContent), ["Wall"], "only screens");
   const pair = async (code: string, name: string) => {
@@ -248,7 +264,7 @@ Deno.test("screens: pair with code and name; the detour through the login page k
   eq(sent.splice(0), [["DELETE", "/api/v1/login/clients/7", undefined]]);
 });
 
-Deno.test("password: change it; errors are shown, input stays", async () => {
+test("password: change it; errors are shown, input stays", async () => {
   await open("/settings/account");
   eq($("#password-form").hidden, true);
   $("#password-open").click();
@@ -271,7 +287,7 @@ Deno.test("password: change it; errors are shown, input stays", async () => {
   eq([$("#password-old").value, $("#password-new").value, $("#password-form").hidden], ["", "", true]);
 });
 
-Deno.test("profile: signing out leads to the login page", async () => {
+test("profile: signing out leads to the login page", async () => {
   $("#profile-out").click();
   await settle();
   eq([sent.splice(0), went], [[["POST", "/api/v1/login/logout", {}]], ["/login"]]);

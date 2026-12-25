@@ -1,0 +1,48 @@
+[Unit]
+Description=PiDash: Wi-Fi from wifi.txt on the boot partition
+Documentation=https://github.com/lidolee/pidash
+# Only where /boot is a partition of its own, as on the Raspberry Pi. Enabled by the image, not
+# by the preset: on a computer that someone administers, it has no business.
+ConditionPathIsMountPoint=/boot
+RequiresMountsFor=/boot
+# Nothing waits for it: with a cable, PiDash is there before the Wi-Fi is.
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pidash/pidash-wifi.sh
+# Longer than all waits in the script together.
+TimeoutStartSec=300
+UMask=0077
+# The result for PiDash. No password in it.
+StateDirectory=pidash-wifi
+StateDirectoryMode=0755
+
+# Hardening. The file comes from whoever holds the drive; the script only parses it.
+# CAP_NET_ADMIN: the country of the Wi-Fi (iw). Everything else NetworkManager does, asked over
+# D-Bus.
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+ProtectSystem=strict
+ReadWritePaths=/boot /etc/NetworkManager/system-connections /etc/sysconfig
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

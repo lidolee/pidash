@@ -22,7 +22,6 @@
 //! external tools (snapctl, yt-dlp, curl) still touch the real environment.
 //! SSE endpoints (`/api/v1/audio/events`) never end, so do not read them with [`request`].
 
-use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -251,7 +250,7 @@ fn test_state_of(db: db::Db, plugins: Plugins) -> (Arc<AppState>, UnboundedRecei
         db,
         plan,
         now_playing: Arc::new(RwLock::new(audio::NowPlaying::default())),
-        blinking: Mutex::new(HashSet::new()),
+        blinking: Default::default(),
         audio_state: RwLock::new(AudioSnapshot {
             master,
             bt_percent: 0,
@@ -394,7 +393,6 @@ pub(crate) fn assert_golden(path: &str, actual: &str) {
     );
 }
 
-/// Tests of the harness itself.
 /// A plugin by id, with the plugin it needs and whether its package is there.
 pub(crate) struct Part(pub &'static str, pub Option<&'static str>, pub bool);
 
@@ -419,6 +417,7 @@ pub(crate) fn parts() -> Vec<Arc<dyn crate::plugins::Plugin>> {
     ]
 }
 
+/// Tests of the harness itself.
 #[cfg(test)]
 mod tests {
     use super::*;

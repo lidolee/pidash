@@ -84,18 +84,20 @@ print every package of the image with its version, since the updates of AlmaLinu
 
 ## For each version
 
-1. Set the version in `Cargo.toml`, `Cargo.lock` and `packaging/rpm/pidash.spec`, and add an entry to the `%changelog` of the spec.
-   `.github/scripts/check-version.sh` compares them.
-2. Merge into `master` and wait for `CI OK`.
-3. Tag this commit:
+1. Set the version in `Cargo.toml`, `Cargo.lock` and `packaging/rpm/pidash.spec`. `.github/scripts/check-version.sh` compares them.
+2. In `CHANGELOG.md`, turn the heading `## Unreleased` into the version, for example `## 1.2.3`, and check that the section names everything
+   an owner notices since the last release (`git log v1.2.2..`). Add the same in short to the `%changelog` of the spec. No script looks at
+   these texts. The next change that owners notice starts a new section `## Unreleased` at the top.
+3. Merge into `master` and wait for `CI OK`.
+4. Tag this commit:
 
    ```sh
    git tag -a v1.2.3 -m "PiDash 1.2.3"
    git push origin v1.2.3
    ```
 
-4. Approve the job **Sign packages and metadata** when GitHub asks.
-5. When the workflow is finished, look at the release and at an update on your own device.
+5. Approve the job **Sign packages and metadata** when GitHub asks.
+6. When the workflow is finished, look at the release and at an update on your own device.
 
 ### If something fails
 
@@ -107,7 +109,7 @@ print every package of the image with its version, since the updates of AlmaLinu
 | The release is published, but broken | It cannot be changed. Publish a fixed version with a higher number. Devices that notice the fault return to the old version by themselves |
 | **Update the project page** failed | Start **Project page** by hand |
 | A device reports a bad signature shortly after a release | The cache of GitHub Pages can hold an old file for some minutes. Check again later |
-| A device reports "an older list of versions than before" | The project page offers metadata that are older than what the device has seen. Right after a release this is the cache of GitHub Pages. If it stays, compare `<revision>` in `https://lidolee.github.io/pidash/el10/aarch64/repodata/repomd.xml` with `/var/lib/pidash-update/revision` on the device: the page must never go back. **Project page** refuses to publish an older list |
+| A device reports that the list of versions is older than the one before | The project page offers metadata that are older than what the device has seen. Right after a release this is the cache of GitHub Pages. If it stays, compare `<revision>` in `https://lidolee.github.io/pidash/el10/aarch64/repodata/repomd.xml` with `/var/lib/pidash-update/revision` on the device: the page must never go back. **Project page** refuses to publish an older list |
 
 ### Checking a download
 
@@ -168,15 +170,19 @@ The workflows take owner and name from GitHub (`github.repository`), so `.github
 - [ ] **Address of the releases** when the metadata are built outside the workflow: the default of `PIDASH_RELEASES` in
       `.github/scripts/repo-metadata.sh`.
 - [ ] **Package and program.** `URL:` in `packaging/rpm/pidash.spec`, `repository` in `Cargo.toml`, and `Documentation=` in
-      `packaging/systemd/system/pidash.service`, `pidash-boot-access.service` and `pidash-plugins.service`.
+      `packaging/systemd/system/pidash.service`, `pidash-boot-access.service`, `pidash-wifi.service`,
+      `pidash-speaker.service` and `pidash-plugins.service`.
 - [ ] **Test of updates.** It plays GitHub under the real names: `tests/packaging/test-repo.sh` (`--add-host`),
       `tests/packaging/repo/device.sh` (two addresses), `tests/packaging/repo/github.py` (path and host) and
       `tests/packaging/repo/build.sh` (names in the certificate).
+- [ ] **Test of the image.** `tests/packaging/test-image-setup.sh` looks for the address in `packaging/image/README.txt`.
 - [ ] **Documentation pages.** `repo=` in `.github/scripts/build-docs.sh`; `git-repository-url` in `docs/site/book.toml`, and
       `site-url` there if the repository is not called `pidash`.
 - [ ] **Texts.** The addresses and `--repo lidolee/pidash` in `README.md` (also the badges), `CONTRIBUTING.md`, `SECURITY.md`,
-      `docs/install.md`, `docs/development.md`, `packaging/image/README.txt` and this page, and the links in
-      `.github/ISSUE_TEMPLATE/config.yml`.
+      `docs/install.md`, `docs/development.md`, `packaging/image/README.txt` and this page, the link to the guide in
+      `web/login.html`, and the links in
+      `.github/ISSUE_TEMPLATE/config.yml` and `bug.yml`. Reports about conduct go to the address in
+      `.github/CODE_OF_CONDUCT.md`.
 - [ ] **Relay page.** `PAGE` in `src/relay.rs` names the copy of `relay/` that this project's maintainer runs. Upload your own
       copy and enter its address there and in `SECURITY.md` and `docs/google-calendar.md`, or say that you rely on this one.
 - [ ] **GitHub.** The settings under [Settings on GitHub](#settings-on-github), then the [rehearsal](#rehearsal).

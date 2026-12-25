@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use super::schedule::friday_playlist_epochs_at;
+use crate::clock_trust::{self, ClockState};
 use crate::{db, playback, AppState};
 
 /// How long after its time a missed switch is still made up for (e.g. a restart at exactly that
@@ -29,8 +30,12 @@ pub fn due(epochs: &[i64], now: i64, done: Option<i64>) -> Option<i64> {
         .max()
 }
 
-/// One check (synchronous, testable): switches if due.
-pub fn tick(state: &AppState, now: chrono::DateTime<chrono::Utc>) {
+/// One check (synchronous, testable): switches if due. Without a trustworthy clock it may be any
+/// day; [`CATCH_UP_SECS`] covers a clock that is set a little later.
+pub fn tick(state: &AppState, now: chrono::DateTime<chrono::Utc>, clock: ClockState) {
+    if !clock.plays() {
+        return;
+    }
     let s = state.settings.read().clone();
     let epochs = friday_playlist_epochs_at(&s, now);
     let done = db::kv_get(&state.db, KV_DONE).and_then(|v| v.parse::<i64>().ok());
@@ -74,7 +79,7 @@ pub async fn run(state: Arc<AppState>) {
     let mut iv = tokio::time::interval(std::time::Duration::from_secs(TICK_SECS));
     loop {
         iv.tick().await;
-        tick(&state, chrono::Utc::now());
+        tick(&state, chrono::Utc::now(), clock_trust::clock_state());
     }
 }
 
@@ -112,13 +117,20 @@ mod tests {
         db::kv_set(&state.db, "ambient_source", "radio:srf1");
         let e = friday_epoch(&state);
 
-        tick(&state, at(e - 1));
+        tick(&state, at(e - 1), ClockState::Synced);
         assert_eq!(
             db::kv_get(&state.db, "ambient_source").as_deref(),
             Some("radio:srf1")
         );
 
-        tick(&state, at(e + 3));
+        tick(&state, at(e + 2), ClockState::Untrusted);
+        assert_eq!(
+            db::kv_get(&state.db, "ambient_source").as_deref(),
+            Some("radio:srf1"),
+            "perhaps not Friday at all"
+        );
+
+        tick(&state, at(e + 3), ClockState::Trusted);
         assert_eq!(
             db::kv_get(&state.db, "ambient_source").as_deref(),
             Some("nasheed")
@@ -134,7 +146,7 @@ mod tests {
             db::kv_get(&state.db, playback::KV_FRIDAY).as_deref(),
             Some("")
         );
-        tick(&state, at(e + 30));
+        tick(&state, at(e + 30), ClockState::Synced);
         assert_eq!(
             db::kv_get(&state.db, "ambient_source").as_deref(),
             Some("radio:srf1")
@@ -146,8 +158,8 @@ mod tests {
         let (state, _rx) = crate::test_support::test_state();
         db::kv_set(&state.db, "ambient_source", "radio:srf1");
         let e = friday_epoch(&state);
-        tick(&state, at(e + 3));
-        tick(&state, at(e + 20));
+        tick(&state, at(e + 3), ClockState::Synced);
+        tick(&state, at(e + 20), ClockState::Synced);
         assert_eq!(
             db::kv_get(&state.db, "ambient_source").as_deref(),
             Some("radio:srf1")

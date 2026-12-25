@@ -145,6 +145,7 @@ case "$*" in
 *MainPID*) if [ -e "$T/knob.crash_loop" ] && [ "$(cat "$T/service")" = new ]; then
         n=$(cat "$T/pid"); echo $((n + 1)) | tee "$T/pid"; else cat "$T/pid"; fi ;;
 *ActiveEnter*) cat "$T/start" ;;
+*"-P Environment pidash.service") cat "$T/environment" ;;
 restart*) echo "systemctl $*" >>"$T/calls"; echo 400 >"$T/start" ;;
 is-enabled*pidash-update-auto.timer) [ ! -e "$T/knob.auto_off" ] ;;
 reboot) echo "systemctl reboot" >>"$T/calls" ;;
@@ -152,6 +153,8 @@ esac
 FAKE
 cat >"$T/bin/curl" <<'FAKE'
 #!/bin/bash
+# PiDash answers on one port only.
+[[ ${*: -1} == "http://127.0.0.1:$(cat "$T/port")/"* ]] || exit 7
 case "$*" in
 */healthz)
     [ -e "$T/knob.new_sick" ] && [ "$(cat "$T/service")" = new ] && exit 22
@@ -176,10 +179,13 @@ chmod +x "$T"/bin/*
 OLD=$'pidash-0.6.0-1.el10.aarch64\npidash-youtube-0.6.0-1.el10.aarch64'
 NEW=$'pidash-0.7.0-1.el10.aarch64\npidash-youtube-0.7.0-1.el10.aarch64'
 
+# <settings of the unit> <where PiDash answers>
+port() { echo "XDG_RUNTIME_DIR=/run/user/1000 $1 PIDASH_DB=/var/lib/pidash/broker.db" >"$T/environment"; echo "$2" >"$T/port"; }
 reset() { # [knob…]: fresh Pi with 0.6.0, the repository offers 0.7.0
     rm -rf "${T:?}/state" "${T:?}/run" "${T:?}/cache" "${T:?}/calls" "${T:?}/restart" "${T:?}/new_package" "${T:?}"/knob.*
     rm -rf "${T:?}/keys" "${T:?}/pubkeys" "${T:?}/unmarked"
     echo 2 >"$T/system"; echo 1 >"$T/security"
+    port "" 80
     mkdir -p "$T/state" "$T/run"
     echo "$OLD" >"$T/db"; echo 0.7.0-1.el10 >"$T/repo"
     echo old >"$T/service"; echo 100 >"$T/start"; echo 7 >"$T/pid"; : >"$T/prayer"; : >"$T/calls"; : >"$T/dnf_own"
@@ -501,9 +507,9 @@ check "auto: PiDash asks every night" ok "$(get system-last result)"
 # How long security updates have been waiting
 reset; go check
 check "check: security updates counted, not overdue on the first day" "1 no" "$(get system-check security) $(get system-check overdue)"
-echo $(($(date +%s) - 8 * 86400)) >"$T/state/security-since"; go check
-check "check: security updates waiting for more than a week are overdue" "yes $(($(date +%s) / 86400 - 8))" \
-    "$(get system-check overdue) $(($(get system-check since) / 86400))"
+since=$(($(date +%s) - 8 * 86400)); echo $since >"$T/state/security-since"; go check
+check "check: security updates waiting for more than a week are overdue" "yes $since" \
+    "$(get system-check overdue) $(get system-check since)"
 go system; go check
 check "check: installed, no longer overdue" "0 no none" "$(get system-check security) $(get system-check overdue) $([ -e "$T/state/security-since" ] || echo none)"
 reset advisories; go check
@@ -515,6 +521,19 @@ check "timer: its request needs no running service: a file of root, in a directo
 check "auto: the updater waits for both requests" 2 "$(grep -c -e '^PathExists=/run/pidash/update-auto$' -e '^PathExists=/var/lib/pidash-update/auto$' "$SYS/system/pidash-update.path")"
 check "auto: off on a system installed by hand, on in the image" "1 1" \
     "$(grep -c '^disable pidash-update-auto.timer$' "$SYS/system-preset/80-pidash.preset") $(grep -c '^systemctl enable .*pidash-update-auto.timer' "$HERE/../../packaging/image/setup.sh")"
+
+# PiDash on another port (docs/configuration.md): still asked before anything is installed
+# shellcheck source=../../packaging/libexec/pidash-port.sh
+. "$HERE/../../packaging/libexec/pidash-port.sh"
+for setting in PORT=8080:8080 PORT=65535:65535 :80 PORT=:80 PORT=x:80 PORT=65536:80 PORT=999999999999999999999:80 REPORT=9:80; do
+    port "${setting%:*}" 80
+    check "port: '${setting%:*}' in the unit" "${setting##*:}" "$(pidash_port)"
+done
+reset; port PORT=8080 8080; go install
+check "port: PiDash is updated" ok "$(get last result)"
+reset; port PORT=8080 8080; echo 3 >"$T/prayer"; go auto
+check "port: a prayer is near: security updates wait for it" "ok 3" "$(get system-last result) $(calls '^sleep 60')"
+check "port: a healthy service is not restarted" 0 "$(calls '^systemctl restart')"
 
 # 9) The unprivileged service can ask as often as it likes: it costs little and breaks nothing
 reset; go check; : >"$T/calls"; echo 0.8.0-1.el10 >"$T/repo"

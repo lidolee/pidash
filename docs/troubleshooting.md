@@ -4,7 +4,7 @@ Start in the interface: PiDash lists known problems with advice behind the statu
 the interface cannot solve. The commands run in a terminal on the device, as root: over [SSH](install.md#ssh) on the image, with
 `sudo -i` on a system you installed yourself.
 
-Where a step was not tried on a device, this page says so.
+Steps marked "Not yet tested on the image" follow from the scripts and the manuals of the programs.
 
 ## An update failed
 
@@ -13,7 +13,7 @@ Updates are installed by `pidash-update.service`, a root service of its own. It 
 
 | File | Content |
 |---|---|
-| `state.json` | What runs now: `checking`, `downloading`, `installing`, `verifying`, `rolling_back`, `system_installing`, `system_waiting`, `restarting` or `idle` |
+| `state.json` | What runs now: `checking`, `downloading`, `installing`, `verifying`, `rolling_back`, `system_before`, `system_installing`, `system_waiting`, `restarting` or `idle`. `system_before`: security updates are downloaded and wait, for up to four hours, until no prayer is near. `system_waiting`: updates are installed and the restart waits, for up to three hours, until no prayer is near |
 | `check.json` | Result of the last search: `available`, `current`, `no_repo` or `error`, with the installed and the offered version |
 | `last.json` | Result of the last update of PiDash: `ok`, `failed`, `rolled_back` or `rollback_failed`, with both versions and a sentence |
 | `system-check.json` | Number of waiting system updates, and whether a restart of the device is due |
@@ -65,7 +65,7 @@ when it suits you.
    systemctl restart pidash
    ```
 
-   Replace `0.13.0-1.el10` with the version and release from the list. We have not tried this by hand on a device; the updater
+   Replace `0.13.0-1.el10` with the version and release from the list. Not yet tested on the image by hand; the updater
    runs the same command with the same files (`rollback` in `packaging/libexec/pidash-update.sh`).
 5. If rpm refuses, keep its output and the [logs](#collecting-logs) and open an issue. Your data in `/var/lib/pidash` is not
    touched by any of this. The last resort is a [new card with your backup](#restoring-a-backup-onto-a-new-card).
@@ -101,7 +101,7 @@ What comes back, and what you set up again:
 | Settings, including the place and the prayer times | Account, paired screens and API keys |
 | Playlists, favorites, history | Connected Google and Outlook calendars |
 | Calendar links | IKEA and Philips Hue hubs: pair them again |
-| Which features are switched on | Bluetooth speaker: pair it again and enter it in `/etc/pidash/audio.conf` |
+| Which features are switched on | Bluetooth speaker: connect it again under **Settings → Speakers** |
 | | Your own prayer sounds in `/var/lib/pidash/assets` |
 | | What you changed outside PiDash: Wi-Fi, SSH key, drop-ins such as `20-hosts.conf`, Chrome for the device's own screen |
 
@@ -112,14 +112,15 @@ The page keeps a copy of the state before the restore: **Download state before l
 
 ## Passing the device on
 
-`sudo pidash login-reset` is made for a forgotten password, not for a new owner. It removes:
+`sudo pidash login-reset` is made for a [forgotten password](install.md#forgot-the-password) on a device without a screen,
+not for a new owner. It removes:
 
 - the account, and with it all signed-in browsers, paired screens and API keys,
 - the connected calendar accounts,
-- the keys and addresses of the IKEA and Philips Hue hubs.
+- the keys and addresses of the IKEA and Philips Hue hubs. Pair them again afterwards.
 
 It keeps everything else, and that is personal too: the settings with your place, the playlists, the music, the history, the
-calendar links in `calendars.txt`, the daily copies of the database, the Wi-Fi password, the Bluetooth pairing and SSH keys.
+calendar links in `calendars.txt`, the lamp groups in `groups.json`, the daily copies of the database, the Wi-Fi password, the Bluetooth pairing and SSH keys.
 
 So before you give the device away, **write the image again** ([step 1 of the installation](install.md#1-write-the-image)).
 The image is smaller than the drive, so writing it does not overwrite everything that was stored there, and PiDash encrypts
@@ -145,7 +146,7 @@ This writes everything that helps with a report into one file:
   cat /var/lib/pidash-update/*.json
   ls -l /var/lib/pidash-update /var/lib/pidash-update/rpms /var/lib/pidash/plugins-off
   journalctl -b --no-pager -u pidash -u pidash-update -u pidash-plugins -u snapserver \
-    -u pidash-screen -u pidash-bt-autoconnect
+    -u pidash-screen -u pidash-bt-autoconnect -u pidash-speaker -u pidash-wifi -u pidash-boot-access
   journalctl -b --no-pager _SYSTEMD_USER_UNIT=geb-route.service _SYSTEMD_USER_UNIT=geb-unroute.service \
     _SYSTEMD_USER_UNIT=geb-snapfeed.service _SYSTEMD_USER_UNIT=geb-snapclient.service \
     _SYSTEMD_USER_UNIT=dirigera-daemon.service
@@ -158,20 +159,19 @@ This writes everything that helps with a report into one file:
 | `rpm -qa` | The versions of all packages of PiDash and of Snapcast |
 | `/var/lib/pidash-update` | The [state of the updater](#an-update-failed) |
 | `/var/lib/pidash/plugins-off` | One empty file for every feature that is off |
-| `-u pidash …` | The service, the updater, the root helper that starts and stops units, Snapcast, the browser on the device's own screen and the Bluetooth reconnect |
+| `-u pidash …` | The service, the updater, the root helper that starts and stops units, Snapcast, the browser on the device's own screen, the choice and the reconnect of the Bluetooth speaker, and what was read from the boot partition |
 | `_SYSTEMD_USER_UNIT=…` | The units of the user `pidash`: the audio chain of Snapcast and the lamp service |
 | `-g 'avc:.*denied'` | What SELinux refused. The image runs without `auditd`, so these messages are in the journal. Where `auditd` runs, use `ausearch -m AVC -ts boot` instead |
 
 To look at the units of the user `pidash` directly: `systemctl --user -M pidash@ status 'geb-*' dirigera-daemon`.
 
-We ran this block on Rocky Linux 10 without PiDash installed, to check the commands. We did not run it on a device with the
-image, and we did not run `ausearch` or the `systemctl --user -M` line at all.
+Not yet tested on the image.
 
 **Read the file before you send it.** PiDash logs the method, path and status of a request, never its query or headers, but
 other lines can contain names of your network, addresses of devices and titles of what you played. Remove what you do not
 want to publish, and never post calendar links.
 
-To keep logs across restarts while you look for a fault (not tried on a device; this is how `journald.conf` describes it):
+To keep logs across restarts while you look for a fault (not yet tested on the image):
 
 ```sh
 rm /etc/systemd/journald.conf.d/50-pidash.conf
@@ -181,8 +181,7 @@ systemctl restart systemd-journald
 
 ## Memory
 
-The repository states no minimum, and nobody has measured one. What it does show is what the image keeps in memory instead
-of on the card:
+There is no measured minimum yet. The image keeps this in memory instead of on the card:
 
 | What | Where | How much |
 |---|---|---|
@@ -196,8 +195,8 @@ With packages on your own system only the two lines below `/run` apply; `/tmp`, 
 
 ## Bluetooth on a system you installed yourself
 
-No package of PiDash requires the Bluetooth service: a computer without Bluetooth must not get it. The image installs it; on
-your own system you do:
+`pidash` recommends the Bluetooth service `bluez`, so dnf installs it by default. The image also starts it; on your own system
+you do. The first line is only needed if you left out the recommended packages:
 
 ```sh
 dnf install bluez
@@ -210,4 +209,4 @@ systemctl start pidash-bt-autoconnect.timer
 `pidash` recommends and dnf therefore installs by default. Then pair the speaker as described under
 [Add things](install.md#add-things).
 
-We did not try this on a computer with a Bluetooth adapter.
+Not yet tested on a computer with a Bluetooth adapter.

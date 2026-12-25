@@ -3,6 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::io::ErrorKind;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
@@ -295,17 +298,44 @@ impl Feed {
     }
 }
 
-/// `calendars.txt`: one link per line (`#` = comment). Read on every pass.
-fn file_links() -> Vec<String> {
-    let path = crate::env_config::global().calendars_file().to_string();
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+/// The links of `calendars.txt`, read on every pass.
+fn file_links(state: &Ctx) -> Vec<String> {
+    let config = crate::env_config::global();
+    links_or_known(state, read_links(Path::new(config.calendars_file())))
+}
+
+/// If the file cannot be read, the links known so far stay. Logged once per failure.
+fn links_or_known(state: &Ctx, read: std::io::Result<Vec<String>>) -> Vec<String> {
+    static FAILING: AtomicBool = AtomicBool::new(false);
+    let failed_before = FAILING.swap(read.is_err(), Ordering::Relaxed);
+    read.unwrap_or_else(|e| {
+        if !failed_before {
+            tracing::error!(error = %e, "could not read the file with the calendar links");
+        }
+        let cal = state.calendar.now.read();
+        let link = |f: &Feed| match &f.source {
+            Source::File(url) => Some(url.clone()),
+            Source::Account(_) => None,
+        };
+        cal.feeds.iter().filter_map(link).collect()
+    })
+}
+
+/// One link per line (`#` = comment). A missing file has none; a stray byte, e.g. in a comment of
+/// an old encoding, does not cost the others.
+fn read_links(path: &Path) -> std::io::Result<Vec<String>> {
+    let bytes = match std::fs::read(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
+        read => read?,
+    };
+    let text = String::from_utf8_lossy(&bytes);
     let mut links: Vec<String> = Vec::new();
     for l in text.lines().map(str::trim) {
         if !l.is_empty() && !l.starts_with('#') && !links.iter().any(|k| k == l) {
             links.push(l.into());
         }
     }
-    links
+    Ok(links)
 }
 
 /// Syncs the connections with both files. Those that remain keep their state.
@@ -387,7 +417,7 @@ where
     let mut running: HashMap<tokio::task::Id, (String, u64)> = HashMap::new();
     let mut jobs = JoinSet::new();
     loop {
-        sync(state, file_links());
+        sync(state, file_links(state));
         let now = tokio::time::Instant::now();
         let mut next = now + EVERY;
         let feeds: Vec<(String, u64, Option<Duration>)> = {
@@ -652,7 +682,7 @@ async fn store_link(
     guard: link::Guard,
     allowed: impl Fn() -> Result<(), AppError>,
 ) -> Result<(), AppError> {
-    if file_links().contains(&url) {
+    if file_links(state).contains(&url) {
         return Err(already());
     }
     let now = Utc::now();
@@ -677,7 +707,7 @@ async fn store_link(
 /// After a change to the file: sync, apply `f` to connection `id` and trigger a fetch. Fetches
 /// already running for this connection become invalid.
 pub(super) fn changed<T>(state: &Ctx, id: &str, f: impl FnOnce(&mut Feed) -> T) -> Option<T> {
-    sync(state, file_links());
+    sync(state, file_links(state));
     let mut cal = state.calendar.now.write();
     let feed = cal.feeds.iter_mut().find(|f| f.source.key() == id);
     let out = feed.map(|feed| {
@@ -696,7 +726,7 @@ pub(super) fn remove(state: &Ctx, id: &str) -> Result<Account, AppError> {
         Ok(all.remove(i))
     })?;
     accounts.tokens.forget(id);
-    sync(state, file_links());
+    sync(state, file_links(state));
     Ok(gone)
 }
 

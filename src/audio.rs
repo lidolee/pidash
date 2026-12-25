@@ -13,10 +13,13 @@
 //! reopens it.
 
 mod calibration;
+#[cfg(feature = "audio")]
+mod chime;
 mod command;
 mod conf;
 mod plan;
 mod state;
+pub mod stopped;
 
 // ---------------------------------------------------------------------------
 // Pure decision logic. It builds and is testable WITHOUT the "audio" feature; the engine loop only
@@ -24,9 +27,13 @@ mod state;
 // (`unix_now`) for announcements, MONOTONIC (`Instant`) for backoff and watchdogs, because an NTP
 // correction must not shift retry windows.
 // ---------------------------------------------------------------------------
+#[cfg_attr(not(feature = "audio"), allow(dead_code))]
+mod begun;
 mod broken;
 mod events;
 mod health;
+#[cfg_attr(not(feature = "audio"), allow(dead_code))]
+mod lineup;
 // Loudness leveling: pure signal processing, used by the engine.
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 mod leveled;
@@ -94,10 +101,11 @@ pub use self::calibration::CALIBRATION_SECS;
 #[cfg(test)]
 pub(crate) use self::command::detached_handle;
 pub use self::command::{AudioCmd, AudioHandle};
-pub use self::conf::{conf, mac};
+pub use self::conf::{conf, first_speaker, mac};
 pub use self::health::{AudioStatus, Fault, Outcome, Record};
 pub use self::plan::{
-    local_file, loudness_gain, media_dir, rebuild_plan, try_rebuild_plan, FAVORITES_SOURCE,
+    local_file, loudness_gain, media_dir, rebuild_plan, try_rebuild_plan, try_rebuild_plan_for,
+    FAVORITES_SOURCE,
 };
 #[cfg(test)]
 pub use self::state::UpNext;

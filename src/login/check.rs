@@ -11,8 +11,8 @@ use axum::response::{IntoResponse, Redirect, Response};
 use super::cookies::{cookies, COOKIE};
 use super::credentials::{Caller, Pass};
 use super::rules::{
-    for_screens, is_control_page, is_open, is_page, is_read, needs_fresh, people_only, SETUP_CODE,
-    UPDATE,
+    for_screens, is_control_page, is_open, is_page, is_read, needs_fresh, people_only, FORGOT,
+    SCREENS, SETUP_CODE, UPDATE,
 };
 use super::secret::hash;
 use super::stored::State;
@@ -46,6 +46,9 @@ impl Gate {
         if reads && path == SETUP_CODE && request::shown_on_this_device(peer, headers) {
             return Ok(nobody());
         }
+        if reads && path == FORGOT && request::own_screen(peer, headers) {
+            return Ok(nobody());
+        }
         // An extension with host permission also gets the browser's cookies. For extensions, only a
         // key or the token for the frame around Sunrise TV counts. An allowlist, if set, applies in
         // addition.
@@ -66,7 +69,7 @@ impl Gate {
             let needs_key = || {
                 unauthorized(
                     "api_key_required",
-                    "This browser extension needs an API key. Create one on the device with `pidash key add`.",
+                    "This browser extension needs an API key. Create one on the device with `sudo pidash key add youtube`.",
                 )
             };
             return pass.filter(|_| for_screens(m, path)).ok_or_else(|| {
@@ -83,8 +86,11 @@ impl Gate {
             true => Caller::Open.into(),
             false => nobody(),
         });
+        let first_setup = |id| path == SCREENS && self.is_setting_up(id);
         match pass.caller {
-            Caller::Device(id) if needs_fresh(m, path) && !self.is_fresh(id) => {
+            Caller::Device(id)
+                if needs_fresh(m, path) && !self.is_fresh(id) && !first_setup(id) =>
+            {
                 if page {
                     return Err(to(&format!("/login?again&next={path}")));
                 }
@@ -99,7 +105,7 @@ impl Gate {
             _ if is_open(m, path) => Ok(pass),
             // `path` is one of our own pages here, never a foreign address.
             _ if page && is_control_page(path) => Err(to(&format!("/login?next={path}"))),
-            _ if page && path == "/" => Err(to("/login?screen")),
+            _ if page && path == "/" => Err(to(&pairing(req.uri().query()))),
             _ if page => Err(to("/login")),
             Caller::Screen(_) => Err(forbidden(
                 "This browser is a screen and can only show things. Please sign in to PiDash.",
@@ -159,6 +165,15 @@ fn unauthorized(code: &str, message: &str) -> Box<Response> {
     r.headers_mut()
         .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
     Box::new(r)
+}
+
+/// The wall display is not paired: the login page shows a code. It gets the query along (kiosk mode,
+/// room), to return to the same wall afterwards; it takes over only what it knows (login.js, wallPage).
+fn pairing(query: Option<&str>) -> String {
+    match query {
+        Some(q) if !q.is_empty() => format!("/login?screen&{q}"),
+        _ => "/login?screen".into(),
+    }
 }
 
 fn to(url: &str) -> Box<Response> {

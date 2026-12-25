@@ -7,6 +7,7 @@ use std::time::Duration;
 use rusqlite::{params, Connection, ErrorCode, OpenFlags};
 
 use super::migrations::migrate;
+use super::playlists::free_reserved_ids;
 use super::{Db, DbResult};
 use crate::files;
 
@@ -110,6 +111,7 @@ pub(crate) fn open_checked(path: &Path) -> Result<Connection, DbOpenError> {
         return Err(DbOpenError::Damaged(first.join("; ")));
     }
     migrate(&conn).map_err(DbOpenError::sqlite("migration"))?;
+    free_reserved_ids(&conn).map_err(DbOpenError::sqlite("playlist ids"))?;
     Ok(conn)
 }
 
@@ -194,15 +196,26 @@ pub fn quick_check(conn: &Connection) -> DbResult<Vec<String>> {
 /// `VACUUM INTO` yields a transactionally consistent snapshot, compact and without WAL side
 /// files, and unlike the online backup API it needs no extra rusqlite feature. It is
 /// written to `<path>.tmp` first and then renamed atomically, so there is never half a
-/// backup under the target name. The database lock is held for the duration (the database
-/// is small; controls wait briefly).
+/// backup under the target name; after an error nothing of it stays behind. The database lock is
+/// held for the duration (the database is small; controls wait briefly).
 pub fn backup_to(db: &Db, path: &Path) -> DbResult<()> {
     let tmp = files::sibling(path, ".tmp");
     let io = |e: std::io::Error| rusqlite::Error::ToSqlConversionFailure(e.into());
+    let res = vacuum_into(db, &tmp).and_then(|()| std::fs::rename(&tmp, path).map_err(io));
+    if res.is_err() {
+        // On a full disk it would take the space that is missing.
+        let _ = remove_db_files(&tmp);
+    }
+    res
+}
+
+/// Writes a private, compact copy to the new file `tmp` and flushes it to the disk.
+fn vacuum_into(db: &Db, tmp: &Path) -> DbResult<()> {
+    let io = |e: std::io::Error| rusqlite::Error::ToSqlConversionFailure(e.into());
     // VACUUM INTO requires a target that does not exist or is empty. Creating it empty gives
     // it the right permissions from the start (the database holds credentials).
-    remove_file(&tmp).map_err(io)?;
-    files::create_private(&tmp).map_err(io)?;
+    remove_file(tmp).map_err(io)?;
+    files::create_private(tmp).map_err(io)?;
     let tmp_str = tmp.to_str().ok_or_else(|| {
         rusqlite::Error::ToSqlConversionFailure("backup path is not UTF-8".into())
     })?;
@@ -211,10 +224,8 @@ pub fn backup_to(db: &Db, path: &Path) -> DbResult<()> {
         conn.execute("VACUUM INTO ?1", params![tmp_str])?;
     }
     // Without fsync the backup could be empty after a power loss.
-    std::fs::File::open(&tmp)
-        .and_then(|f| f.sync_all())
-        .and_then(|()| std::fs::rename(&tmp, path))
-        .map_err(io)
+    let file = std::fs::File::open(tmp).map_err(io)?;
+    file.sync_all().map_err(io)
 }
 
 /// Fresh, migrated in-memory database (foreign keys on) for tests. Uses neither `PIDASH_DB`
@@ -315,6 +326,30 @@ mod tests {
             .unwrap();
         assert_eq!(name, "Backup");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// At the start and after a restore: what an older version stored can be played again.
+    #[test]
+    fn opening_frees_the_reserved_playlist_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.db");
+        let old: Db = Arc::new(Mutex::new(open_fresh(&path).unwrap()));
+        insert_playlist(&old, "favorites", "Favorites", "u");
+        drop(old);
+        let db: Db = Arc::new(Mutex::new(open_checked(&path).unwrap()));
+        let all = crate::db::try_list_playlists(&db).unwrap();
+        let ids = all.into_iter().map(|p| p.id);
+        assert_eq!(ids.collect::<Vec<_>>(), ["favorites-2"]);
+    }
+
+    #[test]
+    fn a_failed_backup_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let taken = dir.path().join("backup.db");
+        std::fs::create_dir_all(taken.join("full")).unwrap();
+        assert!(backup_to(&mem(), &taken).is_err());
+        let left = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(left, 1, "only the folder in its place");
     }
 
     #[test]

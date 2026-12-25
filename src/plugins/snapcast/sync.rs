@@ -13,7 +13,7 @@ use serde_json::json;
 use super::{snapctl, speakers};
 use crate::db::{self};
 use crate::error::AppError;
-use crate::extract::{declared_actor, ActorParam};
+use crate::extract::{declared_actor, ActorParam, JsonBody};
 use crate::output::offline;
 use crate::{audio, AppState};
 
@@ -65,6 +65,7 @@ pub(super) async fn api_calibrate(
         StatusCode::ACCEPTED,
         Json(CalibrateDto {
             dauer_s: audio::CALIBRATION_SECS,
+            duration_s: audio::CALIBRATION_SECS,
             status: "calibration click started",
         }),
     )
@@ -74,7 +75,9 @@ pub(super) async fn api_calibrate(
 /// Response to the calibration click (fields in alphabetical order).
 #[derive(serde::Serialize)]
 struct CalibrateDto {
+    /// Old name of `duration_s`, for clients that still read it.
     dauer_s: f64,
+    duration_s: f64,
     status: &'static str,
 }
 
@@ -145,26 +148,28 @@ struct LatencySetDto {
     latency_ms: i32,
 }
 
-/// Maximum output latency: snapweb/snapclient compute `bufferMs − latency` (1000 ms buffer),
-/// which must stay positive. 800 ms leaves a safety margin.
-const MAX_LATENCY: i32 = 800;
+/// What must remain of snapserver's buffer: snapweb and snapclient play `buffer − latency` after
+/// the server has read a sample, and need some time for it.
+const MIN_BUFFER_MS: i64 = 200;
 
-/// Whether `ms` is within `0..=MAX_LATENCY`.
-fn latency_valid(ms: i32) -> bool {
-    (0..=MAX_LATENCY).contains(&ms)
+/// Largest output latency for a client of a snapserver with this buffer.
+fn max_latency(buffer_ms: i64) -> i64 {
+    (buffer_ms - MIN_BUFFER_MS).max(0)
 }
 
 /// Sets the output latency of a client after the acoustic measurement. The caller computes
 /// it: new = current + (arrival − earliest arrival). Values outside
-/// `0..=`[`MAX_LATENCY`] are rejected.
+/// `0..=`[`max_latency`] are rejected.
 pub(super) async fn api_sync_set(
     State(state): State<Arc<AppState>>,
     Query(ap): Query<ActorParam>,
-    Json(b): Json<LatencyReq>,
+    JsonBody(b): JsonBody<LatencyReq>,
 ) -> ApiResult {
-    if !latency_valid(b.latency_ms) {
+    let buffer = state.output.delay_ms();
+    let max = max_latency(buffer);
+    if !(0..=max).contains(&i64::from(b.latency_ms)) {
         return Err(AppError::BadRequest(format!(
-            "latency_ms must be 0..={MAX_LATENCY} (buffer 1000 ms)"
+            "latency_ms must be 0..={max} (buffer {buffer} ms)"
         )));
     }
     match snapctl::set_latency(&b.id, b.latency_ms).await {
@@ -270,13 +275,24 @@ mod tests {
         assert!(!too_close(&[NOW - 10_000, NOW + 10_000], NOW, GUARD));
     }
 
-    #[test]
-    fn latency_valid_from_0_to_max() {
-        assert!(!latency_valid(-1));
-        assert!(latency_valid(0));
-        assert!(latency_valid(140));
-        assert!(latency_valid(MAX_LATENCY)); // 800
-        assert!(!latency_valid(MAX_LATENCY + 1)); // 801
+    /// The limit follows the buffer that snapserver really has.
+    #[tokio::test]
+    async fn a_latency_must_fit_into_the_buffer() {
+        use crate::plugins::{snapcast::Snapcast, Plugin};
+        use crate::test_support::{request, TestApp};
+        for (buffer, max) in [(1000, 800), (500, 300), (1500, 1300), (100, 0)] {
+            let output = Snapcast::new(None, buffer, false).output().unwrap();
+            let app = TestApp::with_output(output);
+            for latency_ms in [-1, max + 1] {
+                let body = Some(json!({"id": "geb-bt", "latency_ms": latency_ms}));
+                let path = "/api/v1/audio/sync";
+                let (status, v) = request(&app.router, axum::http::Method::POST, path, body).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST);
+                let want = format!("latency_ms must be 0..={max} (buffer {buffer} ms)");
+                assert_eq!(v["error"]["message"], want);
+            }
+            assert_eq!(max_latency(buffer), max);
+        }
     }
 
     #[test]
@@ -284,12 +300,14 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&CalibrateDto {
                 dauer_s: audio::CALIBRATION_SECS,
+                duration_s: audio::CALIBRATION_SECS,
                 status: "calibration click started",
             })
             .unwrap(),
             serde_json::to_string(&json!({
                 "status": "calibration click started",
                 "dauer_s": audio::CALIBRATION_SECS,
+                "duration_s": audio::CALIBRATION_SECS,
             }))
             .unwrap(),
         );

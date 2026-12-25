@@ -185,7 +185,7 @@ async fn calendars_of_the_previous_account_are_gone() {
     let gate = Gate::of(&state);
     let new_account = || {
         let code = gate.setup_code().unwrap().unwrap();
-        gate.create(ip(7), &code, WHO, "A").unwrap();
+        gate.create(ip(7), &code, WHO, "A", "en").unwrap();
     };
     let seen = || {
         let cal = calendar.calendar.now.read();

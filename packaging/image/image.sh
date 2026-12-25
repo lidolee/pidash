@@ -92,6 +92,7 @@ fi
 # <<< first-revision
 
 cp "$here/user-data" "$m/boot/user-data"
+cp "$here/wifi.txt" "$m/boot/wifi.txt"
 # In place of the one of AlmaLinux, which names an account this image does not have.
 cp "$here/README.txt" "$m/boot/README.txt"
 cat "$here/config.txt" >>"$m/boot/config.txt"

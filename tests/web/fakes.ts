@@ -17,6 +17,19 @@ export class FakeClock {
     this.timers.set(id, { at: this.now + ms, every, fn });
     return id;
   }
+  /** The timers of now belong to the page: they survive `restart`. */
+  keep(): void {
+    this.kept = new Set(this.timers.keys());
+  }
+  private kept = new Set<number>();
+  /** Back to 0, with only the kept timers running. */
+  restart(): void {
+    this.now = 0;
+    for (const [id, t] of this.timers) {
+      if (this.kept.has(id)) t.at = t.every;
+      else this.timers.delete(id);
+    }
+  }
   get pending(): number {
     return this.timers.size;
   }
@@ -41,6 +54,18 @@ export class FakeClock {
 /** Runs all pending promise chains. */
 export async function flush(): Promise<void> {
   for (let i = 0; i < 50; i++) await Promise.resolve();
+}
+
+/** For chains through several modules: a loaded answer that starts the next request. */
+export async function settle(rounds = 8): Promise<void> {
+  for (let i = 0; i < rounds; i++) await flush();
+}
+
+/** The steps of the setup wizard: already loaded when it fetches one. */
+export async function loadSteps() {
+  for (const step of ["keys", "place", "sound", "calendar", "screens", "devices", "ready"]) {
+    await import(`../../web/pages/start/${step}.js`);
+  }
 }
 
 /** Replaces global names (including those Deno defines as getters). */
@@ -190,3 +215,11 @@ export function eq(a: unknown, b: unknown, msg = ""): void {
     throw new Error(`${msg}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
   }
 }
+
+/** For files whose tests share a page: `Deno.test`, but every test starts after `fresh()`. So each
+ *  one also passes alone (`--filter`) and in any order (`--shuffle`). */
+export const testsAfter = (fresh: () => void | Promise<void>) => (name: string, run: (t: Deno.TestContext) => void | Promise<void>) =>
+  Deno.test(name, async (t) => {
+    await fresh();
+    await run(t);
+  });

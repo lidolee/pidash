@@ -10,7 +10,8 @@ use parking_lot::Mutex;
 use serde::Serialize;
 
 use super::{
-    bundle, bundle_name, in_memory, rotate, BUNDLE_PREFIX, BUNDLE_SUFFIX, FIRST_DELAY, KEEP, RETRY,
+    bundle, bundle_name, in_memory, rotate, BUNDLE_PREFIX, BUNDLE_SUFFIX, CLOCK_RETRY, FIRST_DELAY,
+    KEEP, RETRY,
 };
 use crate::storage::{self, DiskUsage};
 use crate::{db, files, AppState};
@@ -85,7 +86,7 @@ fn copy_to(
     }
     res.map_err(fail)?;
     files::sync_dir(dir);
-    rotate(dir, BUNDLE_PREFIX, BUNDLE_SUFFIX, KEEP, None);
+    rotate(dir, BUNDLE_PREFIX, BUNDLE_SUFFIX, KEEP, None, date);
     Ok(())
 }
 
@@ -100,7 +101,8 @@ fn copy_private(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Endless task: copies the full backup file to the second drive
 /// (`PIDASH_BACKUP_COPY_DIR`) once a day. If the drive is missing, retries every hour.
-pub async fn run_copy(state: Arc<AppState>) {
+/// Waits for the clock like [`super::run`].
+pub async fn run_copy(state: Arc<AppState>, clock_ok: fn() -> bool) {
     let Some(dir) = crate::env_config::global().backup_copy_dir() else {
         return std::future::pending().await;
     };
@@ -111,6 +113,10 @@ pub async fn run_copy(state: Arc<AppState>) {
     let mut done: Option<NaiveDate> = None;
     let mut running = None;
     loop {
+        if !clock_ok() {
+            tokio::time::sleep(CLOCK_RETRY).await;
+            continue;
+        }
         let today = chrono::Local::now().date_naive();
         if done != Some(today) {
             let (st, to) = (state.clone(), dir.clone());

@@ -1,4 +1,5 @@
-//! Unversioned `/api/*` routes: settings, appointments, audio schedule, server time and stop.
+//! Settings and stop, plus what the submodules bring: audio schedule, server time, search for
+//! places ([`dashboard`]) and the system resources ([`sysinfo`]).
 
 mod dashboard;
 mod sysinfo;
@@ -11,11 +12,11 @@ use axum::{
     response::IntoResponse,
     Json,
 };
+use serde_json::{Map, Value};
 
-use super::shared::{declared_actor, ActorParam};
-use crate::error::AppError;
-
+use super::shared::{declared_actor, ActorParam, JsonBody};
 use crate::config::Settings;
+use crate::error::AppError;
 use crate::{db, AppState};
 
 use dashboard::{api_audio, api_geocode, api_time};
@@ -26,7 +27,9 @@ pub(super) fn router() -> axum::Router<Arc<AppState>> {
     axum::Router::new()
         .route(
             "/api/settings",
-            get(api_get_settings).post(api_post_settings),
+            get(api_get_settings)
+                .post(api_post_settings)
+                .patch(api_patch_settings),
         )
         .route("/api/v1/geocode", get(api_geocode))
         .route("/api/audio", get(api_audio))
@@ -44,14 +47,57 @@ async fn api_get_settings(State(state): State<Arc<AppState>>) -> impl IntoRespon
 async fn api_post_settings(
     State(state): State<Arc<AppState>>,
     Query(ap): Query<ActorParam>,
-    Json(new): Json<Settings>,
+    JsonBody(new): JsonBody<Settings>,
 ) -> Result<impl IntoResponse, AppError> {
+    change_settings(state, declared_actor(&ap), |_| Ok(new)).await
+}
+
+/// Only the named fields. Unlike a client that reads everything, changes a field and sends all of
+/// it back, this never undoes what another device saves at the same moment.
+async fn api_patch_settings(
+    State(state): State<Arc<AppState>>,
+    Query(ap): Query<ActorParam>,
+    JsonBody(fields): JsonBody<Map<String, Value>>,
+) -> Result<impl IntoResponse, AppError> {
+    change_settings(state, declared_actor(&ap), |now| with(now, fields)).await
+}
+
+/// `now` with other values for `fields`.
+fn with(now: &Settings, fields: Map<String, Value>) -> serde_json::Result<Settings> {
+    let mut all = serde_json::to_value(now)?;
+    for (name, value) in fields {
+        all[name] = value;
+    }
+    serde_json::from_value(all)
+}
+
+/// `change` makes the new settings out of those that apply when it is its turn.
+async fn change_settings(
+    state: Arc<AppState>,
+    actor: &'static str,
+    change: impl FnOnce(&Settings) -> serde_json::Result<Settings> + Send + 'static,
+) -> Result<impl IntoResponse, AppError> {
+    // A task of its own: a browser that hangs up in between must not leave the file saved and
+    // the running service on the old values.
+    tokio::spawn(async move { apply_settings(&state, change, actor).await })
+        .await
+        .map_err(|e| AppError::ServerError(format!("Save task aborted: {e}")))??;
+    Ok((StatusCode::OK, "saved"))
+}
+
+/// Saves the new settings and lets the running service use them. One change at a time.
+async fn apply_settings(
+    state: &AppState,
+    change: impl FnOnce(&Settings) -> serde_json::Result<Settings>,
+    actor: &str,
+) -> Result<(), AppError> {
+    let _turn = state.infra.settings_change.lock().await;
+    let new = change(&state.settings.read()).map_err(|e| AppError::BadRequest(e.to_string()))?;
     // ONE validation for all fields (coordinates, angles, offsets, allowlists, time zone), so
     // that nothing invalid reaches the file or the scheduler. It also caps the volume at 100.
     let new = new
         .validate()
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
-
     // The atomic write (to /boot/firmware) blocks, so keep it off the async runtime.
     let to_save = new.clone();
     tokio::task::spawn_blocking(move || Settings::save(&to_save))
@@ -75,7 +121,7 @@ async fn api_post_settings(
         state.infra.audio_status.changed.notify_one();
         db::log_event(
             &state.db,
-            declared_actor(&ap),
+            actor,
             "settings",
             "saved",
             None,
@@ -83,7 +129,7 @@ async fn api_post_settings(
             "intern",
         );
     }
-    Ok((StatusCode::OK, "saved"))
+    Ok(())
 }
 
 async fn api_stop(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -125,6 +171,15 @@ mod tests {
             .await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {resp}");
         }
+        for body in [
+            json!({"latitude": 91.0}),
+            json!({"adj_asr": "x"}),
+            json!([]),
+        ] {
+            let patch = Some(body.clone());
+            let (status, _) = request(&app.router, Method::PATCH, "/api/settings", patch).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        }
         assert_eq!(*app.state.settings.read(), before, "state unchanged");
     }
 
@@ -157,6 +212,42 @@ mod tests {
         );
         let on_disk = std::fs::read_to_string(&path).expect("file at the new location");
         assert!(on_disk.contains("adj_fajr = 5"));
+
+        // Of requests that come together, one wins in the file and in the service; also if the
+        // browser hangs up while they are being saved.
+        let post = |adj: i32| {
+            let body = Some(json!({"adj_fajr": adj}));
+            request(&app.router, Method::POST, "/api/settings", body)
+        };
+        let turn = app.state.infra.settings_change.lock().await;
+        let hang_up = std::time::Duration::from_millis(100);
+        let posts = async { tokio::join!(post(6), post(7), post(8)) };
+        assert!(tokio::time::timeout(hang_up, posts).await.is_err());
+        drop(turn);
+        // The change after it waits for those before it.
+        let turn = app.state.infra.settings_change.lock();
+        drop(tokio::time::timeout(soon, turn).await.expect("saved"));
+        let (now, saved) = (
+            app.state.settings.read().adj_fajr,
+            Settings::load().adj_fajr,
+        );
+        assert_eq!(now, saved);
+        assert!((6..=8).contains(&now), "{now}");
+
+        // Two devices change different fields at the same time: both stay, and so does the rest.
+        let before = app.state.settings.read().clone();
+        let patch = |body| request(&app.router, Method::PATCH, "/api/settings", Some(body));
+        let method = json!({"fajr_angle": 18.0, "isha_angle": 17.5});
+        let (a, b) = tokio::join!(patch(method), patch(json!({"adj_asr": 9})));
+        assert_eq!((a.0, b), (StatusCode::OK, (StatusCode::OK, json!("saved"))));
+        let want = Settings {
+            fajr_angle: 18.0,
+            isha_angle: 17.5,
+            adj_asr: 9,
+            ..before
+        };
+        assert_eq!(*app.state.settings.read(), want);
+        assert_eq!(Settings::load(), want);
     }
 
     #[tokio::test]
@@ -189,7 +280,7 @@ mod tests {
         .await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
         assert_eq!(
-            b["error"]["message"], "Invalid value for latitude: 91 (allowed -90..=90)",
+            b["error"]["message"], "Invalid value for latitude: 91 (allowed -90 to 90)",
             "{b}"
         );
     }

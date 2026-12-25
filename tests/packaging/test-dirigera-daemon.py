@@ -99,15 +99,17 @@ class Tls(unittest.TestCase):
         return str(pem) + ".crt", pem
 
     def serve(self, name, answer):
-        """`answer(method, path, body, headers) -> (status, JSON)`; returns the port and TLS context."""
+        """`answer(method, path, body, headers) -> (status, JSON[, headers])`; returns the port and TLS context."""
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(*self.certificate(name))
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
-                status, reply = answer(self.command, self.path, body, self.headers)
+                status, reply, *more = answer(self.command, self.path, body, self.headers)
                 self.send_response(status)
+                for name, value in (more[0] if more else {}).items():
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(json.dumps(reply).encode())
 
@@ -145,6 +147,30 @@ class Certificates(Tls):
         with self.assertRaises(OSError):
             daemon._hue("GET", "device")
         self.assertEqual(stolen, [], "nothing sent")
+
+    def test_key_follows_no_redirect(self):
+        asked = []
+
+        class Elsewhere(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        # Plain http: there the check of the certificate would not stop the key.
+        with http.server.HTTPServer(("127.0.0.1", 0), Elsewhere) as other:
+            threading.Thread(target=other.serve_forever, daemon=True).start()
+            there = {"Location": f"http://127.0.0.1:{other.server_address[1]}/"}
+            port, _ = self.serve("hub", lambda *_: (302, {}, there))
+            ctx = daemon.Pinned(pathlib.Path(self.dir.name, "cert.sha256"))
+            with self.assertRaises(urllib.error.HTTPError) as refused:
+                daemon.fetch(ctx, "GET", f"https://127.0.0.1:{port}/", headers={"Authorization": "Bearer s3cret"})
+            refused.exception.close()
+            other.shutdown()
+        self.assertEqual((refused.exception.code, asked), (302, []))
 
 
 class Pair(Tls):
@@ -335,9 +361,6 @@ class Pair(Tls):
         self.assertTrue(daemon.cmd_pair(["zigbee"]).startswith("ERR"))
         self.assertTrue(daemon.cmd_forget([]).startswith("ERR"))
 
-    def test_key_follows_no_redirect(self):
-        self.dirigera()
-        self.assertIsNone(daemon._NoRedirect().redirect_request(None, None, 302, "", {}, "http://192.0.2.9/"))
 
 
 class Service(unittest.TestCase):

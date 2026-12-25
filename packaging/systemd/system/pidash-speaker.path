@@ -1,0 +1,8 @@
+[Unit]
+Description=PiDash: wait for the choice of a Bluetooth speaker
+
+[Path]
+PathExists=/run/pidash/speaker
+
+[Install]
+WantedBy=multi-user.target

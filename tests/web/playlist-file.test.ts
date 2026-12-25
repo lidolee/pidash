@@ -13,7 +13,7 @@ setGlobals({
     return Promise.resolve(answer());
   },
 });
-const { initPlaylistFile } = await import("../../web/settings/js/playlist-file.js");
+const { init: initPlaylistFile } = await import("../../web/settings/js/playlist-file.js");
 
 Deno.test("playlists: the import sends the file and reports new, existing and invalid links", async () => {
   doc.body.innerHTML = '<button id="plf-import"></button><input type="file" id="plf-file"><span id="plf-msg"></span>';
@@ -31,6 +31,13 @@ Deno.test("playlists: the import sends the file and reports new, existing and in
   eq(sent!.body === file, true, "unchanged");
   eq([sent!.url, sent!.type], ["/api/v1/library/import", "text/plain"]);
   eq(msg(), "1 link added (1 new playlist), 3 already there, 2 not valid.");
+
+  answer = () => Response.json({ playlists_created: 0, added: 0, existing: 1, invalid: 0, skipped: 2 });
+  await pick(file);
+  eq(
+    msg(),
+    "0 links added, 1 already there, 0 not valid. 2 further YouTube playlists were left out because YouTube is off.",
+  );
 
   answer = () => Response.json({ error: { message: "no YouTube links found in this file" } }, { status: 400 });
   await pick(file);

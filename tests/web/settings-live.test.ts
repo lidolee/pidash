@@ -333,6 +333,20 @@ Deno.test("radio: a lost station shows as 'Reconnecting …'; Prev/Next follow t
   eq([$("#np-next").disabled, $("#np-seekwrap").style.visibility], [false, ""], "playlist again, before /ambient");
 });
 
+Deno.test("sleep timer: 'End of this song' only where a song can end", async () => {
+  await reset();
+  const offered = () => !$("#np-sleep-end").hidden;
+  state.amb = { source: "p" };
+  now({ paused: false });
+  eq(offered(), true, "playlist");
+  now({ paused: false, source: "radio:x", track: null });
+  eq(offered(), false, "radio");
+  now({ paused: false, source: "livetv:a", track: null, livetv: { id: "a", state: "ready", hls_url: "/x.m3u8" } });
+  eq(offered(), false, "live TV");
+  now({ paused: false });
+  eq(offered(), true, "playlist again");
+});
+
 Deno.test("live TV: a channel without a picture says so in the player", async () => {
   await reset();
   state.amb = { source: "livetv:a" };

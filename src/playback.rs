@@ -130,7 +130,7 @@ fn gives_way_at_start(db: &db::Db, plugins: &Plugins) -> bool {
     let src = db::ambient_source(db).unwrap_or_default();
     match plugins.media_source(&src) {
         // A station with its own stream keeps running like radio.
-        Some((media, id)) => !media.resumes(id),
+        Some((media, id)) => !media.resumes(db, id),
         None => plugins.media_gone(&src),
     }
 }

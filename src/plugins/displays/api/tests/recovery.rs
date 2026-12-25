@@ -407,6 +407,98 @@ async fn user_power_off_ends_the_recovery() {
     }
 }
 
+/// Another source while the display is off in the power cycle: that recovery ends long before the
+/// first one, which still has to switch the display on again.
+#[tokio::test]
+async fn a_source_change_during_the_power_cycle_does_not_leave_it_off() {
+    for unreachable in [false, true] {
+        let app = TestApp::new();
+        fast(&app, 100);
+        let mut tm = of(&app.state).displays.times();
+        tm.off_hold = Duration::from_millis(400);
+        of(&app.state).displays.set_times(tm);
+        let (port, frames, fake) = cycling_fake(Some(0));
+        configure(
+            &app,
+            json!([{"id":"m","name":"M","host":"127.0.0.1","port":port}]),
+        )
+        .await;
+        switch_source(&app, "hdmi1").await;
+        while count(&frames, &POWER_OFF) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        switch_source(&app, "dp1").await;
+        {
+            let mut st = fake.lock();
+            if unreachable {
+                let back = std::time::Instant::now() + Duration::from_millis(700);
+                st.down_until = Some(back);
+            } else {
+                st.gets.insert(0x0D, FakeReply::Ack(SIGNAL_OK.to_vec()));
+            }
+        }
+        recovery_done(&app, "m").await;
+        for _ in 0..300 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            if !of(&app.state).displays.is_dark() {
+                break;
+            }
+        }
+        assert!(fake.lock().down_until.unwrap() < std::time::Instant::now());
+        let least = if unreachable { 2 } else { 1 };
+        assert!(count(&frames, &POWER_ON) >= least, "{unreachable}");
+        assert_eq!(count(&frames, &POWER_OFF), 1);
+    }
+}
+
+/// The display goes off, but its answer gets lost.
+#[tokio::test]
+async fn an_unconfirmed_power_off_is_followed_by_power_on() {
+    let app = TestApp::new();
+    fast(&app, 50);
+    let mut gets = qm43c();
+    gets.insert(0x0D, FakeReply::Ack(NO_SIGNAL.to_vec()));
+    let (port, frames, _) = fake_mdc_ctl(gets, vec![], |cmd, data, st| {
+        st.lose_answer = cmd == 0x11 && data == [0x00];
+    });
+    configure(
+        &app,
+        json!([{"id":"m","name":"M","host":"127.0.0.1","port":port}]),
+    )
+    .await;
+    switch_source(&app, "hdmi1").await;
+    recovery_done(&app, "m").await;
+    assert_eq!(
+        power_frames(&frames),
+        vec![POWER_OFF.to_vec(), POWER_ON.to_vec()]
+    );
+}
+
+/// The page is closed while the display still switches.
+#[tokio::test]
+async fn a_source_change_is_watched_even_if_nobody_waits_for_it() {
+    let app = TestApp::new();
+    fast(&app, 50);
+    let (port, _) = fake_mdc_hook(qm43c(), vec![], |_, _, _| {
+        std::thread::sleep(Duration::from_millis(300));
+    });
+    configure(
+        &app,
+        json!([{"id":"m","name":"M","host":"127.0.0.1","port":port}]),
+    )
+    .await;
+    let asked = switch_source(&app, "hdmi1");
+    let closed = tokio::time::timeout(Duration::from_millis(100), asked).await;
+    assert!(closed.is_err());
+    for _ in 0..200 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        if !recovery_events(&app).await.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(recovery_events(&app).await[0]["result"], "ok");
+}
+
 /// Turned on again by remote control: the alert on the wall displays clears by itself.
 #[tokio::test]
 async fn alert_clears_without_anyone_opening_the_devices_page() {

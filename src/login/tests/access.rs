@@ -167,6 +167,7 @@ fn expected(m: &Method, path: &str, cred: Cred) -> u16 {
     let manage = path.starts_with(LOGIN)
         || path.starts_with("/login/")
         || path.starts_with("/api/v1/backup")
+        || path.starts_with("/api/v1/bluetooth")
         || path.starts_with("/api/v1/devices")
         || path.starts_with("/api/v1/plugins")
         || path.starts_with("/api/v1/profile")
@@ -196,7 +197,7 @@ fn expected(m: &Method, path: &str, cred: Cred) -> u16 {
         Screen | Frame if show => 200,
         DeviceFromForeignSite if page => 200,
         DeviceFromForeignSite => 403,
-        _ if !get && [SCREEN, LOGIN, SETUP].contains(&path) => 200,
+        _ if !get && [SCREEN, LOGIN, SETUP, FORGOT, RESET].contains(&path) => 200,
         _ if page => 303,
         Screen | Frame => 403,
         _ => 401,
@@ -316,6 +317,9 @@ async fn nothing_is_readable_without_signing_in() {
     let b = Browser::new(&app);
     for (path, to) in [
         ("/", "/login?screen"),
+        ("/?", "/login?screen"),
+        ("/?kiosk=1", "/login?screen&kiosk=1"),
+        ("/?room=Living%20room", "/login?screen&room=Living%20room"),
         ("/listen/tv", "/login?next=/listen/tv"),
         ("/profile", "/login?next=/profile"),
         ("/settings", "/login?next=/settings"),
@@ -522,7 +526,7 @@ async fn refused_key_is_told_why() {
     };
     assert_eq!(why("desk", false).await, (401, "\"create_first\"".into()));
     let code = g.setup_code().unwrap().unwrap();
-    g.create(ip(7), &code, WHO, "A").unwrap();
+    g.create(ip(7), &code, WHO, "A", "en").unwrap();
     for extension in [false, true] {
         let waits = why("desk", extension).await;
         assert_eq!(waits, (401, "\"key_waits\"".into()));
@@ -558,7 +562,7 @@ async fn keys_only_work_with_an_account() {
             continue;
         }
         let code = g.setup_code().unwrap().unwrap();
-        g.create(ip(7), &code, WHO, "A").unwrap();
+        g.create(ip(7), &code, WHO, "A", "en").unwrap();
         assert_eq!((stop("desk").await, stop("env-token").await), (401, 200));
         assert!(!g.valid(Caller::Key(1)) && g.valid(Caller::EnvToken));
         let new = add_key(&g);

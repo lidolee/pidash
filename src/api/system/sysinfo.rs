@@ -1,5 +1,6 @@
 //! `GET /api/v1/system`: a snapshot of the system resources, with caches, parsing and thin I/O.
 
+use std::future::Future;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -42,13 +43,13 @@ struct SystemDto {
 // ------------------------------ Caches ------------------------------
 
 // The page polls every 5 s, so the response must not wait for processes or measurements:
-// - **Static** values (host name, kernel, OS, CPU model, cores, RPM versions, install time) are
-//   read ONCE; a package update restarts the service anyway.
+// - **Static** values (host name, kernel, OS, CPU model, cores) are read ONCE. The install time
+//   as well, but its query can fail (rpm is slow right after the start) and is then repeated.
 // - **Slowly changing** values (disk space, IP) are cached for [`SLOW_TTL`].
 // - **CPU** uses the snapshot of the previous poll as the start of the measurement (see
 //   [`CpuSampler`]); only the very first request has to sleep.
 
-/// How long disk space and IP stay valid.
+/// How long disk space, IP and a failed query stay valid.
 const SLOW_TTL: Duration = Duration::from_secs(30);
 /// Time limit per external tool (ip/hostname/rpm).
 const TOOL_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -68,22 +69,15 @@ struct StaticInfo {
     os: Option<String>,
     cpu_model: Option<String>,
     cores: Option<u32>,
-    deployed_at: Option<i64>,
 }
 
-static STATIC_INFO: OnceLock<StaticInfo> = OnceLock::new();
-
-/// The static information, read on the first call. Two concurrent first calls both load it and
-/// `OnceLock` keeps exactly one result.
-async fn static_info() -> &'static StaticInfo {
-    if let Some(i) = STATIC_INFO.get() {
-        return i;
-    }
-    let info = load_static_info().await;
-    STATIC_INFO.get_or_init(|| info)
+/// The static information, read on the first call.
+fn static_info() -> &'static StaticInfo {
+    static STATIC_INFO: OnceLock<StaticInfo> = OnceLock::new();
+    STATIC_INFO.get_or_init(load_static_info)
 }
 
-async fn load_static_info() -> StaticInfo {
+fn load_static_info() -> StaticInfo {
     let os = std::fs::read_to_string("/etc/os-release")
         .ok()
         .as_deref()
@@ -92,11 +86,6 @@ async fn load_static_info() -> StaticInfo {
         .ok()
         .as_deref()
         .and_then(parse_cpu_model);
-    // Last deployment = install time of the pidash RPM (epoch). NOT the mtime, which is
-    // SOURCE_DATE_EPOCH because the build is reproducible.
-    let deployed_at = rpm_query(&["-q", "--qf", "%{INSTALLTIME}", "pidash"])
-        .await
-        .and_then(|s| s.trim().parse::<i64>().ok());
     StaticInfo {
         hostname: read_trim_opt("/proc/sys/kernel/hostname"),
         kernel: read_trim_opt("/proc/sys/kernel/osrelease"),
@@ -105,8 +94,18 @@ async fn load_static_info() -> StaticInfo {
         cores: std::thread::available_parallelism()
             .ok()
             .map(|n| n.get() as u32),
-        deployed_at,
     }
+}
+
+/// Last deployment = install time of the pidash RPM (epoch). NOT the mtime, which is
+/// SOURCE_DATE_EPOCH because the build is reproducible.
+async fn deployed_at() -> Option<i64> {
+    static DEPLOYED: Settled<i64> = Settled::new();
+    let query = async {
+        let time = tool_stdout("rpm", &["-q", "--qf", "%{INSTALLTIME}", "pidash"]).await?;
+        time.parse().ok()
+    };
+    DEPLOYED.get(Instant::now(), query).await
 }
 
 /// A value with a timestamp; `get` only returns it while it is younger than `ttl`.
@@ -126,6 +125,35 @@ impl<T: Clone> TtlCell<T> {
 
     fn put(&self, now: Instant, v: T) {
         *self.0.lock() = Some((now, v));
+    }
+}
+
+/// A value that stays once it is known. A query without a result is repeated after [`SLOW_TTL`].
+struct Settled<T> {
+    known: OnceLock<T>,
+    failed: TtlCell<()>,
+}
+
+impl<T: Clone> Settled<T> {
+    const fn new() -> Self {
+        Self {
+            known: OnceLock::new(),
+            failed: TtlCell::new(),
+        }
+    }
+
+    async fn get(&self, now: Instant, query: impl Future<Output = Option<T>>) -> Option<T> {
+        if let Some(v) = self.known.get() {
+            return Some(v.clone());
+        }
+        if self.failed.get(now, SLOW_TTL).is_some() {
+            return None;
+        }
+        let Some(v) = query.await else {
+            self.failed.put(now, ());
+            return None;
+        };
+        Some(self.known.get_or_init(|| v).clone())
     }
 }
 
@@ -227,14 +255,14 @@ pub(super) async fn api_system() -> Result<impl IntoResponse, AppError> {
         .as_deref()
         .and_then(parse_uptime)
         .map(round1);
-    let st = static_info().await;
+    let st = static_info();
 
     Ok(Json(SystemDto {
         arch: std::env::consts::ARCH,
         cores: st.cores,
         cpu_model: st.cpu_model.clone(),
         cpu_percent: cpu_percent.map(round1),
-        deployed_at: st.deployed_at,
+        deployed_at: deployed_at().await,
         disk_percent: disk_percent.map(round1),
         disk_total_gb: disk_total_gb.map(round1),
         disk_used_gb: disk_used_gb.map(round1),
@@ -270,11 +298,6 @@ async fn tool_stdout(program: &str, args: &[&str]) -> Option<String> {
     } else {
         Some(s)
     }
-}
-
-/// `rpm -q --qf <fmt> <pkg>`; None on error, empty output or timeout.
-async fn rpm_query(args: &[&str]) -> Option<String> {
-    tool_stdout("rpm", args).await
 }
 
 /// Rounds to one decimal, which is what the page shows.
@@ -518,6 +541,22 @@ async fn lookup_ip() -> String {
 mod tests {
     use super::*;
     use axum::http::StatusCode;
+
+    /// The first query can fail; the answer then comes with a later one and stays.
+    #[tokio::test]
+    async fn a_failed_query_is_repeated_and_an_answer_kept() {
+        let value = Settled::new();
+        let start = Instant::now();
+        let later = start + SLOW_TTL;
+        for (at, answer, want) in [
+            (start, None, None),
+            (start, Some(1), None),
+            (later, Some(2), Some(2)),
+            (later + SLOW_TTL, Some(3), Some(2)),
+        ] {
+            assert_eq!(value.get(at, async { answer }).await, want);
+        }
+    }
 
     #[test]
     fn cpu_from_two_computes_busy_percent() {
@@ -782,7 +821,7 @@ mod tests {
         for k in ["hostname", "kernel", "os", "cpu_model", "cores", "ip"] {
             assert_eq!(a[k], b[k], "{k}");
         }
-        assert!(STATIC_INFO.get().is_some(), "static information is cached");
+        assert!(std::ptr::eq(static_info(), static_info()), "read once");
     }
 
     #[tokio::test]

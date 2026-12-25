@@ -137,8 +137,8 @@ impl TrackProgress {
 }
 
 /// Minimum gap between two pushes for the same video within a phase (≤ 4/s): enough for a
-/// smooth bar without flooding the SSE bus (capacity 64). Phase changes and final states always
-/// go out immediately.
+/// smooth bar without flooding the channel ([`CHANNEL_CAPACITY`]). Phase changes and final states
+/// always go out immediately.
 pub const PUSH_MIN_GAP: Duration = Duration::from_millis(250);
 
 /// Capacity of the progress channel. A slow receiver missing intermediate states is harmless;

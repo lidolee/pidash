@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::guide::{valid_id, Channel, Event};
-use super::{now_ms, open, Ctx, Shared};
+use super::{now_ms, open, Ctx, Recording, Shared, Sunrise};
 use crate::error::AppError;
 
 /// 2015-01-01 00:00 UTC.
@@ -89,6 +89,25 @@ fn replay_path(c: &Channel, e: &Event) -> String {
         e.id,
         encode(&e.title)
     )
+}
+
+impl Sunrise {
+    /// Remembers the recording that is on. If the guide does not have it: its start as remembered.
+    pub(super) fn recording_to_load(&self) -> Option<i64> {
+        let path = self.shared().path?;
+        let (channel, Some(id)) = target(&path)? else {
+            return None;
+        };
+        let found = self.guide.find(channel, id);
+        let mut inner = self.inner.lock();
+        let Some(e) = found else {
+            let known = inner.recording.as_ref().filter(|r| r.event == id);
+            return known.map(|r| r.start);
+        };
+        let (event, start) = (e.id, e.start);
+        inner.recording = Some(Recording { event, start });
+        None
+    }
 }
 
 impl Shared {

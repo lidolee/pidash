@@ -5,6 +5,8 @@ mod access;
 mod account;
 mod calendar;
 mod commands;
+mod forgot;
+mod own_screen;
 mod screens;
 mod stored;
 
@@ -34,7 +36,6 @@ const PASSWORD: &str = "three colorful socks";
 const WHO: (&str, &str) = (USER, PASSWORD);
 const STOP: &str = "/api/stop";
 const CLIENTS: &str = "/api/v1/login/clients";
-const SCREENS: &str = "/api/v1/login/screens";
 const LAN_HOST: &str = "pidash.lan";
 
 struct Secrets {
@@ -95,7 +96,7 @@ pub(crate) fn signed_in(state: &Arc<crate::AppState>) -> (Arc<Gate>, HeaderValue
     let g = Gate::of(state);
     let peer: SocketAddr = crate::test_support::TEST_PEER.parse().unwrap();
     let code = g.setup_code().unwrap().unwrap();
-    let secret = g.create(peer.ip(), &code, WHO, "Test").unwrap();
+    let secret = g.create(peer.ip(), &code, WHO, "Test", "en").unwrap();
     // Setup completed, and the history starts out empty for every test.
     crate::start::go_to(&state.db, crate::start::Step::Done, false);
     state.db.lock().execute("DELETE FROM events", []).unwrap();
@@ -287,6 +288,43 @@ async fn code_on_device(app: &TestApp) -> TestResponse {
     let host = HeaderValue::from_static("127.0.0.1:80");
     req.headers_mut().insert(header::HOST, host);
     send(&app.router, req).await
+}
+
+/// A request from the browser on the device's own screen.
+fn on_own_screen(m: Method, path: &str) -> Request<Body> {
+    let body = (m != Method::GET).then(|| json!({}));
+    let mut req = build_request(m, path, body);
+    let h = req.headers_mut();
+    h.insert(header::HOST, HeaderValue::from_static("localhost"));
+    h.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
+    req
+}
+
+/// The same request, with one sign each that it does not come from there.
+fn not_on_own_screen(m: Method, path: &str) -> Vec<Request<Body>> {
+    let mut all = vec![wire(on_own_screen(m.clone(), path))];
+    for (name, value) in [
+        ("x-forwarded-for", "10.0.0.7"),
+        ("x-real-ip", "10.0.0.7"),
+        ("via", "1.1 proxy"),
+        ("host", LAN_HOST),
+        ("origin", "http://evil.example"),
+        ("sec-fetch-site", "cross-site"),
+        ("sec-fetch-site", "none"),
+    ] {
+        let mut req = on_own_screen(m.clone(), path);
+        req.headers_mut().insert(name, value.parse().unwrap());
+        all.push(req);
+    }
+    let mut program = on_own_screen(m.clone(), path);
+    program.headers_mut().remove("sec-fetch-site");
+    all.push(program);
+    // From the network, even with the right name of the host.
+    let mut far = on_own_screen(m, path);
+    let peer = SocketAddr::from((ip(7), 5000));
+    far.extensions_mut().insert(ConnectInfo(peer));
+    all.push(far);
+    all
 }
 
 fn ip(last: u8) -> IpAddr {

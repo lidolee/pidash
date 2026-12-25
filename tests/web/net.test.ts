@@ -1,17 +1,16 @@
 // web/pages/net.js: a timeout for every request and polls without overlap.
-import { type Call, eq, FakeClock, flush, hangingFetch, setGlobals } from "./fakes.ts";
+import { type Call, eq, FakeClock, flush, hangingFetch, setGlobals, testsAfter } from "./fakes.ts";
 
 const clock = new FakeClock();
 const calls: Call[] = [];
-setGlobals({
-  setTimeout: clock.setTimeout,
-  clearTimeout: clock.clear,
-  fetch: hangingFetch(calls),
-});
+setGlobals({ setTimeout: clock.setTimeout, clearTimeout: clock.clear });
 const net = await import("../../web/pages/net.js");
-
-Deno.test("getJson: a hanging request is aborted after the timeout", async () => {
+const test = testsAfter(() => {
   calls.length = 0;
+  setGlobals({ fetch: hangingFetch(calls) });
+});
+
+test("getJson: a hanging request is aborted after the timeout", async () => {
   let error = "";
   net.getJson("/x", { timeoutMs: 8000 }).catch((e: Error) => error = e.message);
   await clock.advance(7999);
@@ -20,8 +19,7 @@ Deno.test("getJson: a hanging request is aborted after the timeout", async () =>
   eq([calls[0].aborted, error], [true, "no answer after 8 s"], "after the timeout");
 });
 
-Deno.test("getJson: the default timeout is above the server's 20 s network timeout", async () => {
-  calls.length = 0;
+test("getJson: the default timeout is above the server's 20 s network timeout", async () => {
   net.getJson("/x").catch(() => {});
   await clock.advance(20_000);
   eq(calls[0].aborted, false, "the server may still answer");
@@ -29,7 +27,7 @@ Deno.test("getJson: the default timeout is above the server's 20 s network timeo
   eq(calls[0].aborted, true, "then it ends");
 });
 
-Deno.test("getJson: a hanging body counts too; success clears the timer", async () => {
+test("getJson: a hanging body counts too; success clears the timer", async () => {
   setGlobals({
     fetch: (_u: string, i: { signal: AbortSignal }) =>
       Promise.resolve({
@@ -49,8 +47,7 @@ Deno.test("getJson: a hanging body counts too; success clears the timer", async 
   eq(clock.pending, 0, "no timer is left");
 });
 
-Deno.test("getJson: mustBeOk turns 503 into an error, otherwise the JSON counts", async () => {
-  calls.length = 0;
+test("getJson: mustBeOk turns 503 into an error, otherwise the JSON counts", async () => {
   const a = net.getJson("/x");
   await calls[0].reply({ error: 1 }, 503);
   eq(await a, { error: 1 }, "without mustBeOk");
@@ -60,7 +57,7 @@ Deno.test("getJson: mustBeOk turns 503 into an error, otherwise the JSON counts"
   eq(msg, "HTTP 503", "with mustBeOk");
 });
 
-Deno.test("singleFlight: never two runs at once, fresh() adds exactly one afterwards", async () => {
+test("singleFlight: never two runs at once, fresh() adds exactly one afterwards", async () => {
   const open: (() => void)[] = [];
   const args: number[] = [];
   const run = net.singleFlight((n: number) => {
@@ -84,7 +81,7 @@ Deno.test("singleFlight: never two runs at once, fresh() adds exactly one afterw
   eq(args, [1, 4, 5], "free again afterwards");
 });
 
-Deno.test("singleFlight: an error frees the poll again", async () => {
+test("singleFlight: an error frees the poll again", async () => {
   let n = 0;
   const run = net.singleFlight(() => {
     n++;
@@ -95,12 +92,14 @@ Deno.test("singleFlight: an error frees the poll again", async () => {
   eq(n, 2, "runs");
 });
 
-Deno.test("net: 401 means not paired (any more): the wall display shows the code", async () => {
+test("net: 401 means not paired (any more): the wall display shows the code and keeps its settings", async () => {
   const went: string[] = [];
   setGlobals({
-    location: { pathname: "/", replace: (u: string) => went.push(u) },
+    location: { pathname: "/", search: "", replace: (u: string) => went.push(u) },
     fetch: () => Promise.resolve(new Response("{}", { status: 401 })),
   });
   await net.getJson("/api/today");
-  eq(went, ["/login?screen"]);
+  Object.assign(globalThis.location, { search: "?kiosk=1&room=Living%20room" });
+  await net.getJson("/api/today");
+  eq(went, ["/login?screen", "/login?screen&kiosk=1&room=Living%20room"]);
 });

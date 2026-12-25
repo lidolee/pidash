@@ -4,13 +4,14 @@
 use std::sync::Arc;
 
 use axum::extract::{Extension, State};
+use axum::http::HeaderMap;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use super::shared::JsonBody;
 use crate::login::{Kind, Visitor};
 use crate::start::{self, Have, Now, Step};
-use crate::{relay, AppState};
+use crate::{i18n, relay, wall_language, AppState};
 
 pub(super) fn router() -> axum::Router<Arc<AppState>> {
     use axum::routing::{get, post};
@@ -62,11 +63,16 @@ struct GoReq {
 async fn go(
     State(s): State<Arc<AppState>>,
     Extension(v): Extension<Visitor>,
+    headers: HeaderMap,
     JsonBody(to): JsonBody<GoReq>,
 ) -> Json<StartDto> {
     if to.heard {
         start::note_heard(&s.db);
     }
+    // Before the step: the last one ends the setup. Writing the file blocks.
+    let lang = i18n::language(&s.settings.read().language, &headers);
+    let state = s.clone();
+    let _ = tokio::task::spawn_blocking(move || wall_language::adopt(&state, lang)).await;
     start::go_to(&s.db, to.step, to.paused);
     answer(&s, &v).await
 }

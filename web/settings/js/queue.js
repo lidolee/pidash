@@ -4,13 +4,13 @@
    Looks: the same .trk rows as the playlists, menus like .pl-menu. */
 import { T } from "./i18n.js";
 import { $, esc } from "./dom.js";
-import { songThumb } from "./format.js";
+import { named, songThumb } from "./format.js";
 import { api } from "./api.js";
 import { every } from "./tick.js";
 import { toast } from "./toast.js";
 import { menuItemHtml } from "./menu.js";
 import { setListHtml } from "./limit.js";
-import { showLoadError } from "./load-error.js";
+import { failedLoad } from "./load-error.js";
 import { QUEUE_ADD_SVG, PLAY_NEXT_SVG, DOTS_SVG } from "./icons.js";
 
 let lastRev = null;
@@ -23,7 +23,7 @@ const OPEN_KEY = "pd-queue-open";
 export function songMenuHtml(yt, title, { phone = "", queue = true } = {}){
   const attrs = next => 'data-qadd="'+esc(yt)+'" data-next="'+next+'" data-title="'+esc(title || "")+'"';
   return '<div class="pl-menu trk__qmenu'+(queue?'':' only-phone')+'">'+
-    '<button type="button" class="trk__q" data-menu="q:'+esc(yt)+'" title="'+esc(T.songMenu)+'" aria-label="'+esc(T.songMenu)+'" aria-haspopup="true" aria-expanded="false">'+
+    '<button type="button" class="trk__q" data-menu="q:'+esc(yt)+'" title="'+esc(T.songMenu)+'" aria-label="'+esc(named(T.songMenu, title))+'" aria-haspopup="true" aria-expanded="false">'+
       '<span class="only-wide">'+QUEUE_ADD_SVG+'</span><span class="only-phone">'+DOTS_SVG+'</span></button>'+
     '<div class="pl-menu__pop" role="menu">'+
       (queue ? menuItemHtml(PLAY_NEXT_SVG, T.playNext, attrs(1)) + menuItemHtml(QUEUE_ADD_SVG, T.addToQueue, attrs(0)) : '')+
@@ -59,8 +59,7 @@ async function loadQueue(){
   let d;
   try { d = await api.getLatest("queue", "/api/v1/audio/queue"); }
   catch(e){
-    if (!e.aborted && !items.length) showLoadError($("np-queue-list"), "queue", T.load.queue, loadQueue);
-    return;
+    return failedLoad(e, !!items.length, $("np-queue-list"), "queue", T.load.queue, loadQueue);
   }
   items = (d && Array.isArray(d.items)) ? d.items : [];
   if (d && d.rev != null) lastRev = d.rev;
@@ -83,11 +82,12 @@ function renderQueue(){
     return '<div class="trk trk--static" data-yt="'+esc(yt)+'"'+(it.queued?' data-noplay="1"':'')+'>'+
       songThumb(yt, it.duration)+
       '<div class="trk__body">'+
-        '<div class="trk__line"><span class="trk__title">'+esc(title)+'</span></div>'+
+        // A queued song waits its turn; the others play on a click, so their title is a button too.
+        '<div class="trk__line"><span class="trk__title"'+(it.queued ? '' : ' role="button" tabindex="0" aria-label="'+esc(T.playTrack(title))+'"')+'>'+esc(title)+'</span></div>'+
         '<span class="trk__meta">'+tag+(it.queued ? '' : esc(T.fromPlaylist))+'</span>'+
       '</div>'+
       (it.queued
-        ? '<button class="trk__x" type="button" data-qdel="'+it.queue_index+'" data-yt="'+esc(yt)+'" title="'+esc(T.queueRemove)+'" aria-label="'+esc(T.queueRemove)+'">×</button>'
+        ? '<button class="trk__x" type="button" data-qdel="'+it.queue_index+'" data-yt="'+esc(yt)+'" title="'+esc(T.queueRemove)+'" aria-label="'+esc(named(T.queueRemove, title))+'">×</button>'
         : '')+
     '</div>';
   }).join("");
@@ -122,16 +122,21 @@ function sleepText(){
   if (sleep.end_of_track) return T.sleepEndActive;
   return "";
 }
-function paintSleep(){
+let wasActive = null;   // null = first state, nothing to announce
+/** `chosen`: someone has just set the timer. The line counts down for the eye only; a screen reader
+ *  hears when the timer is set, changed or over. */
+function paintSleep(chosen){
   const b = $("np-sleep");
   const active = sleepRemaining() != null || sleep.end_of_track;
+  if (chosen || (wasActive != null && active !== wasActive)) $("np-sleepsay").textContent = sleepText() || T.sleepOff;
+  wasActive = active;
   if (b){
     b.classList.toggle("on", active);
     b.setAttribute("aria-pressed", String(active));
     b.title = active ? sleepText() : T.sleep;
   }
   const sub = $("np-sleepinfo");
-  if (sub) sub.textContent = sleepText();
+  if (sub && sub.textContent !== sleepText()) sub.textContent = sleepText();
 }
 export async function loadSleep(){
   try { sleep = await api.getLatest("sleep", "/api/v1/audio/sleep"); sleepAt = Date.now(); } catch(_e){ return; }
@@ -142,7 +147,7 @@ export async function setSleep(v){
   api.cancel("sleep");
   const r = await api.mutate(T.what.sleep, "POST", "/api/v1/audio/sleep?actor=manual", body);
   if (r.ok && r.data && typeof r.data === "object"){ sleep = r.data; sleepAt = Date.now(); }
-  paintSleep();
+  paintSleep(r.ok);
 }
 /** Mirror nowplaying.stop_after_current (the engine resets it after stopping). */
 export function onStopAfter(v){

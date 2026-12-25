@@ -1,8 +1,9 @@
 # Snapcast (snapserver with snapweb, snapclient) as RPM for AlmaLinux 10,
 # aarch64 (Raspberry Pi) and x86_64. Spec: packaging/rpm/snapcast/snapcast.spec.
 #
-# Builds, verifies the sources by sha256 and tests the installation. release.yml calls it when
-# the version in the spec is not part of an earlier release.
+# Builds, verifies the sources by sha256 and tests the installation. ci.yml calls it for a pull
+# request that changes the spec or this file, release.yml when the version in the spec is not part
+# of an earlier release.
 name: snapcast RPM (EL10/aarch64+x86_64)
 
 on:
@@ -17,10 +18,6 @@ on:
       x86_64:
         description: Artifact snapcast-rpm-x86_64
         value: ${{ jobs.build.outputs.x86_64 }}
-  pull_request:
-    paths:
-      - "packaging/rpm/snapcast/**"
-      - ".github/workflows/snapcast-rpm.yml"
 
 permissions:
   contents: read

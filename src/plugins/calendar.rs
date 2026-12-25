@@ -253,6 +253,11 @@ fn to_appt(e: &Ev, tz: Tz) -> Appt {
     let mon = MON[(s.month0()) as usize];
     let date_label = format!("{wd} {} {mon}", s.day());
 
+    // An event entered from midnight to midnight covers whole days, like an all-day one.
+    let midnight = |t: DateTime<Tz>| t.num_seconds_from_midnight() == 0;
+    let whole_days = e.end > e.start && midnight(s) && midnight(e.end.with_timezone(&tz));
+    let all_day = e.all_day || whole_days;
+
     // Last day of a multi-day event. All-day events count days, not hours: on DST changes a day
     // has 23 or 25.
     let dur = e.end - e.start;
@@ -260,12 +265,14 @@ fn to_appt(e: &Ev, tz: Tz) -> Appt {
         let days = (dur + TimeDelta::hours(12)).num_days();
         s.date_naive() + TimeDelta::days(days - 1)
     } else {
-        e.end.with_timezone(&tz).date_naive()
+        // The end itself no longer belongs to the event: until midnight is until the day before.
+        let last = (e.end - TimeDelta::seconds(1)).max(e.start);
+        last.with_timezone(&tz).date_naive()
     };
     let until = (last > s.date_naive() && dur >= TimeDelta::days(1)).then_some(last);
     let time_label = if until.is_some() {
         format!("until {} {}", last.day(), MON[last.month0() as usize])
-    } else if e.all_day {
+    } else if all_day {
         "all day".to_string()
     } else {
         let en = e.end.with_timezone(&tz);
@@ -283,7 +290,7 @@ fn to_appt(e: &Ev, tz: Tz) -> Appt {
     };
 
     Appt {
-        all_day: e.all_day,
+        all_day,
         date_label,
         day: s.date_naive().to_string(),
         summary: e.summary.clone(),
@@ -362,6 +369,36 @@ mod tests {
         }
         assert_eq!(label((11, 2), 50, false), "until 4 Nov");
         assert_eq!(label((11, 2), 23, false), "00:00 - 23:00");
+    }
+
+    /// The end is exclusive: a timed event that ends at midnight is over when that day begins.
+    #[test]
+    fn an_end_at_midnight_is_not_a_further_day() {
+        let local = |day, hour| {
+            let at = TZ.with_ymd_and_hms(2026, 11, day, hour, 0, 0).unwrap();
+            at.with_timezone(&Utc)
+        };
+        let appt = |start, end| {
+            let e = Ev {
+                start,
+                end,
+                summary: "x".into(),
+                all_day: false,
+                uid: String::new(),
+            };
+            let a = to_appt(&e, TZ);
+            (a.all_day, a.time_label)
+        };
+        let whole = appt(local(2, 0), local(3, 0));
+        assert_eq!(whole, (true, "all day".into()));
+        let two = appt(local(2, 0), local(4, 0));
+        assert_eq!(two, (true, "until 3 Nov".into()));
+        let weekend = appt(local(6, 18), local(9, 0));
+        assert_eq!(weekend, (false, "until 8 Nov".into()));
+        let evening = appt(local(2, 18), local(3, 0));
+        assert_eq!(evening, (false, "18:00 - 00:00".into()));
+        let point = appt(local(2, 0), local(2, 0));
+        assert_eq!(point, (false, "00:00".into()));
     }
 
     #[test]

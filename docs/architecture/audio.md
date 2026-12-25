@@ -29,19 +29,58 @@ for this user alone, not for a desktop on the same machine.
 
 ## Local speaker
 
-`geb-snapclient` runs `packaging/libexec/geb-snapclient-run.sh`. It picks, in this order:
+`geb-snapclient` runs `packaging/libexec/geb-snapclient-run.sh`. Where it plays depends on `/etc/pidash/audio.conf`:
 
-1. the Bluetooth speaker named by `PIDASH_BT_MAC` in `/etc/pidash/audio.conf`,
-2. any other connected Bluetooth speaker,
-3. after about ten seconds, the sound card (jack or HDMI).
+- **With a speaker of this device:** only on that Bluetooth speaker. It is `PIDASH_BT_MAC` in the file, else the one
+  chosen in the web interface. While it is not connected, the script waits for it and takes no other output; the
+  engine then plays on one directly, see [below](#while-the-speaker-is-away).
+- **Without one:** on any connected Bluetooth speaker. If there is none after about ten seconds, on the sound card
+  (jack or HDMI).
+- **Without one and with `PIDASH_OUTPUT=direct`:** only on the sound card. PiDash itself serves the Bluetooth
+  speakers then, see [More Bluetooth speakers](#more-bluetooth-speakers).
 
 In Snapcast this client is called `geb-bt`. Its volume is the one the interface and `/api/v1/volume` control.
-`pidash-bt-autoconnect.timer` reconnects the speaker from `PIDASH_BT_MAC`: 20 seconds after boot and then every
+`pidash-bt-autoconnect.timer` reconnects the speaker of this device: 20 seconds after boot and then every
 30 seconds, if it is not connected.
 
+### While the speaker is away
+
+While the chosen speaker is not connected, `geb-route` also links the engine to the default output of PipeWire, usually
+HDMI or a sound card: a call to prayer from the TV is better than none. This sound does not pass through Snapcast. It is
+ahead of the browsers by the buffer of Snapcast, and the volume of PiDash and the lowering for a call to prayer do not act
+on it. Within a few seconds after the speaker has come back, `geb-route` removes the link, so that nothing plays twice.
+Without another output the device itself is silent; the wall displays play on. With [direct output](#direct-output) there
+is no such link.
+
+### Connecting a speaker
+
+`src/bluetooth.rs` searches, pairs, trusts and connects. The unprivileged service asks BlueZ for that over D-Bus
+(`busctl`, and `bluetoothctl` for the search), which every user of the device may do; no agent is registered, so BlueZ
+pairs without a PIN. The search ends after a minute, when the page is left, or ten seconds after a page last asked. Only a
+speaker that this search has heard, or that is connected already, can be chosen.
+
+Until the speaker is chosen, connecting can be cancelled: closing the dialog does that. Cancelled or failed, it leaves
+things as they were (`src/bluetooth/pairing.rs`): a device that this attempt has paired is forgotten again, and the former
+speaker stays. A paired speaker that does not answer loses its keys only if it can be heard waiting to be paired. The
+former speaker is forgotten when a new one has taken its place, unless it is also an
+[additional speaker](#direct-output).
+
+What the scripts of root read must not be written by the service. It therefore leaves the address in `/run/pidash/speaker`;
+`packaging/libexec/pidash-speaker.sh` (`pidash-speaker.path`) checks it, writes `/var/lib/pidash-speaker/speaker.conf` and
+starts `geb-route` and `geb-snapclient` again. The file has the format of `audio.conf`, whose `PIDASH_BT_MAC` wins.
+`src/bluetooth/choice.rs` waits until the address is there; without that the page reports a failure. Searching,
+connecting, removing and the test sound (`src/audio/chime.rs`) are refused from 90 seconds before a call to prayer until its
+end. A connection that is still being made by then is given up, before it touches the sound.
+
+### Volume
+
 During a call to prayer `src/output/duck.rs` sets the speaker to 70 % and unmutes it, and afterwards restores the
-previous volume. The previous value is stored first, so a restart in between does not lose it. If someone
-changes the volume meanwhile, their choice stays.
+previous volume, once snapserver has played the last of the sound. The previous value is stored first, so a
+restart in between does not lose it. If someone changes the volume meanwhile, their choice stays.
+
+In Snapcast a speaker is also silent while its group is muted, for example in the Snapcast app. PiDash shows that as muted.
+When it unmutes the speaker, it unmutes the group too and mutes the other speakers of the group one by one, so that they stay
+as they were.
 
 The script sets the node of the speaker to 0.80 and unmutes it before it starts `snapclient`: from then on
 level and mute are those of `geb-bt` in snapserver, and nothing else touches the node. The same holds for the
@@ -55,7 +94,7 @@ and `snapserver` carry `ConditionPathExists=!/var/lib/pidash/plugins-off/snapcas
 ignored. The engine then plays on PipeWire's default output, and the core looks after the speaker itself
 (`src/output/local.rs`):
 
-- With `PIDASH_BT_MAC` the speaker is that Bluetooth speaker; PiDash makes it the default output when it
+- With a speaker of this device (see above) that Bluetooth speaker is the speaker; PiDash makes it the default output when it
   appears (`wpctl set-default`). Without the setting it is whatever WirePlumber plays on by default, where a
   connected Bluetooth speaker wins over the sound card.
 - The level is the volume of that node (`wpctl get-volume`, `set-volume`, `set-mute`) in percent. PiDash stores
@@ -136,6 +175,29 @@ call to prayer (`src/plugins/snapcast/speakers.rs`). Pair each speaker with `blu
 
 The package `pidash-sounds` installs recordings in `/usr/share/pidash/assets`. Your own files in
 `/var/lib/pidash/assets` take precedence: `adhan.mp3`, `adhan_fajr.mp3`, `friday_morning.mp3` and `salawat.mp3`.
+The engine measures how long each file really is, because the length an MP3 file states is often inexact or missing.
+
+### Which sound wins
+
+Two sounds never play at the same time. `src/audio/lineup.rs` puts them in order:
+
+1. **A call to prayer** starts on time and is never cut off. Only if another call is still playing does it wait
+   and follow five seconds after that one.
+2. **The salawat** plays five seconds after its call. If the next call is due before it would end, it is left out.
+3. **The Friday sound** gives way: if any part of it would meet a call or the salawat, it plays five seconds after
+   them instead.
+4. **A test** gives way to all of them. It ends as soon as one begins and does not come back.
+
+The music fades out over the ten seconds before a sound and fades in after the last one. The five seconds
+between two sounds are silent and belong to the announcement (`NowPlaying::announcing`): nothing else starts
+in them, and Stop ends the call together with its salawat, but not a call or a Friday sound of its own.
+
+New settings only move what is still to come (`src/audio/begun.rs`): a sound that has begun keeps its time and plays to
+its end, and the same prayer is not announced again at its new time. Only a Friday sound still gives way: if a call is
+moved into it, it plays again after that call. Stop also holds after a restart; the engine only notes it, and a task
+stores it (kv `announcement_stopped`, `src/audio/stopped.rs`).
+
+If the clock stops being trustworthy during a call, the sound still plays to its end. No other one starts then.
 
 ## Network
 
@@ -153,6 +215,8 @@ See [SECURITY.md](../../SECURITY.md).
 | Purpose | Place |
 |---|---|
 | Audio engine | `src/audio.rs`, `src/audio/` |
+| Order of the prayer sounds | `src/audio/lineup.rs` |
+| What has begun or was stopped | `src/audio/begun.rs`, `src/audio/stopped.rs` |
 | Output, lowering for a call to prayer | `src/output.rs`, `src/output/duck.rs` |
 | Speaker of the device without Snapcast | `src/output/local.rs`, `src/output/pipewire.rs` |
 | Snapcast: control, further speakers, FIFO, sync routes | `src/plugins/snapcast.rs`, `src/plugins/snapcast/` |

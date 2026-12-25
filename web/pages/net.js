@@ -28,6 +28,10 @@ export function silentFor(){
   return missed&&ms>=SILENT_MS?ms:0;
 }
 
+/** Not (or no longer) paired: the login page shows a code. It gets this page's query along, to come back
+ *  with the same room and mode (login.js, wallPage). */
+const toPairing=()=>location.replace("/login?screen"+location.search.replace("?","&"));
+
 /** GET + JSON with a timeout. `mustBeOk`: responses outside 2xx are an error (otherwise the body
  *  only has to be JSON). */
 export function getJson(url, opts){
@@ -35,7 +39,7 @@ export function getJson(url, opts){
   return withTimeout(o.timeoutMs||TIMEOUT_MS, async signal=>{
     const r=await fetch(url,{cache:"no-store",signal}).catch(e=>{ missed=true; throw e; });
     heardDevice();
-    if(r.status===401) location.replace("/login?screen");   // not (or no longer) paired: show a code
+    if(r.status===401) toPairing();
     if(o.mustBeOk&&!r.ok) throw new Error("HTTP "+r.status);
     return r.json();
   });

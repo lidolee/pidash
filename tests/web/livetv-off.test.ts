@@ -2,7 +2,7 @@
 // YouTube search has no button that plays it with picture, and no script asks a route that is gone.
 import { Doc } from "./dom.ts";
 import { pageHtml } from "./texts.ts";
-import { eq, flush, setGlobals } from "./fakes.ts";
+import { eq, setGlobals, settle } from "./fakes.ts";
 
 const doc = new Doc();
 const asked: string[] = [], timers: (() => void)[] = [];
@@ -33,7 +33,6 @@ doc.documentElement.dataset.off = OFF;
 const html = pageHtml("settings/app.html", "en", OFF);
 doc.body.innerHTML = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>") + 7);
 for (const page of doc.querySelectorAll(".st-page")) page.hidden = page.dataset.path !== "/listen";
-const settle = async () => { for (let i = 0; i < 8; i++) await flush(); };
 const JS = "../../web/settings/js/";
 const gone = () => asked.filter((url) => /livetv|stations/.test(url));
 
@@ -78,6 +77,17 @@ Deno.test("listen page: without live TV the tab for pictures needs a Sunrise TV 
   eq(tabs(), ["playlists", "radio", "tv", "recent"]);
   delete doc.documentElement.dataset.has;
   eq(gone(), []);
+});
+
+Deno.test("home: playlists and stations that did not load are an error, not an empty list", async () => {
+  const { loadFavs } = await import(JS + "home.js");
+  const page = doc.body.innerHTML, answers = globalThis.fetch;
+  doc.body.innerHTML = '<div id="favs"></div><b id="np-eyebrow"></b><b id="mp-src"></b>';
+  setGlobals({ fetch: () => Promise.resolve(new Response("{}", { status: 503 })) });
+  eq([await loadFavs(), doc.querySelectorAll("#favs [data-retry]").length], [false, 1]);
+  setGlobals({ fetch: answers });
+  eq([await loadFavs(), doc.querySelectorAll("#favs [data-retry]").length, doc.querySelectorAll("#favs .st-hint").length], [undefined, 0, 1], "nothing starred: the hint");
+  doc.body.innerHTML = page;
 });
 
 Deno.test("settings: the lists of live TV load nothing, and the prayer page has no row for Mecca", async () => {

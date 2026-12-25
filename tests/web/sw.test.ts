@@ -74,7 +74,7 @@ function setup() {
 const release = (v: string) => (path: string) => new Response(path === "/" ? INDEX + `<!--${v}-->` : `${v} ${path}`);
 
 Deno.test("sw: the file list is exactly what the wall display loads", () => {
-  const want = ["/livetv.js", "/pages/net.js", "/settings/js/i18n.js"];
+  const want = ["/livetv.js", "/pages/net.js", "/settings/js/i18n.js", "/settings/js/own-screen.js"];
   // sunrise.js is only needed by the frame around Sunrise TV, which needs the Pi.
   for (const f of Deno.readDirSync(new URL("pages/dashboard/", STATIC))) if (f.name !== "sunrise.js") want.push("/pages/dashboard/" + f.name);
   eq([...setup().list].sort(), want.sort(), "FILES");

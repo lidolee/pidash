@@ -20,6 +20,8 @@ use crate::request;
 pub(super) const TOUCH_SECS: i64 = 3600;
 /// For this long after entering the password, sensitive actions are allowed ([`super::rules::needs_fresh`]).
 pub(super) const FRESH: Duration = Duration::from_secs(15 * 60);
+/// The longest a first setup counts as one ([`Gate::is_setting_up`]).
+const SETTING_UP: Duration = Duration::from_secs(24 * 3600);
 
 /// Who sends the request.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -159,6 +161,15 @@ impl Gate {
     pub(super) fn is_fresh(&self, id: u32) -> bool {
         let at = self.signed_in.lock().get(&id).copied();
         at.is_some_and(|t| t.elapsed() < FRESH)
+    }
+
+    /// Is `id` the session that created the account, still in its first setup? It pairs a screen without
+    /// the password again: a setup takes longer than [`FRESH`], and the owner has only just chosen it.
+    /// Not for a setup that was closed, finished or started once more.
+    pub(super) fn is_setting_up(&self, id: u32) -> bool {
+        let founder = *self.founder.lock();
+        founder.is_some_and(|(f, at)| f == id && at.elapsed() < SETTING_UP)
+            && crate::start::is_first_run(&self.db)
     }
 
     pub(super) fn now_fresh(&self, id: u32, old: Option<u32>) {

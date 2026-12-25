@@ -13,14 +13,16 @@
 //!   purpose counts separately: a large playlist in the background takes nothing away from live
 //!   TV or search.
 //!
-//! Calls are refused WITHOUT starting a process, with a clear message ([`Denied`]). The logic
+//! Calls are refused WITHOUT starting a process, with a clear message ([`Refusal`]). The logic
 //! ([`GateState`]) is pure, with the time as a parameter (testable).
 
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock};
 
-use parking_lot::Mutex;
+use chrono_tz::Tz;
+use parking_lot::{Mutex, RwLock};
 
+use crate::config::Settings;
 use crate::db::{self, Db};
 
 /// How long yt-dlp is suspended after a bot check (ms).
@@ -62,25 +64,38 @@ impl Denied {
     }
 }
 
-/// Time of day (local, HH:MM) for messages.
-fn hhmm(ms: i64) -> String {
+/// Time of day in the zone of the settings (HH:MM) for messages. The clock of the system may
+/// run in another one.
+fn hhmm(ms: i64, zone: Tz) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
-        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+        .map(|t| t.with_timezone(&zone).format("%H:%M").to_string())
         .unwrap_or_else(|| "?".into())
 }
 
-impl std::fmt::Display for Denied {
+/// A [`Denied`] with the zone in which its message gives the time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    why: Denied,
+    zone: Tz,
+}
+
+impl Refusal {
+    /// See [`Denied::until_ms`].
+    pub fn until_ms(&self) -> i64 {
+        self.why.until_ms()
+    }
+}
+
+impl std::fmt::Display for Refusal {
     /// Shown like this in the UI. Fixed wording: [`error_kind`] recognizes "YouTube paused" as
     /// `bot_check` and "YouTube limit" as `rate_limited`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match *self {
-            Denied::Blocked { until_ms } => {
-                write!(f, "YouTube paused until {} (bot check)", hhmm(until_ms))
-            }
-            Denied::Cap { free_at_ms } => write!(
+        let at = hhmm(self.until_ms(), self.zone);
+        match self.why {
+            Denied::Blocked { .. } => write!(f, "YouTube paused until {at} (bot check)"),
+            Denied::Cap { .. } => write!(
                 f,
-                "YouTube limit reached ({MAX_PER_HOUR} per hour), continues at {}",
-                hhmm(free_at_ms)
+                "YouTube limit reached ({MAX_PER_HOUR} per hour), continues at {at}"
             ),
         }
     }
@@ -138,21 +153,25 @@ pub struct GateState {
 }
 
 impl GateState {
+    /// Forgets calls outside the window. What lies in the future was noted while the clock ran
+    /// ahead and counts no more.
     fn prune(&mut self, now_ms: i64) {
-        while self
-            .calls
-            .front()
-            .is_some_and(|(t, _)| now_ms - t >= WINDOW_MS)
-        {
-            self.calls.pop_front();
-        }
+        self.calls
+            .retain(|(t, _)| (0..WINDOW_MS).contains(&(now_ms - t)));
+    }
+
+    /// Is the block active? One that ends later than a new one would was noted while the clock ran
+    /// ahead and does not count. It is only passed over: after a start without the right time the
+    /// clock may be far behind, and then the block holds again as soon as the clock is set.
+    fn is_blocked(&self, now_ms: i64) -> bool {
+        (1..=BLOCK_MS).contains(&(self.blocked_until_ms - now_ms))
     }
 
     /// Checks without counting. The block never applies to live TV, the cap applies to each
     /// purpose separately.
     pub fn check(&mut self, now_ms: i64, purpose: Purpose) -> Result<(), Denied> {
         self.prune(now_ms);
-        if purpose != Purpose::LiveTv && now_ms < self.blocked_until_ms {
+        if purpose != Purpose::LiveTv && self.is_blocked(now_ms) {
             return Err(Denied::Blocked {
                 until_ms: self.blocked_until_ms,
             });
@@ -181,7 +200,8 @@ impl GateState {
         self.blocked_until_ms
     }
 
-    /// A call succeeded: any block is obsolete. `true` if an active block was lifted.
+    /// A call succeeded: any block is obsolete, also one that is only passed over. `true` if one
+    /// was lifted.
     pub fn clear(&mut self, now_ms: i64) -> bool {
         let was = now_ms < self.blocked_until_ms;
         self.blocked_until_ms = 0;
@@ -190,7 +210,7 @@ impl GateState {
 
     /// Active block until (Unix ms).
     pub fn blocked_until(&self, now_ms: i64) -> Option<i64> {
-        (now_ms < self.blocked_until_ms).then_some(self.blocked_until_ms)
+        self.is_blocked(now_ms).then_some(self.blocked_until_ms)
     }
 
     /// Takes over a stored block (startup).
@@ -204,9 +224,12 @@ impl GateState {
 #[derive(Default)]
 pub struct YtGate {
     state: Mutex<GateState>,
-    /// kv for [`KV_BLOCKED_UNTIL`] (from [`YtGate::attach`]).
-    db: Mutex<Option<Db>>,
+    /// kv for [`KV_BLOCKED_UNTIL`] and the settings with the time zone (from
+    /// [`YtGate::attach`]).
+    attached: Mutex<Option<(Db, SharedSettings)>>,
 }
+
+type SharedSettings = Arc<RwLock<Settings>>;
 
 impl std::fmt::Debug for YtGate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -232,26 +255,37 @@ impl YtGate {
         GLOBAL.clone()
     }
 
-    /// Attaches the kv and takes over a stored block (startup).
-    pub fn attach(&self, db: &Db) {
+    /// Attaches kv and settings and takes over a stored block (startup).
+    pub fn attach(&self, db: &Db, settings: &SharedSettings) {
+        *self.attached.lock() = Some((db.clone(), settings.clone()));
         match db::try_kv_get(db, KV_BLOCKED_UNTIL) {
             Ok(v) => {
                 let until = v.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
                 self.state.lock().set_blocked_until(until);
-                if until > now_ms() {
+                let blocked = self.state.lock().blocked_until(now_ms());
+                if let Some(until) = blocked {
                     tracing::warn!(
-                        until = %hhmm(until),
+                        until = %hhmm(until, self.zone()),
                         "YouTube block restored from the DB: yt-dlp is suspended until then"
                     );
                 }
             }
             Err(e) => tracing::error!(error = %e, "cannot read the YouTube block"),
         }
-        *self.db.lock() = Some(db.clone());
+    }
+
+    fn zone(&self) -> Tz {
+        let attached = self.attached.lock();
+        attached.as_ref().map_or(Tz::UTC, |(_, s)| s.read().tz())
+    }
+
+    fn refusal(&self, why: Denied) -> Refusal {
+        let zone = self.zone();
+        Refusal { why, zone }
     }
 
     fn persist(&self, until_ms: i64) {
-        if let Some(db) = self.db.lock().as_ref() {
+        if let Some((db, _)) = self.attached.lock().as_ref() {
             if let Err(e) = db::try_kv_set(db, KV_BLOCKED_UNTIL, &until_ms.to_string()) {
                 tracing::error!(error = %e, "cannot save the YouTube block");
             }
@@ -259,8 +293,9 @@ impl YtGate {
     }
 
     /// May yt-dlp start now? Counts the call if allowed.
-    pub fn admit(&self, purpose: Purpose) -> Result<(), Denied> {
+    pub fn admit(&self, purpose: Purpose) -> Result<(), Refusal> {
         let r = self.state.lock().admit(now_ms(), purpose);
+        let r = r.map_err(|why| self.refusal(why));
         if let Err(d) = &r {
             tracing::info!(?purpose, reason = %d, "yt-dlp refused (YouTube protection)");
         }
@@ -269,11 +304,13 @@ impl YtGate {
 
     /// Why a call for `purpose` would be refused now (`None` = allowed). Counts nothing
     /// (download worker: pause instead of an attempt).
-    pub fn closed(&self, purpose: Purpose) -> Option<Denied> {
-        self.state.lock().check(now_ms(), purpose).err()
+    pub fn closed(&self, purpose: Purpose) -> Option<Refusal> {
+        let why = self.state.lock().check(now_ms(), purpose).err()?;
+        Some(self.refusal(why))
     }
 
-    /// Active block until (Unix ms).
+    /// Active block until (Unix ms), for tests.
+    #[cfg(test)]
     pub fn blocked_until_ms(&self) -> Option<i64> {
         self.state.lock().blocked_until(now_ms())
     }
@@ -288,7 +325,7 @@ impl YtGate {
         self.persist(until);
         tracing::warn!(
             ?purpose,
-            until = %hhmm(until),
+            until = %hhmm(until, self.zone()),
             "YouTube demands the bot check: downloads, search and listing are suspended for 6 h (live TV not affected)"
         );
         true
@@ -317,6 +354,27 @@ mod tests {
 
     const T0: i64 = 1_800_000_000_000;
 
+    fn said(why: Denied) -> String {
+        let zone = Tz::UTC;
+        Refusal { why, zone }.to_string()
+    }
+
+    /// The time in a message is the one on the wall of the user, also after moving.
+    #[test]
+    fn messages_give_the_time_in_the_zone_of_the_settings() {
+        let settings = SharedSettings::default();
+        let gate = YtGate::new();
+        gate.attach(&db::open_in_memory(), &settings);
+        for (zone, at) in [("Asia/Kathmandu", "13:45"), ("America/New_York", "03:00")] {
+            settings.write().timezone = zone.into();
+            let refusal = gate.refusal(Denied::Blocked { until_ms: T0 });
+            assert_eq!(
+                refusal.to_string(),
+                format!("YouTube paused until {at} (bot check)")
+            );
+        }
+    }
+
     #[test]
     fn block_lasts_six_hours_and_expires() {
         let mut g = GateState::default();
@@ -330,6 +388,36 @@ mod tests {
         assert_eq!(g.blocked_until(T0 + BLOCK_MS - 1), Some(until));
         assert_eq!(g.blocked_until(T0 + BLOCK_MS), None);
         assert!(g.admit(T0 + BLOCK_MS, Purpose::Other).is_ok());
+    }
+
+    /// The clock was three weeks ahead when YouTube asked, and then it was corrected.
+    #[test]
+    fn a_clock_that_ran_ahead_extends_nothing() {
+        let ahead = T0 + 21 * 24 * WINDOW_MS;
+        let mut g = GateState::default();
+        for i in 0..MAX_PER_HOUR as i64 {
+            assert!(g.admit(ahead + i, Purpose::Download).is_ok());
+        }
+        let stored = g.trip(ahead);
+        // The same after a restart.
+        let mut restarted = GateState::default();
+        restarted.set_blocked_until(stored);
+        for mut g in [g, restarted] {
+            assert_eq!(g.blocked_until(T0), None);
+            assert_eq!(g.admit(T0, Purpose::Download), Ok(()));
+            assert!(g.clear(T0), "a success removes it for good");
+            assert_eq!(g.blocked_until(ahead), None);
+        }
+    }
+
+    /// Started without power for the clock: it is weeks behind until the network sets it.
+    #[test]
+    fn a_clock_that_is_behind_at_the_start_does_not_lift_the_block() {
+        let mut g = GateState::default();
+        g.set_blocked_until(T0 + BLOCK_MS);
+        let _ = g.check(T0 - 21 * 24 * WINDOW_MS, Purpose::Download);
+        assert!(g.check(T0 + 1000, Purpose::Download).is_err());
+        assert_eq!(g.check(T0 + BLOCK_MS, Purpose::Download), Ok(()));
     }
 
     #[test]
@@ -357,7 +445,7 @@ mod tests {
         }
         let d = g.admit(T0 + WINDOW_MS - 1, Purpose::LiveTv).unwrap_err();
         assert_eq!(d.until_ms(), T0 + WINDOW_MS);
-        assert!(d.to_string().contains("YouTube limit"));
+        assert!(said(d).contains("YouTube limit"));
         // Other calls continue (they have their own cap).
         assert!(g.admit(T0 + WINDOW_MS - 1, Purpose::Other).is_ok());
         // After an hour the oldest one drops out.
@@ -435,9 +523,9 @@ mod tests {
         assert!(!trips("ERROR: Video unavailable", Purpose::Other));
         // Our own message counts as a bot check (UI) but does not extend the block: it arises
         // without yt-dlp.
-        let own = Denied::Blocked { until_ms: T0 }.to_string();
+        let own = said(Denied::Blocked { until_ms: T0 });
         assert_eq!(error_kind(&own), Some("bot_check"));
-        let cap = Denied::Cap { free_at_ms: T0 }.to_string();
+        let cap = said(Denied::Cap { free_at_ms: T0 });
         assert_eq!(error_kind(&cap), Some("rate_limited"));
     }
 
@@ -455,8 +543,9 @@ mod tests {
     #[test]
     fn block_survives_a_restart_through_the_kv() {
         let db = db::open_in_memory();
+        let settings = SharedSettings::default();
         let g = YtGate::new();
-        g.attach(&db);
+        g.attach(&db, &settings);
         assert_eq!(g.blocked_until_ms(), None);
         assert!(g.report_failure(
             "ERROR: [youtube] x: Sign in to confirm you're not a bot",
@@ -470,10 +559,10 @@ mod tests {
         // "Restart": a new gate, the same DB.
         let g2 = YtGate::new();
         assert!(g2.admit(Purpose::Other).is_ok(), "open before attach");
-        g2.attach(&db);
+        g2.attach(&db, &settings);
         assert_eq!(g2.blocked_until_ms(), Some(until));
         assert!(matches!(
-            g2.admit(Purpose::Other),
+            g2.admit(Purpose::Other).map_err(|r| r.why),
             Err(Denied::Blocked { .. })
         ));
         assert!(g2.closed(Purpose::Other).is_some());
@@ -485,7 +574,7 @@ mod tests {
             Some("0")
         );
         let g3 = YtGate::new();
-        g3.attach(&db);
+        g3.attach(&db, &settings);
         assert_eq!(g3.blocked_until_ms(), None);
     }
 

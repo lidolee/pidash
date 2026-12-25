@@ -39,6 +39,7 @@
 <script src="/settings/js/i18n/{{lang}}.js" defer></script>
 <link rel="modulepreload" href="/settings/js/pages/app.js">
 <link rel="modulepreload" href="/settings/js/nav.js">
+<link rel="modulepreload" href="/settings/js/back.js">
 <link rel="modulepreload" href="/settings/js/clicks.js">
 <link rel="modulepreload" href="/settings/js/tick.js">
 <link rel="modulepreload" href="/settings/js/live.js">
@@ -49,11 +50,13 @@
 <link rel="modulepreload" href="/settings/js/api.js">
 <link rel="modulepreload" href="/settings/js/i18n.js">
 <link rel="modulepreload" href="/settings/js/toast.js">
+<link rel="modulepreload" href="/settings/js/optimistic.js">
 <link rel="modulepreload" href="/settings/js/dom.js">
 <link rel="modulepreload" href="/settings/js/icons.js">
 <link rel="modulepreload" href="/settings/js/format.js">
 <link rel="modulepreload" href="/settings/js/text.js">
 <link rel="modulepreload" href="/settings/js/sources.js">
+<link rel="modulepreload" href="/settings/js/speakers.js">
 <link rel="modulepreload" href="/settings/js/ambient.js">
 <link rel="modulepreload" href="/settings/js/tv.js">
 <link rel="modulepreload" href="/settings/js/problems.js">
@@ -96,7 +99,7 @@
             <input type="range" class="st-range" id="vol" min="0" max="100" step="1" value="0" aria-label="{{volume}}" disabled>
           </div>
         </details>
-        <select class="gh-input lang" id="lang" aria-label="{{lang.title}}"><option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select>
+        <select class="gh-input lang" id="lang" aria-label="{{lang.title}}"><option value="{{lang}}">{{lang}}</option></select>
         <!-- State of the device (problems.js): a dot that expands to the open problems. -->
         <details class="pd-status" id="status">
           <summary class="gh-apistatus is-online" id="apistatus"><span class="gh-apistatus__dot" aria-hidden="true"></span><span class="pd-status__api" aria-hidden="true">{{status.api}}</span><span class="pd-status__label" id="status-label">{{status.ok}}</span></summary>
@@ -182,8 +185,9 @@
                 <div class="np__meta">
                   <span class="np__eyebrow" id="np-eyebrow">{{app.nowPlaying}}</span>
                   <span class="np__title" id="np-title">–</span>
-                  <span class="np__sub" id="np-sub"></span>
-                  <span class="np__sleep" id="np-sleepinfo" aria-live="polite"></span>
+                  <span class="np__sub" id="np-sub">&nbsp;</span>
+                  <span class="np__sleep" id="np-sleepinfo"></span>
+                  <span class="sr-only" id="np-sleepsay" role="status"></span>
                 </div>
               </div>
               <!-- Time slider: elapsed time, drag to seek. Same component as the volume sliders
@@ -211,8 +215,8 @@
                     <button type="button" class="pl-menu__item" role="menuitem" data-sleep="45">{{app.minutes n=45}}</button>
                     <button type="button" class="pl-menu__item" role="menuitem" data-sleep="60">{{app.minutes n=60}}</button>
                     <button type="button" class="pl-menu__item" role="menuitem" data-sleep="90">{{app.minutes n=90}}</button>
-                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="end">{{app.sleepEnd}}</button>
-                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="off">{{off}}</button>
+                    <button type="button" class="pl-menu__item" role="menuitem" id="np-sleep-end" data-sleep="end">{{app.sleepEnd}}</button>
+                    <button type="button" class="pl-menu__item" role="menuitem" data-sleep="off">{{app.sleepCancel}}</button>
                   </div>
                 </div>
                 <button class="tbtn" id="np-queue-btn" type="button" title="{{queueShow}}" aria-label="{{queueShow}}" aria-expanded="false" aria-controls="np-queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15,6H3V8H15V6M15,10H3V12H15V10M3,16H11V14H3V16M17,6V14.18C16.69,14.07 16.35,14 16,14A3,3 0 0,0 13,17A3,3 0 0,0 16,20A3,3 0 0,0 19,17V8H22V6H17Z"/></svg></button>
@@ -242,7 +246,7 @@
         </section>
 
         <section class="st-page" data-path="/listen" data-title="{{app.listen}}" hidden>
-          <div class="tabs" id="listen-tabs" role="tablist" aria-label="{{app.listen}}" hidden></div>
+          <div class="tabs" id="listen-tabs" role="tablist" aria-label="{{app.listen}}"></div>
           <div class="st-section" id="lists" data-loading>
             <h2 class="st-section__title sr-only">{{app.playlists}}</h2>
             <div id="playlists"><div class="st-note">{{loading}}</div></div>
@@ -266,7 +270,8 @@
         </section>
 
         <section class="st-page" data-path="/devices" data-title="{{app.devices}}" hidden>
-          <div class="tabs" id="device-tabs" role="tablist" aria-label="{{app.devices}}" hidden></div>
+          <div id="devices-wait"></div>
+          <div class="tabs" id="device-tabs" role="tablist" aria-label="{{app.devices}}"></div>
           <div class="st-section" id="lamps-box" data-need="lights" data-loading>
             <div id="lamps"><div class="st-note">{{loading}}</div></div>
           </div>
@@ -300,6 +305,8 @@
         <section class="st-page" data-path="/settings" data-title="{{app.settings}}" hidden></section>
 
         <section class="st-page" data-path="/settings/prayer" data-title="<!--plugin prayer-->{{app.prayer}}<!--/plugin--><!--without prayer-->{{app.location}}<!--/plugin-->" hidden>
+          <div id="settings-wait"><div class="st-note">{{loading}}</div></div>
+          <div id="settings-form" hidden>
 <!--plugin prayer-->          <div class="st-section">
             <div class="list" id="prayer-list">
               <div class="list__head">
@@ -325,7 +332,7 @@
               <div class="st-field"> <label class="gh-field-label" for="calculation">{{start.settings.method}}</label> <select class="gh-input" id="calculation"><option value="">{{start.calc.own}}</option></select> </div>
               <div class="st-field"> <label class="gh-field-label" for="madhab">{{app.madhab}}</label> <select class="gh-input" id="madhab"><option value="shafi">Shafi</option><option value="hanafi">Hanafi</option></select> </div>
               <div class="st-field"> <label class="gh-field-label" for="friday_morning_time">{{app.fridayMorning}}</label> <input class="gh-input" type="time" id="friday_morning_time"> </div>
-              <div class="st-field"> <label class="gh-field-label" for="friday_after_dhuhr_minutes">{{app.fridayPlaylist}}</label> <input class="gh-input" type="number" inputmode="numeric" id="friday_after_dhuhr_minutes"> </div>
+              <div class="st-field"> <label class="gh-field-label" for="friday_after_dhuhr_minutes">{{app.fridayPlaylist}}</label> <input class="gh-input" type="number" inputmode="numeric" id="friday_after_dhuhr_minutes" min="0" max="720"> </div>
             </div>
             <label class="checkrow" id="high-latitude-row" hidden><input type="checkbox" id="high_latitude"> <span>{{start.settings.high}}</span></label>
             <p class="st-hint"><a href="/start?check=sound">{{start.calc.check}}</a></p>
@@ -335,25 +342,26 @@
 <!--/plugin--><!--without prayer-->            <details class="st-details">
               <summary>{{app.advancedPlace}}</summary>
 <!--/plugin-->              <div class="st-fields">
-              <div class="st-field"><label class="gh-field-label" for="latitude">{{app.latitude}}</label><input class="gh-input" type="number" id="latitude" step="0.0001"></div>
-              <div class="st-field"><label class="gh-field-label" for="longitude">{{app.longitude}}</label><input class="gh-input" type="number" id="longitude" step="0.0001"></div>
+              <div class="st-field"><label class="gh-field-label" for="latitude">{{app.latitude}}</label><input class="gh-input" type="number" id="latitude" step="0.0001" min="-90" max="90"></div>
+              <div class="st-field"><label class="gh-field-label" for="longitude">{{app.longitude}}</label><input class="gh-input" type="number" id="longitude" step="0.0001" min="-180" max="180"></div>
               <div class="st-field"><label class="gh-field-label" for="timezone">{{app.timezone}}</label><input class="gh-input" type="text" id="timezone" placeholder="Europe/Zurich"></div>
               </div>
 <!--plugin prayer-->              <h3 class="st-subhead">{{app.angles}}</h3>
               <div class="st-fields">
-              <div class="st-field"> <label class="gh-field-label" for="fajr_angle">{{app.fajrAngle}}</label> <input class="gh-input" type="number" id="fajr_angle" step="0.1"> </div>
-              <div class="st-field"> <label class="gh-field-label" for="isha_angle">{{app.ishaAngle}}</label> <input class="gh-input" type="number" id="isha_angle" step="0.1"> </div>
+              <div class="st-field"> <label class="gh-field-label" for="fajr_angle">{{app.fajrAngle}}</label> <input class="gh-input" type="number" id="fajr_angle" step="0.1" min="0" max="30"> </div>
+              <div class="st-field"> <label class="gh-field-label" for="isha_angle">{{app.ishaAngle}}</label> <input class="gh-input" type="number" id="isha_angle" step="0.1" min="0" max="30"> </div>
               </div>
               <h3 class="st-subhead">{{app.offsets}}</h3>
               <div class="st-grid">
-              <div class="st-field"><label class="gh-field-label" for="adj_fajr">Fajr</label><input class="gh-input" type="number" id="adj_fajr"></div>
-              <div class="st-field"><label class="gh-field-label" for="adj_sunrise">{{app.sunrise}}</label><input class="gh-input" type="number" id="adj_sunrise"></div>
-              <div class="st-field"><label class="gh-field-label" for="adj_dhuhr">Dhuhr</label><input class="gh-input" type="number" id="adj_dhuhr"></div>
-              <div class="st-field"><label class="gh-field-label" for="adj_asr">Asr</label><input class="gh-input" type="number" id="adj_asr"></div>
-              <div class="st-field"><label class="gh-field-label" for="adj_maghrib">Maghrib</label><input class="gh-input" type="number" id="adj_maghrib"></div>
-              <div class="st-field"><label class="gh-field-label" for="adj_isha">Isha</label><input class="gh-input" type="number" id="adj_isha"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_fajr">Fajr</label><input class="gh-input" type="number" id="adj_fajr" min="-180" max="180"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_sunrise">{{app.sunrise}}</label><input class="gh-input" type="number" id="adj_sunrise" min="-180" max="180"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_dhuhr">Dhuhr</label><input class="gh-input" type="number" id="adj_dhuhr" min="-180" max="180"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_asr">Asr</label><input class="gh-input" type="number" id="adj_asr" min="-180" max="180"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_maghrib">Maghrib</label><input class="gh-input" type="number" id="adj_maghrib" min="-180" max="180"></div>
+              <div class="st-field"><label class="gh-field-label" for="adj_isha">Isha</label><input class="gh-input" type="number" id="adj_isha" min="-180" max="180"></div>
             </div>
 <!--/plugin-->            </details>
+          </div>
           </div>
         </section>
 
@@ -362,6 +370,10 @@
         </section>
 <!--/plugin-->
         <section class="st-page" data-path="/settings/speakers" data-title="{{sync.speakers}}" hidden>
+          <div class="st-section" id="bt-box" data-loading>
+            <h2 class="st-section__title">{{bt.title}}</h2>
+            <div class="add" id="bt-speaker"></div>
+          </div>
 <!--plugin snapcast-->          <div class="st-section" id="sync-box" data-loading>
             <div id="sync-clients"><div class="st-note">{{loading}}</div></div>
             <details class="st-details">
@@ -372,7 +384,8 @@
           </div>
 <!--/plugin-->          <div class="st-section">
             <h2 class="st-section__title">{{app.sound}}</h2>
-            <label class="checkrow"><input type="checkbox" id="normalize"> {{app.normalize}}</label>
+            <label class="checkrow"><input type="checkbox" id="normalize" disabled> {{app.normalize}}</label>
+            <div id="normalize-error"></div>
             <p class="st-hint">{{app.normalizeHint}}</p>
           </div>
         </section>
@@ -429,7 +442,7 @@
         </section>
 
         <section class="st-page" data-path="/settings/help" data-title="{{menu.help}}" hidden>
-          <div class="st-section">
+          <div class="st-section" id="problems-box" data-loading>
             <h2 class="st-section__title">{{menu.problems}}</h2>
             <div class="help-problems" id="help-problems">{{status.allGood}}</div>
           </div>
@@ -495,8 +508,8 @@
             </details>
           </div>
           <div class="st-section">
-            <p class="st-hint"><a href="/start?again">{{start.again}}</a></p>
-            <p class="st-hint">{{start.againHint}}</p>
+            <p class="st-hint" id="again-hint">{{start.againHint}}</p>
+            <a class="btn" href="/start?again">{{start.again}}</a>
           </div>
         </section>
 
@@ -535,12 +548,25 @@
     document.title=page.dataset.title+" – PiDash";
     return path;
   }
-  // Fetch the modules of the area now, otherwise pages/app.js waits for them file by file.
-  ({home:"pages/home desk lamps rooms home",
+  // Fetch the modules of the area and of the page now, otherwise pages/app.js waits for them file by file.
+  var more={home:"pages/home desk lamps prayers rooms home",
     listen:"pages/listen tabs playlists tracks radio livetv recent downloads audio-clicks search stations sunrise modal sortable",
     devices:"pages/devices tabs lamps desk displays modal",
-    settings:"pages/settings menu-state prayers settings-form place calculation sync appearance sysinfo history playlist-file language"
-  })[showPage(location.pathname).split("/")[1]].split(" ").forEach(function(m){
+    settings:"pages/settings",
+    "/settings":"menu-state prayers",
+    "/settings/prayer":"prayers settings-form message place calculation",
+    "/settings/calendars":"profile pair-screen connections modal",
+    "/settings/speakers":"speaker-box sync",
+    "/settings/screens":"profile pair-screen connections modal",
+    "/settings/devices":"devices modal",
+    "/settings/features":"features message",
+    "/settings/appearance":"language appearance",
+    "/settings/account":"profile pair-screen connections login modal",
+    "/settings/system":"update backup modal",
+    "/settings/help":"sysinfo history playlist-file"
+  };
+  var path=showPage(location.pathname);
+  [more[path.split("/")[1]],more[path]].filter(Boolean).join(" ").split(" ").forEach(function(m){
     var l=document.createElement("link");l.rel="modulepreload";l.href="/settings/js/"+m+".js";document.head.appendChild(l)});
 </script>
 <script type="module" src="/settings/js/pages/app.js"></script>

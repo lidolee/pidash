@@ -1,11 +1,11 @@
 //! Adopts a changed ambient plan. The plan stays read-locked throughout, so the helpers work on
 //! parts of the state instead of the whole engine.
 
-use rodio::{Sink, Source};
+use rodio::Sink;
 
 use super::{decode, shuffle_vec, Engine, Playlist, StreamState};
 use crate::audio::queue::{
-    classify_plan_change, requeue_plan, reshuffle_queue, PlanChange, SinkAction,
+    classify_plan_change, requeue_plan, reshuffle_queue, PlanChange, Progress, SinkAction,
 };
 use crate::audio::radio::RadioSupervisor;
 use crate::audio::state::AmbientPlan;
@@ -40,11 +40,12 @@ fn switch_stream(p: &AmbientPlan, stream: &mut StreamState, list: &mut Playlist,
     stream.radio_reader = None;
     stream.radio_sup = RadioSupervisor::new();
     stream.levels.restart();
-    ambient.clear();
-    list.buf_files.clear();
+    list.unload(ambient);
+    list.resume = None;
     list.queue.clear();
     list.plan_files.clear();
     list.qidx = 0;
+    list.target_next = false;
     stream.cur_stream = p.stream.clone();
     list.cur_source = p.source.clone();
     list.shuffle = p.shuffle;
@@ -76,63 +77,61 @@ impl Playlist {
                 self.plan_files = p.files.clone();
             }
             PlanChange::Reshuffle => {
-                // The current track plays on: the sink and buf_files stay, only the order after
-                // them changes.
+                // The current track plays on: the sink stays, only the order after it
+                // changes.
                 self.shuffle = p.shuffle;
-                let buffered: Vec<String> =
-                    self.buf_files.iter().map(|(_, f, _)| f.clone()).collect();
-                let (q, i) = reshuffle_queue(&p.files, &buffered, self.shuffle, shuffle_vec);
+                let (q, i) = reshuffle_queue(&p.files, self.progress(), p.shuffle, shuffle_vec);
                 self.queue = q;
                 self.qidx = i;
                 self.plan_files = p.files.clone();
             }
             PlanChange::Requeue => self.requeue(p, ambient),
             PlanChange::Reset => {
+                // Another source: the song to resume belonged to the old one. The first plan after
+                // the start is the one it belongs to.
+                if !self.cur_source.is_empty() {
+                    self.resume = None;
+                }
                 self.queue = p.files.clone();
                 self.plan_files = p.files.clone();
                 self.shuffle = p.shuffle;
                 self.cur_source = p.source.clone();
                 self.qidx = 0;
+                self.target_next = false;
                 if self.shuffle {
                     shuffle_vec(&mut self.queue);
                 }
-                ambient.clear();
-                self.buf_files.clear();
+                self.unload(ambient);
             }
+        }
+    }
+
+    fn progress(&self) -> Progress<'_> {
+        Progress {
+            queue: &self.queue,
+            qidx: self.qidx,
+            buffered: &self.buffered,
         }
     }
 
     /// Tracks removed or reordered: the current track plays on.
     fn requeue(&mut self, p: &AmbientPlan, ambient: &Sink) {
-        let buffered: Vec<String> = self.buf_files.iter().map(|(_, f, _)| f.clone()).collect();
-        let (q, i, action) = requeue_plan(&p.files, &self.queue, &buffered, self.shuffle);
+        let (q, i, action) = requeue_plan(&p.files, self.progress(), self.shuffle);
         self.queue = q;
         self.qidx = i;
         self.plan_files = p.files.clone();
         match action {
             SinkAction::Keep => {}
-            SinkAction::Advance => {
-                ambient.clear();
-                self.buf_files.clear();
-            }
+            SinkAction::Advance => self.unload(ambient),
             SinkAction::ResumeCurrent => {
                 // Remember the position, clear the sink, append the current track again and seek to
                 // that position.
                 let pos = ambient.get_pos();
-                let cur = buffered[0].clone();
-                ambient.clear();
-                self.buf_files.clear();
-                let path = p
-                    .files
-                    .iter()
-                    .find(|f| f.file_name().and_then(|s| s.to_str()) == Some(cur.as_str()))
-                    .cloned();
-                if let Some(d) = path.as_ref().and_then(decode) {
-                    let dur = d.total_duration();
-                    ambient.append(self.leveled(d, &cur));
+                let current = self.buffered[0].clone();
+                self.unload(ambient);
+                if let Some(d) = decode(&current.path) {
+                    self.load(d, current.path, current.queued, ambient);
                     let _ = ambient.try_seek(pos);
-                    self.buf_files
-                        .push_back((self.cur_source.clone(), cur, dur));
                 }
             }
         }

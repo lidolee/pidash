@@ -36,7 +36,8 @@ function say(text){
   $("profile-connections").classList.add("is-fresh");
 }
 
-export const enter = () => loaded = loaded || loadConnections();
+/** Loads once; a failed attempt is forgotten, so that the next opening tries again. */
+export const enter = () => loaded ??= loadConnections().catch(e => { loaded = null; throw e; });
 export function init(){
   const box = $("profile-connections");
   loaded = null; news = "";

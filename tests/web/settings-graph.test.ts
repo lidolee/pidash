@@ -59,12 +59,14 @@ Deno.test("modules: every export is imported", () => {
     }
     for (const m of src.matchAll(/\bimport\("\.\.?\/([^"]+)"\)\)?\.then\(m => m\.(\w+)/g)) used.add(`${m[1]}#${m[2]}`);
   }
-  // The setup assistant sits next to web/settings/js and uses its modules too.
-  const start = new URL("../../web/pages/start/", import.meta.url);
-  for (const { name } of Deno.readDirSync(start)) {
-    const src = Deno.readTextFileSync(new URL(name, start));
-    for (const m of src.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"[^"]*\/([\w-]+\.js)"/gm)) {
-      for (const n of m[1].split(",")) used.add(`${m[2]}#${n.trim().split(" ")[0]}`);
+  // The pages next to web/settings/js use its modules too.
+  for (const page of ["start", "login", "dashboard"]) {
+    const dir = new URL(`../../web/pages/${page}/`, import.meta.url);
+    for (const { name } of Deno.readDirSync(dir)) {
+      const src = Deno.readTextFileSync(new URL(name, dir));
+      for (const m of src.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"[^"]*settings\/js\/([\w-]+\.js)"/gm)) {
+        for (const n of m[1].split(",")) used.add(`${m[2]}#${n.trim().split(" ")[0]}`);
+      }
     }
   }
   used.add("i18n.js#useTexts"); // language switch on the wall display (pages/dashboard/media.js)

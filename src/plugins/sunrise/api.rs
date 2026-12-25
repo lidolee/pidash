@@ -179,7 +179,12 @@ struct ProgrammeQuery {
     channel: String,
     /// Start of the day in epoch seconds (midnight for the viewer).
     from: i64,
+    /// End of the day; without it, 24 hours after `from`.
+    to: Option<i64>,
 }
+
+/// When the clocks go back, a day has 25 hours.
+const LONGEST_DAY: i64 = DAY + 3600;
 
 /// One day of a channel, up to now. Nothing is available beyond seven days back.
 async fn programme(
@@ -191,7 +196,8 @@ async fn programme(
         return Err(AppError::BadRequest("Only the last seven days".into()));
     }
     let guide = &state.sunrise.guide;
-    let to = (q.from + DAY).min(now);
+    let to = q.to.unwrap_or(q.from + DAY);
+    let to = to.min(q.from + LONGEST_DAY).min(now);
     Ok(Json(guide.between(&q.channel, q.from, to, now).await))
 }
 

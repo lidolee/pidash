@@ -49,11 +49,11 @@ jobs:
       - name: cargo-audit
         run: bash .github/scripts/cargo-audit.sh Cargo.lock
 
-  # Everything that needs no compilation.
+  # Everything that needs no compilation. The tests of the sound route and the updater wait in real time, for several minutes.
   hygiene:
     name: Version · scripts · workflows
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -99,9 +99,18 @@ jobs:
         run: sh tests/packaging/test-audio-conf.sh
       - name: Test output of the first speaker (tests/packaging)
         run: sh tests/packaging/test-snapclient-run.sh
+      - name: Test helper for the Bluetooth speaker (tests/packaging)
+        run: bash tests/packaging/test-speaker-helper.sh
+
+      - name: Test route of the sound with Snapcast (tests/packaging)
+        run: sh tests/packaging/test-geb-route.sh
+      - name: Test root helper (tests/packaging)
+        run: bash tests/packaging/test-plugins-helper.sh
 
       - name: Test keys and reset from the boot partition (tests/packaging)
         run: bash tests/packaging/test-boot-access.sh
+      - name: Test Wi-Fi from the boot partition (tests/packaging)
+        run: bash tests/packaging/test-wifi.sh
 
       - name: Test update script (tests/packaging)
         run: bash tests/packaging/test-update.sh
@@ -117,6 +126,8 @@ jobs:
 
       - name: Test cache key (cargo-deps-hash.sh)
         run: bash .github/scripts/tests/test-cargo-deps-hash.sh
+      - name: Test which changes need the package jobs (rpm-proof-needed.sh)
+        run: bash .github/scripts/tests/test-rpm-proof-needed.sh
       - name: Test the check of artifacts between the jobs of a release (check-artifact.sh)
         run: bash .github/scripts/tests/test-check-artifact.sh
 
@@ -140,11 +151,12 @@ jobs:
             git --config .gitleaks.toml --redact --no-banner .
 
   changes:
-    name: RPM test build needed?
+    name: Package jobs needed?
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       rpm: ${{ steps.decide.outputs.rpm }}
+      snapcast: ${{ steps.decide.outputs.snapcast }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,12 +165,15 @@ jobs:
       - id: decide
         run: |
           set -euo pipefail
+          rpm=true
+          # Not on master: the pull request has built it, and so does a release with a new version.
+          snapcast=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             rpm="$(bash .github/scripts/rpm-proof-needed.sh HEAD^1)"
-          else
-            rpm=true
+            git diff --quiet HEAD^1 HEAD -- packaging/rpm/snapcast .github/workflows/snapcast-rpm.yml || snapcast=true
           fi
           echo "rpm=$rpm" >> "$GITHUB_OUTPUT"
+          echo "snapcast=$snapcast" >> "$GITHUB_OUTPUT"
 
   # A real rpmbuild and test installation BEFORE the tag, built the same way as the release
   # (rpm-build.yml).
@@ -167,6 +182,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rpm == 'true'
     uses: ./.github/workflows/rpm-build.yml
+
+  # The end-to-end test below only has empty stand-ins for these packages.
+  snapcast:
+    name: Snapcast
+    needs: changes
+    if: needs.changes.outputs.snapcast == 'true'
+    uses: ./.github/workflows/snapcast-rpm.yml
 
   # From the release to the device: signatures, package source, update, rollback, change of key,
   # with dnf and systemd in containers. Without the Rust build, which rpm-proof covers.
@@ -209,11 +231,11 @@ jobs:
         run: node tests/lighthouse/guard.mjs
 
   # The ONLY required check in the branch protection, so new or renamed jobs need no change
-  # there. Only the two package jobs may be skipped.
+  # there. Only the package jobs may be skipped.
   ci-ok:
     name: CI OK
     if: always()
-    needs: [checks, audit, hygiene, secrets, lighthouse, docs, changes, rpm-proof, update-path]
+    needs: [checks, audit, hygiene, secrets, lighthouse, docs, changes, rpm-proof, snapcast, update-path]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -224,5 +246,5 @@ jobs:
           set -euo pipefail
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           jq -e 'to_entries | all(.value.result == "success"
-                   or ((.key == "rpm-proof" or .key == "update-path") and .value.result == "skipped"))' <<< "$NEEDS" >/dev/null \
+                   or ((.key | IN("rpm-proof", "snapcast", "update-path")) and .value.result == "skipped"))' <<< "$NEEDS" >/dev/null \
             || { echo "::error::at least one required job did not succeed"; exit 1; }

@@ -230,6 +230,15 @@ pub fn watchdog_interval(
     Some(Duration::from_micros(us / 2))
 }
 
+/// Time until the next check. After a bad one it comes soon: a slow SD card may hold up a single
+/// check, and at the usual interval the next ping would come just as the time of systemd runs out.
+fn next_check(healthy: bool, every: Duration) -> Duration {
+    match healthy {
+        true => every,
+        false => every.min(Duration::from_secs(CHECK_SECS)),
+    }
+}
+
 /// Background task: pings the systemd watchdog while [`check`] reports healthy. Returns at once
 /// without `WATCHDOG_USEC`. While the core is unhealthy there is no ping (logged once per
 /// change), so systemd steps in.
@@ -241,10 +250,8 @@ pub async fn watchdog_loop(state: Arc<AppState>) {
         return;
     };
     tracing::info!(interval_s = every.as_secs_f32(), "systemd watchdog active");
-    let mut tick = tokio::time::interval(every);
     let mut was_healthy = true;
     loop {
-        tick.tick().await;
         let r = check(&state).await;
         if r.healthy() {
             if let Err(e) = sd_notify("WATCHDOG=1") {
@@ -257,6 +264,7 @@ pub async fn watchdog_loop(state: Arc<AppState>) {
             tracing::error!(?r, "health: core unhealthy, watchdog ping suspended");
         }
         was_healthy = r.healthy();
+        tokio::time::sleep(next_check(was_healthy, every)).await;
     }
 }
 
@@ -316,6 +324,17 @@ mod tests {
         hb.beat();
         let a = hb.age().expect("set after beat()");
         assert!(a < Duration::from_secs(5));
+    }
+
+    /// systemd waits for twice the interval: one check that was held up must not use that up.
+    #[test]
+    fn a_short_stall_leaves_time_for_the_next_ping() {
+        let every = Duration::from_secs(30);
+        assert_eq!(next_check(true, every), every);
+        let check = Duration::from_secs(3); // longest a check takes, at the start of the stall
+        assert!(every + 2 * (check + next_check(false, every)) < 2 * every);
+        let short = Duration::from_secs(2);
+        assert_eq!(next_check(false, short), short);
     }
 
     #[test]

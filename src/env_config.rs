@@ -2,9 +2,6 @@
 //! other modules validate themselves (`RequestPolicy::from_values`,
 //! `health::watchdog_interval`, …) is passed on as a raw value.
 //!
-//! Exception: `src/audio` still reads `PIDASH_MEDIA` (`plan.rs`) and `PIDASH_FFMPEG`
-//! (`engine.rs`) itself, with the same defaults.
-//!
 //! # Variables
 //!
 //! | Variable | Access | Default / rule |
@@ -51,6 +48,9 @@ const DEFAULT_ASSETS: &str = "assets";
 const DEFAULT_CALENDARS: &str = "calendars.txt";
 /// Default socket of the IKEA daemon without `XDG_RUNTIME_DIR`.
 const DEFAULT_DIRIGERA_SOCKET: &str = "/run/user/1000/dirigera.sock";
+
+/// Default port of the web server; packaging/libexec/pidash-port.sh has the same.
+pub(crate) const DEFAULT_PORT: u16 = 80;
 
 /// Raw values of the environment, read once at startup. See the module docs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -233,8 +233,12 @@ impl EnvConfig {
 
     /// Port of the web server.
     pub fn port(&self) -> u16 {
-        let set = self.port.as_deref().and_then(|p| p.parse().ok());
-        set.unwrap_or(80)
+        self.port_set().unwrap_or(DEFAULT_PORT)
+    }
+
+    /// `PORT`, if set and readable.
+    pub fn port_set(&self) -> Option<u16> {
+        self.port.as_deref()?.parse().ok()
     }
 
     /// `PIDASH_DB`, if set. `db::db_path` knows the default.

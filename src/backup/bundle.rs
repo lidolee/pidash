@@ -42,7 +42,8 @@ const TABLES: &[&str] = &[
 /// forgot to name.
 const PRIVATE_KV: &str = "key LIKE '%token%' OR key LIKE '%secret%' OR key LIKE '%password%' \
     OR key LIKE '%cookie%' OR key LIKE '%pair%' OR key LIKE '%session%' \
-    OR key LIKE '%credential%' OR key LIKE '%apikey%' OR key LIKE 'recovery%' OR key LIKE 'btduck%' OR key IN ('local_level', 'local_in_use') OR key = 'yt_blocked_until_ms'";
+    OR key LIKE '%credential%' OR key LIKE '%apikey%' OR key LIKE 'recovery%' OR key LIKE 'btduck%' \
+    OR key IN ('local_level', 'local_in_use', 'yt_blocked_until_ms', 'clock_last_synced', 'sleep_until')";
 
 fn tables() -> Vec<&'static str> {
     [TABLES, &plugins::backup().tables].concat()
@@ -148,11 +149,12 @@ pub fn create(
             "settings",
             &toml::to_string_pretty(settings).map_err(std::io::Error::other)?,
         )?;
-        match std::fs::read_to_string(calendars) {
-            Ok(text) => drop(put("calendars", &text)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
+        // Always there: "no calendars" is a state to restore as well.
+        let calendars = match std::fs::read_to_string(calendars) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            text => text?,
+        };
+        put("calendars", &calendars)?;
         conn.close().map_err(|(_, e)| e)?;
         db::install_db(&tmp, target)?;
         Ok(())
@@ -589,25 +591,36 @@ fn apply(ready: &Path, places: &Places) -> Result<(), BundleError> {
     conn.close().map_err(|(_, e)| e)?;
     // 2. Replace. If the power fails here, the next start repeats everything; on an error the
     //    files already replaced are put back.
-    let old: Vec<_> = [&places.config, &places.calendars]
-        .into_iter()
-        .map(|p| (p, std::fs::read(p).ok()))
-        .collect();
+    let old = [&places.config, &places.calendars].map(|p| (p, std::fs::read(p)));
     let res = config::save_to(&places.config, &settings)
         .and_then(|()| match calendars {
+            Some(bytes) if bytes.trim_ascii().is_empty() => remove_if_there(&places.calendars),
             Some(bytes) => files::write_atomic(&places.calendars, &bytes, 0o600),
+            // A file from an older version does not say whether there were any.
             None => Ok(()),
         })
         .and_then(|()| db::install_db(&new_db, &places.db));
     if res.is_err() {
-        for (path, bytes) in old {
-            if let Some(b) = bytes {
-                let _ = files::write_atomic(path, &b, 0o600);
+        for (path, before) in old {
+            let undone = match before {
+                Ok(bytes) => files::write_atomic(path, &bytes, 0o600),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => remove_if_there(path),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = undone {
+                tracing::error!(file = %path.display(), error = %e, "previous state not put back");
             }
         }
         let _ = db::remove_db_files(&new_db);
     }
     Ok(res?)
+}
+
+fn remove_if_there(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -800,6 +813,32 @@ mod tests {
         }
     }
 
+    /// An older time would make the device distrust its clock, an older timer stop the music.
+    #[test]
+    fn state_of_the_moment_stays_that_of_the_device() {
+        let (a, b) = (device("jazz", 10.0), device("rock", 20.0));
+        db::kv_set(&b.db, "clock_last_synced", "2000");
+        let old = tampered(
+            &a.backup(),
+            "INSERT INTO kv VALUES('clock_last_synced','1000'); \
+             INSERT INTO kv VALUES('sleep_until','1000'); \
+             INSERT INTO kv VALUES('adhan_last','{}'); \
+             INSERT INTO kv VALUES('resume','{}');",
+        );
+        let checked = check(&old, &b.places).unwrap();
+        checked.commit(&b.db, &b.places).unwrap();
+        b.restart();
+        let c = Connection::open(&b.places.db).unwrap();
+        let value = |key| list(&c, &format!("SELECT value FROM kv WHERE key='{key}'"));
+        assert_eq!(value("clock_last_synced"), ["2000"]);
+        assert!(value("sleep_until").is_empty() && value("adhan_last").is_empty());
+        assert_eq!(
+            value("resume"),
+            ["{}"],
+            "belongs to the music in the backup"
+        );
+    }
+
     #[test]
     fn unusable_files_are_rejected_and_change_nothing() {
         let g = device("jazz", 10.0);
@@ -971,5 +1010,50 @@ mod tests {
         assert_eq!(b.state(), before);
         assert!(!last_outcome(&b.places).unwrap().ok);
         assert!(!b.places.ready().exists(), "no endless retries");
+    }
+
+    fn restore(from: &Device, to: &Device) {
+        let checked = check(&from.backup(), &to.places).unwrap();
+        checked.commit(&to.db, &to.places).unwrap();
+        to.restart();
+    }
+
+    /// "No calendars" is restored like any other state.
+    #[test]
+    fn backup_without_calendars_removes_those_of_the_device() {
+        for text in [None, Some(" \n")] {
+            let (a, b) = (device("jazz", 10.0), device("rock", 20.0));
+            std::fs::remove_file(&a.places.calendars).unwrap();
+            if let Some(text) = text {
+                std::fs::write(&a.places.calendars, text).unwrap();
+            }
+            restore(&a, &b);
+            assert!(last_outcome(&b.places).unwrap().ok);
+            assert!(!b.places.calendars.exists(), "{text:?}");
+        }
+        // One from before that was recorded does not know, so the device keeps its own.
+        let (a, b) = (device("jazz", 10.0), device("rock", 20.0));
+        let sql = format!("DELETE FROM {INFO_TABLE} WHERE key='calendars'");
+        let old = check(&tampered(&a.backup(), &sql), &b.places).unwrap();
+        old.commit(&b.db, &b.places).unwrap();
+        b.restart();
+        assert!(last_outcome(&b.places).unwrap().ok);
+        assert_eq!(b.state().2, CALENDARS);
+    }
+
+    /// The database cannot be put in place: what was not there before is gone again.
+    #[test]
+    fn a_failed_swap_leaves_no_new_files() {
+        let (a, b) = (device("jazz", 10.0), device("rock", 20.0));
+        check(&a.backup(), &b.places)
+            .unwrap()
+            .commit(&b.db, &b.places)
+            .unwrap();
+        std::fs::remove_file(&b.places.calendars).unwrap();
+        db::remove_db_files(&b.places.db).unwrap();
+        std::fs::create_dir_all(b.places.db.join("in the way")).unwrap();
+        b.restart();
+        assert!(!last_outcome(&b.places).unwrap().ok);
+        assert!(!b.places.calendars.exists());
     }
 }

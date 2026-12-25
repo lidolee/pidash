@@ -42,6 +42,7 @@ const PAGES: Record<string, { init(): void; show(path: string): void }> = {
   settings: await mod("pages/settings.js"),
 };
 for (const p of Object.values(PAGES)) p.init();
+const { initProblems } = await mod("problems.js");
 
 /** Lets dynamic imports and the promise chains behind them finish. */
 const settle = async () => {
@@ -63,6 +64,7 @@ const LOADERS: [string, string, string][] = [
   ["desk.js", "loadDesk", "/devices"],
   ["displays.js", "loadDisplays", "/devices"],
   ["sync.js", "loadSync", "/settings/speakers"],
+  ["speaker-box.js", "loadSpeaker", "/settings/speakers"],
   ["features.js", "show", "/settings/features"],
   ["language.js", "loadLanguage", "/settings/appearance"],
   ["appearance.js", "loadAppearance", "/settings/appearance"],
@@ -91,14 +93,16 @@ Deno.test("loads: every load that reveals a section is one of these", () => {
     ["pages/devices.js", 'revealAfter("lamps-box", loaded, "desk-box", "displays-box");'],
     ["pages/home.js", 'revealAfter("home-main", Promise.all([loadFavs(), loadEvents()]));'],
     ["pages/listen.js", 'revealAfter("lists", loaded, "radio", "tv", "recent");'],
-    ["pages/settings.js", 'revealAfter("appearance-fonts", loadAppearance());'],
-    ["pages/settings.js", 'revealAfter("appearance-language", loadLanguage());'],
-    ["pages/settings.js", 'revealAfter("features", part("features", () => import("../features.js")).then(m => m.show(), () => false))'],
+    ["pages/settings.js", 'revealAfter("appearance-fonts", part("appearance", () => import("../appearance.js")).then(m => m.loadAppearance(), no));'],
+    ["pages/settings.js", 'revealAfter("appearance-language", part("language", () => import("../language.js")).then(m => m.loadLanguage(), no));'],
+    ["pages/settings.js", 'revealAfter("bt-box", loadSpeaker());'],
+    ["pages/settings.js", 'revealAfter("features", part("features", () => import("../features.js")).then(m => m.show(), no))'],
+    ["pages/settings.js", 'revealAfter("problems-box", problemsLoaded());'],
     ["pages/settings.js", 'revealAfter("sync-box", loadSync());'],
     ["pages/settings.js", 'revealAfter("sys-update", first("update", () => import("../update.js")));'],
     ["profile.js", 'revealAfter("profile-connections", done);'],
     ["profile.js", 'revealAfter("profile-me", Promise.all([done, also]), "sys-login");'],
-    ["profile.js", 'revealAfter("profile-screens", done);'],
+    ["profile.js", 'revealAfter("profile-screens", Promise.all([done, also]));'],
   ];
   eq(calls, CALLS.map(([f, call]) => f + " " + call.match(/"([\w-]+)"/)![1]), "a new one: does its load say when it failed?");
   for (const [f, call] of CALLS) eq(src(f).includes(call), true, call);
@@ -118,6 +122,7 @@ Deno.test("loads: with the device down, no page keeps a space or stays hidden or
     loc.pathname = path;
     const page = $(`[data-path="${path}"]`);
     for (const s of page.querySelectorAll("[data-loading]")) s.offsetWidth = 380; // shown: a list this household has
+    initProblems(); // like pages/app.js: Help waits for this first load
     PAGES[path.split("/")[1]].show(path);
     held += page.querySelectorAll("[data-held]").length;
     busy += page.hasAttribute("aria-busy") ? 1 : 0;
@@ -126,4 +131,23 @@ Deno.test("loads: with the device down, no page keeps a space or stays hidden or
   }
   // Pages whose part of the code is fetched first start a moment later.
   eq([held > 5, busy > 3], [true, true], "spaces were held, pages were busy");
+});
+
+Deno.test("room climate: a first visit loads it as soon as the devices are known", async () => {
+  const { lists } = await mod("lists.js");
+  const asked: string[] = [];
+  answer = (url) => (asked.push(url), down());
+  loadApp(doc, "/settings/screens");
+  loc.pathname = "/settings/screens";
+  const known = root.dataset.has!;
+  root.removeAttribute("data-has");
+  PAGES.settings.show("/settings/screens");
+  await settle();
+  const climate = () => asked.filter((url) => url === "/api/v1/climate/walls").length;
+  eq(climate(), 0);
+  root.dataset.has = known;
+  lists.devices();
+  await settle();
+  eq(climate(), 1);
+  answer = down;
 });

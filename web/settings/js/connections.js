@@ -89,6 +89,7 @@ function setFlow(f){
   flow = f;
   if (f && f.state === "connected"){
     flow = null;
+    result = "";
     page.say(t.outlookOn);
     // Clear it first, then load: otherwise "connected" would come right back.
     api.del(FLOW).then(() => reload(), () => {});
@@ -101,11 +102,12 @@ function askLink(id, value){
   const g = t.guides[id];
   openModal({
     title: id === "other" ? t.askOther : t.askTitle(NAMES[id]),
-    text: data[id] === false ? t.askNoSignIn(NAMES[id]) : "", steps: g.steps, warn: g.warn,
+    text: data[id] === false ? t.askNoSignIn(NAMES[id]) : "", steps: g.steps.map(s => s.replace("{address}", location.host + "/settings/calendars")), warn: g.warn,
     field: { label: t.askLabel, value, placeholder: id === "apple" ? "webcal://…" : "https://…", required: t.askEmpty },
     okLabel: t.askOk,
     onOk: async url => {
       const body = { provider: id, url };
+      result = "";   // how the attempt before ended no longer counts
       draft(DRAFT, body);
       try { await api.post(URL_BASE, body); }
       catch(x){
@@ -130,6 +132,7 @@ function readResult(){
 }
 
 async function startOutlook(connection){
+  result = "";
   api.cancel("outlook");
   const r = await api.mutate(t.connecting, "POST", FLOW, connection ? { connection } : {});
   if (!r.ok) return;

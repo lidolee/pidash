@@ -25,8 +25,8 @@ version, or by the defaults if there is none. `/usr/share/pidash/pidash.toml.exa
 
 | Key | Default | Meaning |
 |---|---|---|
-| `language` | `""` | Language of the app: `en`, `de`, or empty for the language chosen on the sign-in page |
-| `screen_language` | `"en"` | Language of the wall displays: `en` or `de` |
+| `language` | `""` | Language of the app: `en`, `de`, `it`, or empty for the language chosen on the sign-in page |
+| `screen_language` | `"en"` | Language of the wall displays: `en`, `de` or `it`. The first setup of a new device sets it to its own language |
 | `place` | `""` | Name shown for the place |
 | `latitude`, `longitude`, `timezone` | see below | Place for prayer times and weather |
 | `calculation` | `""` | Calculation method; empty for the angles below |
@@ -62,7 +62,7 @@ The available methods and their sources are in `src/calculation.rs`.
 
 | Key | Meaning |
 |---|---|
-| `PIDASH_BT_MAC=02:00:00:00:00:01` | Bluetooth speaker to connect and reconnect. Without it PiDash uses any connected Bluetooth speaker, or the sound card |
+| `PIDASH_BT_MAC=02:00:00:00:00:01` | Bluetooth speaker to connect and reconnect. Normally not needed: **Settings → Speakers → Connect speaker** does it. An address here wins over the one chosen there. With neither, PiDash uses any connected Bluetooth speaker, or the sound card |
 | `PIDASH_OUTPUT=pipewire` | Audio path: `pipewire` (default) or `direct`, see [audio](architecture/audio.md#direct-output) |
 
 The file must belong to root, because scripts running as root read it.
@@ -86,7 +86,7 @@ sudo systemctl daemon-reload && sudo systemctl restart pidash
 | Variable | Meaning |
 |---|---|
 | `PIDASH_ALLOWED_HOSTS` | Additional host names under which PiDash may be opened, separated by commas. IP addresses, `localhost` and the device's own name always work |
-| `PIDASH_API_TOKEN` | Works like an [API key](api.md#sign-in-and-api-keys). A key from `pidash key add` is better: it can be removed on its own |
+| `PIDASH_API_TOKEN` | Works like an [API key](api.md#sign-in-and-api-keys). A key from `pidash key add` is better: it can be removed on its own. Wrong attempts are not limited, so use at least 32 random characters: `openssl rand -hex 32` |
 | `PIDASH_EXTENSION_IDS` | Only these browser extensions may use an API key, separated by commas. Without the variable, any extension with a key; set but empty, none |
 | `PIDASH_GOOGLE_CLIENT` | Client file for [Google Calendar](google-calendar.md). Default `/etc/pidash/google.json` |
 | `PIDASH_MICROSOFT_CLIENT_ID` | App ID for signing in to Outlook calendars |
@@ -104,7 +104,7 @@ The package sets these where they differ from the built-in value.
 
 | Variable | Built-in value | Meaning |
 |---|---|---|
-| `PORT` | `80` | Port of the web server |
+| `PORT` | `80` | Port of the web server, see [another port](#another-port) |
 | `PIDASH_CONFIG` | `/boot/firmware/pidash.toml` | Settings file; the package uses `/var/lib/pidash/pidash.toml` |
 | `PIDASH_DB` | `data/broker.db` | Database; the package uses `/var/lib/pidash/broker.db` |
 | `PIDASH_MEDIA` | `web/media` | Music library and background video |
@@ -117,6 +117,23 @@ The package sets these where they differ from the built-in value.
 | `PIDASH_UPDATE_DIR` | `/var/lib/pidash-update` | State of the updates |
 | `PIDASH_DEV_STATIC` | empty | Read the interface from this folder instead of the binary |
 | `RUST_LOG` | `info` | Log level, for example `pidash=debug` |
+
+#### Another port
+
+Set `PORT` with `Environment=` in the drop-in, not in a file that `EnvironmentFile=` names: the updater, the browser on the
+device's own screen and `sudo pidash setup-code` read it from the unit. Two things keep port 80, and
+their files belong to root:
+
+- The device announces itself in the network with port 80. Change `<port>` in `/etc/avahi/services/pidash.service`.
+- The browser on the device's own screen takes the extension for Sunrise TV from port 80. Change `update_url` in
+  `/etc/opt/chrome/policies/managed/pidash.json` for Chrome and in `/etc/chromium/policies/managed/pidash.json` for
+  Chromium, which the screen uses as long as Chrome is not there.
+
+On a device with its own screen, the browser keeps the old address until it starts again. Restart it after PiDash:
+
+```sh
+sudo systemctl restart pidash-screen
+```
 
 ## Calendar links
 
@@ -136,8 +153,9 @@ Everything that belongs to a device is in `/var/lib/pidash`:
 | `assets/` | Your own prayer sounds |
 | `backup/` | Daily copies of the database |
 
-PiDash copies the database every day and keeps the seven newest. They are on the same drive, so they help against a damaged
-file, not against a failed card. For that, download a backup under Settings → Update and backup, or set `PIDASH_BACKUP_COPY_DIR`.
+PiDash copies the database every day, as soon as the clock is right, and keeps the seven newest. They are on the same
+drive, so they help against a damaged file, not against a failed card. For that, download a backup under Settings →
+Update and backup, or set `PIDASH_BACKUP_COPY_DIR`.
 
 A backup file contains settings, playlists, favorites, history and the links from `calendars.txt`. It does not contain the account, paired
 screens, keys, connected calendars or the music itself; the songs are downloaded again. Because of the history and

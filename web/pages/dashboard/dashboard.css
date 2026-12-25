@@ -73,6 +73,9 @@ html.kiosk, html.kiosk *{cursor:none !important}
 #warn.show{display:block}
 /* Only a notice ("warn", not an error): calm instead of red. */
 #warn.calm{background:#2b3038; color:var(--fg); font-weight:500}
+/* A code to copy (setNotice): readable from across the room, and only then may the banner be taller. */
+#warn-notice{display:block; padding:4px 0; font-size:max(20px,min(3.6vw,8vh)); line-height:1.2; font-weight:700}
+#warn-notice:empty{display:none}
 /* Large screens: one after the other (warn.js), never taller than the screen margin, so the
    clock and the TV picture stay clear. Long texts in small type on two lines. */
 @media (min-width:769px){

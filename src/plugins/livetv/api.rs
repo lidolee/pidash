@@ -58,15 +58,18 @@ fn require(state: &Ctx, id: &str) -> Result<db::LiveTvChannel, AppError> {
 struct ChannelDto {
     id: String,
     is_live: bool,
+    /// The preview image is here; without one the UI does not ask for it.
+    poster: bool,
     /// Listed in the directory: the UI shows the favorite star instead of the menu.
     station: bool,
     title: String,
     url: String,
 }
 
-impl From<db::LiveTvChannel> for ChannelDto {
-    fn from(c: db::LiveTvChannel) -> Self {
+impl ChannelDto {
+    fn new(c: db::LiveTvChannel, posters: &std::path::Path) -> Self {
         Self {
+            poster: poster::poster_path(posters, &c.id).is_file(),
             title: title_of(&c),
             station: station(&c.id).is_some_and(|s| s.listed),
             id: c.id,
@@ -79,7 +82,7 @@ impl From<db::LiveTvChannel> for ChannelDto {
 async fn api_list(State(state): State<Ctx>) -> ApiResult {
     let list: Vec<ChannelDto> = db::try_livetv_list(&state.db)?
         .into_iter()
-        .map(ChannelDto::from)
+        .map(|c| ChannelDto::new(c, state.tv.poster_dir()))
         .collect();
     // Listing or adding never resolves a stream in advance: every request counts toward
     // YouTube's bot detection.
@@ -146,7 +149,11 @@ async fn api_add(State(state): State<Ctx>, JsonBody(b): JsonBody<AddReq>) -> Api
     // Only the thumbnail. Streams are not resolved in advance: only a click on Play may
     // start yt-dlp, to go easy on YouTube.
     state.tv.ensure_poster(&c.id);
-    Ok((StatusCode::CREATED, Json(ChannelDto::from(c))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        Json(ChannelDto::new(c, state.tv.poster_dir())),
+    )
+        .into_response())
 }
 
 async fn api_delete(State(state): State<Ctx>, Path(raw): Path<String>) -> ApiResult {
@@ -190,7 +197,7 @@ struct TrimReq {
 }
 
 async fn api_trim(State(state): State<Ctx>, JsonBody(b): JsonBody<TrimReq>) -> ApiResult {
-    if b.ms.abs() > TRIM_MAX_MS {
+    if !(-TRIM_MAX_MS..=TRIM_MAX_MS).contains(&b.ms) {
         let max = TRIM_MAX_MS;
         return Err(AppError::BadRequest(format!(
             "ms must be between -{max} and {max}"
@@ -482,6 +489,13 @@ mod tests {
         db::try_kv_set(&a.state.db, "ambient_source", &format!("livetv:{own}")).unwrap();
         assert!(!playback::stop_feed_at_start(&a.state));
         assert_eq!(source(&a.state), format!("livetv:{own}"));
+        // Not even if an update takes it out of the directory: its address is stored.
+        let gone = "tv-gone";
+        let url = "https://tv.example/live.m3u8";
+        db::try_livetv_insert(&a.state.db, gone, url, "Gone", true).unwrap();
+        db::try_kv_set(&a.state.db, "ambient_source", &format!("livetv:{gone}")).unwrap();
+        assert!(!playback::stop_feed_at_start(&a.state));
+        assert_eq!(source(&a.state), format!("livetv:{gone}"));
     }
 
     #[tokio::test]
@@ -755,6 +769,15 @@ mod tests {
         assert_eq!(r.status, StatusCode::OK);
         assert_eq!(r.headers[header::CONTENT_TYPE], "image/jpeg");
         assert_eq!(r.headers[header::CACHE_CONTROL], "private, no-cache");
+        // The list says which images are here, so that nobody asks for the others.
+        for id in ["gCNeDWCI0vo", "aaaaaaaaaaa"] {
+            let url = format!("https://www.youtube.com/watch?v={id}");
+            db::try_livetv_insert(&a.state.db, id, &url, id, true).unwrap();
+        }
+        let (_, list) = request(&a.router, Method::GET, "/api/v1/livetv", None).await;
+        for ch in list.as_array().unwrap() {
+            assert_eq!(ch["poster"], ch["id"] == "gCNeDWCI0vo", "{ch}");
+        }
         for uri in [
             "/livetv/poster/aaaaaaaaaaa.jpg", // does not exist
             "/livetv/poster/..%2Fsecret.jpg",
@@ -919,13 +942,11 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(view::trim_ms(&a.state.db), -120);
-        let (st, _) = request(
-            &a.router,
-            Method::POST,
-            "/api/v1/livetv/trim",
-            Some(json!({ "ms": 9000 })),
-        )
-        .await;
-        assert_eq!(st, StatusCode::BAD_REQUEST);
+        for ms in [9000, i64::MIN] {
+            let uri = "/api/v1/livetv/trim";
+            let (st, _) = request(&a.router, Method::POST, uri, Some(json!({ "ms": ms }))).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{ms}");
+        }
+        assert_eq!(view::trim_ms(&a.state.db), -120);
     }
 }

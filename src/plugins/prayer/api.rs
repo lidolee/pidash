@@ -8,14 +8,15 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{Datelike, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::schedule::today_view;
-use super::times;
+use super::schedule::{self, today_view};
+use super::times::{self, NoTimes};
 use crate::announce::Announcement;
 use crate::calculation::{self, METHODS};
+use crate::clock_trust::{self, ClockState};
 use crate::config::Settings;
 use crate::error::AppError;
 use crate::{sound_check, AppState};
@@ -23,13 +24,13 @@ use crate::{sound_check, AppState};
 pub(super) fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/today", get(today))
-        .route("/api/test/{event}", post(test_call))
         .route("/api/v1/start/methods", get(methods))
         .route("/api/v1/start/sound", get(sound))
         .route("/api/v1/start/times", get(times_of_place))
+        .route("/api/test/{event}", post(test_call))
 }
 
-fn fmt(t: chrono::DateTime<chrono_tz::Tz>) -> String {
+fn fmt(t: DateTime<chrono_tz::Tz>) -> String {
     t.format("%H:%M").to_string()
 }
 
@@ -111,12 +112,43 @@ async fn today(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     })
 }
 
+/// How long before a call no test may start: it would play over the beginning of the call.
+const TEST_MARGIN: i64 = 10 * 60;
+
+/// Why no test can play at `now`. A running test does not count, the new one replaces it. Without a
+/// trustworthy clock no call is coming.
+fn test_refused(state: &AppState, now: DateTime<Utc>, clock: ClockState) -> Option<String> {
+    let playing = {
+        let np = state.now_playing.read();
+        np.announcing() && !np.event_test
+    };
+    if playing {
+        return Some(schedule::PLAYING.into());
+    }
+    if !clock.plays() {
+        return None;
+    }
+    let s = state.settings.read().clone();
+    let soon = now.timestamp()..=now.timestamp() + TEST_MARGIN;
+    let next = schedule::audio_events_at(&s, now)
+        .into_iter()
+        .find(|e| soon.contains(&e.epoch))?;
+    let time = fmt(DateTime::from_timestamp(next.epoch, 0)?.with_timezone(&s.tz()));
+    let prayer = next.label;
+    Some(format!(
+        "{prayer} is announced at {time}. Please test the sound after that."
+    ))
+}
+
 async fn test_call(
     State(state): State<Arc<AppState>>,
     Path(event): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     match event_file(&event) {
         Some(file) => {
+            if let Some(why) = test_refused(&state, Utc::now(), clock_trust::clock_state()) {
+                return Err(AppError::Conflict(why));
+            }
             // A short lead is enough for the engine to pick up the event: Snapcast keeps all
             // clients in sync by itself.
             const LEAD: i64 = 3;
@@ -250,10 +282,10 @@ async fn times_of_place(
         ..s.clone()
     };
     let north = s.latitude.abs();
-    // Between the equinoxes (roughly by month) the sun is over the northern hemisphere.
-    let summer = (4..=9).contains(&today.month()) == (s.latitude > 0.0);
-    let gone = s.has_place() && times::compute_for_settings(today, &real).is_none();
-    let times_today = times::compute_for_settings(today, &s);
+    let missing = times::times_of(today, &real)
+        .err()
+        .and_then(NoTimes::missing);
+    let times_today = times::times_of(today, &s).ok();
     Ok(Json(TimesDto {
         key: s.method_key().to_string(),
         isha_minutes: calculation::method(&s.calculation).map_or(0, |m| m.isha_minutes),
@@ -263,7 +295,7 @@ async fn times_of_place(
             n if n > times::HIGH => Some("nights"),
             _ => None,
         },
-        missing: gone.then_some(if summer { "set" } else { "rise" }),
+        missing,
         settings: Values {
             calculation: s.calculation,
             fajr_angle: s.fajr_angle,
@@ -288,6 +320,7 @@ mod tests {
     use super::*;
     use crate::test_support::{request, TestApp};
     use axum::http::Method;
+    use chrono::TimeDelta;
 
     async fn get(app: &TestApp, q: &str) -> (StatusCode, serde_json::Value) {
         let uri = format!("/api/v1/start/times?{q}");
@@ -404,6 +437,9 @@ mod tests {
     #[tokio::test]
     async fn test_adhan_known_is_200_unknown_is_404() {
         let app = TestApp::new();
+        // Without a place no call is near, whatever the time of this test.
+        app.state.settings.write().latitude = 0.0;
+        app.state.settings.write().longitude = 0.0;
         let (s, b) = request(&app.router, Method::POST, "/api/test/fajr", None).await;
         assert_eq!(s, StatusCode::OK);
         assert!(b.as_str().unwrap().contains("adhan_fajr.mp3"), "{b}");
@@ -411,5 +447,40 @@ mod tests {
         let (s, b) = request(&app.router, Method::POST, "/api/test/no-such-event", None).await;
         assert_eq!(s, StatusCode::NOT_FOUND);
         assert_eq!(b["error"]["message"], "unknown event");
+    }
+
+    /// A test must not cover the beginning of a real call.
+    #[tokio::test]
+    async fn no_test_while_a_call_plays_or_is_near() {
+        let app = TestApp::new();
+        let s = app.state.settings.read().clone();
+        let day = "2026-11-04".parse().unwrap();
+        let dhuhr = times::times_of(day, &s).unwrap().dhuhr.with_timezone(&Utc);
+        let with = |secs, clock| test_refused(&app.state, dhuhr + TimeDelta::seconds(secs), clock);
+        let at = |secs| with(secs, ClockState::Trusted);
+        assert_eq!(at(-TEST_MARGIN - 1), None);
+        assert_eq!(at(1), None, "over or switched off");
+        let why = at(-60).unwrap();
+        assert!(why.starts_with("Dhuhr is announced at 12:"), "{why}");
+        assert_eq!(crate::i18n::find(&why).unwrap()["code"], "test_near");
+        assert_eq!(with(-60, ClockState::Untrusted), None, "no call will come");
+
+        app.state.now_playing.write().event = Some("Asr".into());
+        let (status, _) = request(&app.router, Method::POST, "/api/test/isha", None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(app.state.test_event.read().is_none());
+        app.state.now_playing.write().event_test = true;
+        assert_eq!(at(1), None, "a running test is replaced");
+    }
+
+    /// Between a call and its salawat nothing plays, but a test would cover the salawat.
+    #[tokio::test]
+    async fn no_test_between_a_call_and_its_salawat() {
+        let app = TestApp::new();
+        app.state.now_playing.write().event_next = Some(crate::announce::SALAWAT.into());
+        let (status, b) = request(&app.router, Method::POST, "/api/test/isha", None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(b["error"]["message"], schedule::PLAYING);
+        assert!(app.state.test_event.read().is_none());
     }
 }

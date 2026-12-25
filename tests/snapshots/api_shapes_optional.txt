@@ -22,7 +22,7 @@ GET /api/v1/downloads [running] -> 200
     total_bytes: number
     yt_id: string
 
-GET /api/v1/automations/desk/status [Routine aktiv] -> 200
+GET /api/v1/automations/desk/status [routine active] -> 200
   object
     alive: bool
     last_poll_age_s: number
@@ -32,14 +32,14 @@ GET /api/v1/automations/desk/status [Routine aktiv] -> 200
     skip_pending: bool
     state: string
 
-GET /healthz [Engine aktiv] -> 200
+GET /healthz [engine active] -> 200
   object
     db: bool
     engine: string
     engine_age_s: number
     status: string
 
-GET /api/v1/audio/nowplaying [Radio, Gebetsruf] -> 200
+GET /api/v1/audio/nowplaying [Radio, call to prayer] -> 200
   object
     duration: null
     event: string
@@ -60,7 +60,7 @@ GET /api/v1/audio/nowplaying [Radio, Gebetsruf] -> 200
     user_paused: bool
     yt_id: string
 
-GET /api/v1/audio/nowplaying [Live TV, Mekka] -> 200
+GET /api/v1/audio/nowplaying [Live TV, Mecca] -> 200
   object
     duration: null
     event: null

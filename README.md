@@ -7,8 +7,8 @@
 
 Prayer times, appointments and music for the home: a wall display and a sound system on a Raspberry Pi 5.
 
-PiDash calculates the prayer times on the device, plays the call to prayer on your speakers, and in between plays your music. You control it
-from the browser of any phone or computer in your home network. It needs no cloud account.
+PiDash calculates the prayer times on the device, plays the call to prayer on your speakers (Bluetooth, USB or the TV), and in between plays your
+music. You control it from the browser of any phone or computer in your home network. It needs no cloud account.
 
 ![The PiDash wall display: date, clock and weather on top, the song that is playing and the volume, below them the six prayer times of the day and the upcoming appointments](docs/images/wall-display.png)
 
@@ -35,22 +35,22 @@ following is a plugin inside the same program, with a switch under **Settings â†
 Some plugins need an optional package or a device; [the table in the plugin architecture](docs/architecture/plugins.md#what-each-plugin-needs-on-the-device)
 says which.
 
-The interface speaks English and German. An [HTTP API](docs/api.md) with keys serves other programs, for example a Stream Deck.
+The interface speaks English, German and Italian. An [HTTP API](docs/api.md) with keys serves other programs, for example a Stream Deck.
 
 <p>
   <img src="docs/images/app-home.png" width="300" alt="The web app on a phone, start page: next prayer, the song that is playing with its controls, favorites and playlists">
   &nbsp;
-  <img src="docs/images/app-listen.png" width="300" alt="The web app on a phone, player: search, playlists, radio stations and live TV">
+  <img src="docs/images/app-listen.png" width="300" alt="The web app on a phone, player: what is playing, below it the search and tabs for playlists, radio, Live TV and the songs played last">
 </p>
 
 The wall display also fits a screen that hangs upright: [the same display in portrait](docs/images/wall-portrait.png).
 
 ## Install
 
-**Raspberry Pi 5:** write the ready-made image to an SSD or card with [Raspberry Pi Imager](https://www.raspberrypi.com/software/), connect
-network, screen and power, and scan the QR code that appears. Imager finds the image through the custom content repository
-`https://lidolee.github.io/pidash/os_list.json`, or takes it as a file from the
-[releases page](https://github.com/lidolee/pidash/releases).
+**Raspberry Pi 5:** write the ready-made image to an SSD or card with [Raspberry Pi Imager](https://www.raspberrypi.com/software/), enter
+your Wi-Fi in the file `wifi.txt` on it or connect a network cable, connect screen and power, and scan the QR code that appears.
+Imager finds the image through the custom content repository `https://lidolee.github.io/pidash/os_list.json`, or takes it as a
+file from the [releases page](https://github.com/lidolee/pidash/releases).
 
 **AlmaLinux or Rocky Linux 10:**
 
@@ -98,5 +98,6 @@ Bug reports, translations and code are welcome: see [CONTRIBUTING.md](CONTRIBUTI
 
 ## License
 
-[GPL-3.0](LICENSE). The packages also contain ffmpeg and yt-dlp; their source code is attached to each
-[release](https://github.com/lidolee/pidash/releases).
+[GPL-3.0](LICENSE). PiDash also contains work of others under their own licenses: ffmpeg and yt-dlp (their source code is attached to each
+[release](https://github.com/lidolee/pidash/releases)), [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0) and fonts under the SIL
+Open Font License, whose texts are next to the fonts in [`web/fonts/`](web/fonts).

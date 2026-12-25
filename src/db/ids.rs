@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use super::now;
 
-/// Maximum length of a newly created slug. With the collision suffix `-<epoch>` (11
-/// characters) every new playlist id stays at 64 characters or fewer.
+/// Maximum length of a newly created slug. With the number that keeps ids apart (`-2`, see
+/// [`super::try_create_playlist`]) every new playlist id stays well below 64 characters.
 pub const MAX_SLUG_LEN: usize = 48;
 
 /// Turns a name into a stable slug of `[a-z0-9-]` that is safe as a file name (at most

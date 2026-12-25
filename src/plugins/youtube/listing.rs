@@ -77,11 +77,9 @@ async fn flat_list(tools: &Tools, url: &str) -> Result<(Vec<FlatEntry>, bool), S
                 .collect();
             if entries.is_empty() {
                 let err = String::from_utf8_lossy(&o.stderr);
-                if tools.gate().report_failure(&err, Purpose::Other) {
-                    return Err(crate::tools::ytgate::Denied::Blocked {
-                        until_ms: tools.gate().blocked_until_ms().unwrap_or(0),
-                    }
-                    .to_string());
+                let blocked = tools.gate().report_failure(&err, Purpose::Other);
+                if let Some(refusal) = tools.gate().closed(Purpose::Other).filter(|_| blocked) {
+                    return Err(refusal.to_string());
                 }
             } else {
                 tools.gate().report_success();

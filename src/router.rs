@@ -2,6 +2,7 @@
 //! in production order.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::{
     extract::{RawQuery, Request},
@@ -15,6 +16,12 @@ use axum::{
 use crate::assets::{asset, extension_updates, versioned_asset};
 use crate::pages::{manifest, page_app, page_index, page_login, page_start};
 use crate::{api, login, start, web, AppState};
+
+/// Every request is aborted after this time. The real protection are the time limits of the
+/// single calls; this one only catches what slips through. They must be shorter, otherwise a
+/// handler that still waits for its answer would be cut off with a 408.
+pub(crate) const REQUEST_LIMIT: Duration = Duration::from_secs(20);
+const _: () = assert!(crate::tools::IN_REQUEST.as_secs() < REQUEST_LIMIT.as_secs());
 
 /// Builds the complete HTTP router.
 ///
@@ -121,19 +128,14 @@ pub(crate) fn router_with(
             state.clone(),
             web::security_headers,
         ))
-        // Safety net: aborts every request after 20 s. The real protection are the per-call
-        // timeouts in linesock/snapctl/lights; this layer only catches what slips through.
-        //
-        // Invariant: it must be longer than the longest legitimate per-call timeout, otherwise
-        // it would cut off a healthy handler with a 408. Whoever adds a per-call timeout of
-        // 20 s or more has to raise this one too.
+        // Safety net ([`REQUEST_LIMIT`]).
         //
         // TimeoutLayer simply drops the handler future and does not undo an entry already made
-        // in `blinking`. That is why the RAII drop guard in api::blink cleans up on every way
-        // out.
+        // in `blinking`. That is why the blink in api::lights::blink releases its group on every
+        // way out.
         .layer(tower_http::timeout::TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
-            std::time::Duration::from_secs(20),
+            REQUEST_LIMIT,
         ))
         // Request logging is outermost, so that every request is recorded with its final status
         // (including 408/421/403 of the inner layers). Only method, path and status/latency:

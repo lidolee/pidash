@@ -12,6 +12,7 @@ FAIL=0
 
 sed -e "s#/usr/libexec/pidash/#$HERE/../../packaging/libexec/#" \
     -e "s#/etc/pidash/audio.conf#$T/audio.conf $(id -u)#" \
+    -e "s#/var/lib/pidash-speaker/speaker.conf#$T/speaker.conf $(id -u)#" \
     -e "s#/usr/bin/snapclient#echo#" "$HERE/../../packaging/libexec/geb-snapclient-run.sh" > "$T/run.sh"
 mkdir "$T/bin"
 printf '#!/bin/sh\ncat "%s/nodes"\n' "$T" > "$T/bin/pw-cli"
@@ -51,6 +52,11 @@ check "nothing configured: the first Bluetooth speaker" "" bluez_output.11_11_11
 check "direct: configured speaker" "$SECOND
 PIDASH_OUTPUT=direct" bluez_output.22_22_22_22_22_22.1 52
 check "direct, nothing configured: sound card, Bluetooth belongs to PiDash" "PIDASH_OUTPUT=direct" alsa_output.hdmi 40
+# Chosen in the web interface: like the address in audio.conf, which wins.
+echo "$SECOND" > "$T/speaker.conf"; chmod 0644 "$T/speaker.conf"
+check "chosen speaker" "PIDASH_BT_MAC=" bluez_output.22_22_22_22_22_22.1 52
+check "set by hand and chosen: the one set by hand" PIDASH_BT_MAC=11:11:11:11:11:11 bluez_output.11_11_11_11_11_11.1 51
+rm "$T/speaker.conf"
 node 40 alsa_output.hdmi > "$T/nodes"
 check "no Bluetooth: sound card" "" alsa_output.hdmi 40
 

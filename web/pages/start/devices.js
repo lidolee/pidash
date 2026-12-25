@@ -5,10 +5,9 @@ import { $, esc } from "../../settings/js/dom.js";
 import { has, loadDevices } from "../../settings/js/devices-state.js";
 import { T } from "../../settings/js/i18n.js";
 import { connectLists } from "../../settings/js/lists.js";
-import { setDone } from "./flow.js";
+import { CHEVRON, setDone } from "./flow.js";
 
 const connected = id => has(deviceOf(id));
-export const CHEVRON = '<svg class="start__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg>';
 
 function draw(){
   $("device-list").innerHTML = CHOICES.map(([id, icon]) => '<button type="button" class="start__row" data-pick="'+id+'"'+(connected(id) && id !== "display" ? " disabled" : "")+'>'+

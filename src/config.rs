@@ -63,7 +63,7 @@ fn check_f64(field: &'static str, v: f64, (lo, hi): (f64, f64)) -> Result<(), Co
     } else {
         Err(ConfigError::Invalid {
             field,
-            reason: format!("{v} (allowed {lo}..={hi})"),
+            reason: format!("{v} (allowed {lo} to {hi})"),
         })
     }
 }
@@ -74,7 +74,7 @@ fn check_i64(field: &'static str, v: i64, (lo, hi): (i64, i64)) -> Result<(), Co
     } else {
         Err(ConfigError::Invalid {
             field,
-            reason: format!("{v} (allowed {lo}..={hi})"),
+            reason: format!("{v} (allowed {lo} to {hi})"),
         })
     }
 }

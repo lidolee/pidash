@@ -1,6 +1,6 @@
 [package]
 name = "pidash"
-version = "0.13.4"
+version = "0.14.0"
 edition = "2021"
 # Minimum toolchain, verified by the CI job `msrv`. The RPM is built with the newer distro
 # Rust of EL10. The code must not use newer language or std features (e.g. `let` chains).
@@ -17,7 +17,6 @@ path = "src/main.rs"
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "process", "io-util"] }
-salah = "0.7.6"
 chrono = "0.4"
 chrono-tz = "0.10"
 # Expands recurring calendar events (RRULE).

@@ -1,8 +1,8 @@
 //! The speaker of the device itself, through PipeWire: the output while no plugin brings another.
 //!
-//! The engine plays on PipeWire's default output. With `PIDASH_BT_MAC` in `/etc/pidash/audio.conf`
-//! the speaker is that Bluetooth speaker: it is made the default as soon as it is there, and
-//! while it is away there is no level to read or set. Without the setting the speaker is whatever
+//! The engine plays on PipeWire's default output. If this device has a Bluetooth speaker
+//! ([`crate::audio::first_speaker`]), it is made the default as soon as it is there, and
+//! while it is away there is no level to read or set. Without one the speaker is whatever
 //! WirePlumber plays on by default; a connected Bluetooth speaker wins over the sound card there.
 //!
 //! The level is the one of that node (`wpctl`), in percent of its full volume. PipeWire does not
@@ -77,22 +77,35 @@ pub(crate) fn taken_over(db: &Db) {
     db::kv_set(db, KV_IN_USE, "0");
 }
 
+type Address = Box<dyn Fn() -> Option<String> + Send + Sync>;
+
 pub(crate) struct Local {
     programs: Programs,
     db: Db,
-    /// Start of the node name of the speaker from `PIDASH_BT_MAC`.
-    bluetooth: Option<String>,
-    /// Serial of the speaker that last got the stored level. Held while a level is read or set,
-    /// so that the watcher never stores a level that a request has just replaced.
-    seen: Mutex<Option<String>>,
+    /// Address of the Bluetooth speaker, in upper case. Asked at every look, because another one can
+    /// be chosen in the web interface at any time.
+    bluetooth: Address,
+    /// The speaker that last got the stored level. Held while a level is read or set, so that the
+    /// watcher never stores a level that a request has just replaced.
+    seen: Mutex<Option<Seen>>,
     /// A level was set here: the watcher looks at once.
     changed: Notify,
 }
 
+/// A speaker that has its level.
+struct Seen {
+    serial: String,
+    /// The engine plays on it: it is the default output, or nobody asked for a certain speaker.
+    routed: bool,
+}
+
 impl Local {
-    /// `mac`: `PIDASH_BT_MAC`, in upper case.
-    pub(crate) fn new(db: Db, mac: Option<&str>) -> Self {
-        Self::with(Programs::default(), db, mac)
+    pub(crate) fn new(db: Db) -> Self {
+        Self::with(
+            Programs::default(),
+            db,
+            Box::new(crate::audio::first_speaker),
+        )
     }
 
     /// For tests that are not about the speaker: no program is ever started.
@@ -101,12 +114,11 @@ impl Local {
         Self::with(
             Programs::fake(std::path::Path::new("/nonexistent")),
             db,
-            None,
+            Box::new(|| None),
         )
     }
 
-    fn with(programs: Programs, db: Db, mac: Option<&str>) -> Self {
-        let bluetooth = mac.map(|m| format!("bluez_output.{}", m.replace(':', "_")));
+    fn with(programs: Programs, db: Db, bluetooth: Address) -> Self {
         Self {
             programs,
             db,
@@ -118,10 +130,11 @@ impl Local {
 
     /// The speaker. Outer `None` = PipeWire does not answer, inner `None` = no speaker.
     async fn speaker(&self) -> Option<Option<Node>> {
-        match &self.bluetooth {
-            Some(start) => {
+        match (self.bluetooth)() {
+            Some(mac) => {
+                let start = format!("bluez_output.{}", mac.replace(':', "_"));
                 let mut all = self.programs.nodes().await?.into_iter();
-                Some(all.find(|n| n.name.starts_with(start)))
+                Some(all.find(|n| n.name.starts_with(&start)))
             }
             None => self.programs.default_sink().await,
         }
@@ -132,15 +145,17 @@ impl Local {
     /// chose it during that announcement. Everyone who asks for the level
     /// comes through here, so that nobody takes what PipeWire gave a new speaker for a choice of
     /// the user. `None` = no speaker, or it does not answer.
-    async fn greeted(&self, seen: &mut Option<String>) -> Option<Level> {
+    async fn greeted(&self, seen: &mut Option<Seen>) -> Option<Level> {
         let Some(node) = self.speaker().await.flatten() else {
             *seen = None;
             return None;
         };
         let mut level = self.programs.level(&node).await?;
-        if seen.as_ref() != Some(&node.serial) {
-            if self.bluetooth.is_some() {
-                let _ = self.programs.ask("wpctl", &["set-default", &node.id]).await;
+        let known = seen.take().filter(|s| s.serial == node.serial);
+        let routed = known.as_ref().is_some_and(|s| s.routed) || self.make_default(&node).await;
+        if known.is_none() {
+            if !routed {
+                tracing::warn!(speaker = %node.label, "local speaker: not the default output yet, retrying");
             }
             let own = stored(&self.db);
             let by_hand = own.is_some_and(|own| !duck::returns_to(&self.db, own));
@@ -155,9 +170,19 @@ impl Local {
                 tracing::info!(speaker = %node.label, ?wanted, was = ?level, "local speaker: level set again");
                 level = wanted;
             }
-            *seen = Some(node.serial);
         }
+        *seen = Some(Seen {
+            serial: node.serial,
+            routed,
+        });
         Some(level)
+    }
+
+    /// Makes the Bluetooth speaker of this device the default output, where the engine plays. If that
+    /// fails the speaker is there and silent, so whoever looks at it next tries again.
+    async fn make_default(&self, node: &Node) -> bool {
+        let order = ["set-default", &node.id];
+        (self.bluetooth)().is_none() || self.programs.ask("wpctl", &order).await.is_some()
     }
 
     /// Looks at the speaker once: a new one gets its level, a known one tells its own, and that is
@@ -289,7 +314,7 @@ id=$2; [ "$id" = @DEFAULT_AUDIO_SINK@ ] && id=$(cat $at/default)
 case $1 in
   inspect) awk -v id="$id" '$1 == "id" {{ on = ($2 == id ",") }} on' $at/nodes ;;
   get-volume) cat $at/level.$id 2>/dev/null || echo "Node '$id' not found" ;;
-  set-default) echo "default $id" >> $at/log; echo $id > $at/default ;;
+  set-default) [ ! -e $at/busy ] || exit 1; echo "default $id" >> $at/log; echo $id > $at/default ;;
   set-volume)
     [ -e $at/level.$id ] && [ ! -e $at/stuck ] || exit 3
     echo "volume $id $3" >> $at/log
@@ -346,6 +371,14 @@ esac
             }
         }
 
+        /// WirePlumber does not take another default output.
+        fn busy(&self, busy: bool) {
+            match busy {
+                true => std::fs::write(self.file("busy"), "").unwrap(),
+                false => std::fs::remove_file(self.file("busy")).unwrap(),
+            }
+        }
+
         /// Every call of `wpctl` takes this many seconds.
         pub(crate) fn slow(&self, secs: &str) {
             std::fs::write(self.file("slow"), secs).unwrap();
@@ -359,7 +392,8 @@ esac
         }
 
         pub(crate) fn local(&self, db: &Db, mac: Option<&str>) -> Local {
-            Local::with(self.programs(), db.clone(), mac)
+            let mac = mac.map(String::from);
+            Local::with(self.programs(), db.clone(), Box::new(move || mac.clone()))
         }
     }
 
@@ -458,6 +492,27 @@ esac
         let again = fake.local(&db, Some(MAC));
         again.prepare().await;
         assert_eq!(again.level().await, l(30, false));
+    }
+
+    /// Not the default output, the speaker would stay silent: tried again until it is. Its level
+    /// does not wait for that, and a change on the speaker itself is not undone by it.
+    #[tokio::test]
+    async fn a_speaker_that_is_not_the_default_yet_is_made_it_later() {
+        let (fake, db) = (Fake::new(), db::open_in_memory());
+        store(&db, l(30, false).unwrap());
+        fake.nodes(&[(42, 58, BOX, "Volume: 0.80")]);
+        let local = fake.local(&db, Some(MAC));
+        fake.busy(true);
+        assert_eq!(local.look().await, l(30, false));
+        assert_eq!(fake.log(), "volume 42 0.30, mute 42 0");
+        fake.nodes(&[(42, 58, BOX, "Volume: 0.45")]);
+        assert_eq!(local.look().await, l(45, false));
+        assert_eq!((fake.log(), stored(&db)), (String::new(), l(45, false)));
+        fake.busy(false);
+        assert_eq!(local.look().await, l(45, false));
+        assert_eq!(fake.log(), "default 42");
+        local.look().await;
+        assert_eq!(fake.log(), "", "once");
     }
 
     /// The rule for a switch of the output: whoever goes says with which level the local speaker

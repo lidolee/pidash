@@ -123,6 +123,10 @@ trait Speaker {
         None
     }
     fn set(&self, level: Level) -> impl Future<Output = bool> + Send;
+    /// The engine is this far ahead of what is heard.
+    fn delay(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 /// A speaker of the output; `first` = the one the volume control of the interface moves.
@@ -159,6 +163,9 @@ impl Speaker for Out {
         }
         self.output.set_level(l).await
     }
+    fn delay(&self) -> Duration {
+        Duration::from_millis(self.output.delay_ms().try_into().unwrap_or_default())
+    }
 }
 
 struct Duck<S> {
@@ -172,6 +179,9 @@ struct Duck<S> {
     applied: bool,
     /// Level before the change; `Some` = still has to be restored.
     before: Option<Level>,
+    /// Has the speaker not done as asked, and was that logged? One that is switched off would
+    /// otherwise fill the log all day.
+    failing: bool,
 }
 
 impl<S: Speaker> Duck<S> {
@@ -188,6 +198,7 @@ impl<S: Speaker> Duck<S> {
             active: false,
             applied: false,
             before,
+            failing: false,
             db,
         }
     }
@@ -218,11 +229,7 @@ impl<S: Speaker> Duck<S> {
             return;
         }
         let Some(current) = self.speaker.get().await else {
-            // An additional speaker may be off without a warning every 5 s.
-            if self.id.is_empty() {
-                tracing::warn!(active = self.active, "btduck: speaker not reachable");
-            }
-            return;
+            return self.failed("not reachable");
         };
         if self.active {
             // If a restore is still outstanding, the level remembered there is the real original,
@@ -235,8 +242,9 @@ impl<S: Speaker> Duck<S> {
                 .unwrap_or(current);
             self.remember(before);
             self.applied = self.speaker.set(DUCKED).await;
-            if !self.applied {
-                tracing::warn!("btduck: could not set the prayer volume, retrying");
+            match self.applied {
+                true => self.failing = false,
+                false => self.failed("could not set the prayer volume"),
             }
         } else if let Some(before) = self.before {
             let done = match after_duck(current, before) {
@@ -245,12 +253,25 @@ impl<S: Speaker> Duck<S> {
             };
             if done {
                 self.before = None;
+                self.failing = false;
                 self.save(KV_ACTIVE, "0");
                 tracing::info!(?before, ?current, "btduck: prayer over, volume restored");
             } else {
-                tracing::warn!("btduck: could not restore the volume, retrying");
+                self.failed("could not restore the volume");
             }
         }
+    }
+
+    /// Logs that the speaker did not do as asked, once until it does. A further speaker may be off.
+    fn failed(&mut self, what: &str) {
+        if self.fails_now() && self.id.is_empty() {
+            tracing::warn!(active = self.active, "btduck: {what}, retrying");
+        }
+    }
+
+    /// Notes a failure; `true` if everything worked before it.
+    fn fails_now(&mut self) -> bool {
+        !std::mem::replace(&mut self.failing, true)
     }
 
     fn remember(&mut self, l: Level) {
@@ -352,17 +373,30 @@ async fn run_with<S: Speaker>(
     retry.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let deadman = tokio::time::sleep(DEADMAN);
     tokio::pin!(deadman);
+    // The announcement is over for the engine, but its last second is still to be heard.
+    let mut heard_until = None;
     loop {
         tokio::select! {
             sig = rx.recv() => match sig {
                 Some(on) => {
                     deadman.as_mut().reset(Instant::now() + DEADMAN);
                     follow(&mut duck);
-                    duck.signal(on).await;
+                    let delay = duck.first.speaker.delay();
+                    let rest = !on && duck.first.active && !delay.is_zero();
+                    heard_until = rest.then(|| Instant::now() + delay);
+                    if heard_until.is_none() {
+                        duck.signal(on).await;
+                    }
                 }
                 // Engine gone: restore once; otherwise the next start repairs it.
                 None => return duck.signal(false).await,
             },
+            _ = tokio::time::sleep_until(heard_until.unwrap_or_else(Instant::now)),
+                if heard_until.is_some() =>
+            {
+                heard_until = None;
+                duck.signal(false).await;
+            }
             _ = retry.tick(), if duck.pending() => duck.step().await,
             _ = &mut deadman, if duck.first.active => {
                 tracing::warn!("btduck: no heartbeat from the engine, restoring the volume");
@@ -1005,4 +1039,57 @@ off again:  | 0 50 0
 374 s retry: get 70, set 35m | 0 35 1
 376 s on, then the engine ends: get 35m, set 70, get 70, set 35m | 0 35 1
 ";
+
+    /// A speaker behind a buffer of one second.
+    #[derive(Clone)]
+    struct Behind(Fake);
+
+    impl Speaker for Behind {
+        fn get(&self) -> impl Future<Output = Option<Level>> + Send {
+            self.0.get()
+        }
+        fn set(&self, level: Level) -> impl Future<Output = bool> + Send {
+            self.0.set(level)
+        }
+        fn delay(&self) -> Duration {
+            Duration::from_secs(1)
+        }
+    }
+
+    /// When the engine is done, the last second is still on its way: the level goes back after
+    /// it. Not if the next announcement begins meanwhile.
+    #[tokio::test(start_paused = true)]
+    async fn the_last_second_is_heard_too() {
+        let (db, spk) = (db::open_in_memory(), Fake::new(l(35, true)));
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let never = |_: &str| -> Behind { unreachable!("no further speaker") };
+        let task = tokio::spawn(run_with(db, rx, Behind(spk.clone()), |_| Vec::new(), never));
+        let wait = |ms| tokio::time::sleep(Duration::from_millis(ms));
+        tx.send(true).unwrap();
+        wait(100).await;
+        assert_eq!(spk.level(), DUCKED);
+        tx.send(false).unwrap();
+        wait(900).await;
+        assert_eq!(spk.level(), DUCKED, "still to be heard");
+        tx.send(true).unwrap();
+        wait(3000).await;
+        assert_eq!(spk.level(), DUCKED, "the next one");
+        tx.send(false).unwrap();
+        wait(1100).await;
+        assert_eq!(spk.level(), l(35, true));
+        task.abort();
+    }
+
+    /// A speaker that is off is tried every few seconds, but said once.
+    #[tokio::test]
+    async fn an_unreachable_speaker_does_not_fill_the_log() {
+        let (mut d, spk, _) = duck(l(35, false));
+        spk.works(false, false);
+        d.signal(true).await;
+        d.step().await;
+        assert!(!d.fails_now(), "said already");
+        spk.works(true, true);
+        d.step().await;
+        assert!(d.fails_now(), "it had worked in between");
+    }
 }

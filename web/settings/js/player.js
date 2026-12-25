@@ -3,7 +3,7 @@
    single songs, keyboard shortcuts. The lists learn about it only through lists.js. */
 import { T } from "./i18n.js";
 import { $, fillRange, esc } from "./dom.js";
-import { fmtDur, ytThumb } from "./format.js";
+import { fmtDur, named, ytThumb } from "./format.js";
 import { api } from "./api.js";
 import { every } from "./tick.js";
 import { state, seekState, FAV_ID } from "./state.js";
@@ -11,7 +11,8 @@ import { SVG_PLAY, SVG_PAUSE, LI } from "./icons.js";
 import { radioLogo } from "./sources.js";
 import { sr, sunriseOpen, sunriseTitle, sunriseStatus, sendSunrise, pauseSunrise, closeSunrise } from "./sunrise-state.js";
 import { DUR_CACHE, PENDING_T, wantsTitle, displayTitle, fetchTitle, ytPicture } from "./titles.js";
-import { loadAmbient, setAmbient, syncToggles, cancelPolls, paintSourceName, nameSource } from "./ambient.js";
+import { loadAmbient, setAmbient, syncToggles, PLAYER_POLLS, paintSourceName, nameSource } from "./ambient.js";
+import { showThenSend } from "./optimistic.js";
 import { lists, connectLists } from "./lists.js";
 import { onQueueRev, onStopAfter } from "./queue.js";
 import { rowState } from "./tv.js";
@@ -27,7 +28,8 @@ function paintPlayState(){
     b.setAttribute("aria-label", b.title);
   }
   const np = state.np;
-  $("np-sub").textContent = tv ? sunriseStatus() : np.event ? (paused ? T.callToPrayer : T.callContinues)
+  // Until the first answer the line keeps its place (app.html).
+  if (tv || np.source !== undefined) $("np-sub").textContent = tv ? sunriseStatus() : np.event ? (paused ? T.callToPrayer : T.callContinues)
     : np.stalled && !paused ? T.reconnecting
     : np.livetv && !np.livetv.hls_url && !paused ? rowState(np.livetv.id).text
     : np.track != null && np.tracks != null ? T.track({ n: np.track, all: np.tracks }) : "";
@@ -37,33 +39,23 @@ const repaint = () => { paintPlayState(); lists.paint(); };
 /** Optimistic pause/resume; reverts on error (toast from transport). */
 export async function setPaused(paused){
   if (sunriseOpen()){ pauseSunrise(paused); return; }
-  const was = !!state.np.paused;
-  cancelPolls();
-  state.np.paused = paused; repaint();
-  if (!(await transport(paused ? "pause" : "play"))){ state.np.paused = was; repaint(); return; }
-  loadNowPlaying();
+  if (await showThenSend([[state.np, { paused }]], { paint: repaint, polls: PLAYER_POLLS, send: () => transport(paused ? "pause" : "play") }))
+    loadNowPlaying();
 }
 const togglePaused = () => setPaused(!(sunriseOpen() ? sr : state.np).paused);
 /** Switch the source (playlist/radio/local): show it at once as current and playing. */
 export async function playSource(id){
-  const prevSrc = state.amb.source, prevPaused = !!state.np.paused;
-  cancelPolls();
-  state.amb.source = id; state.np.paused = false;
-  repaint();
-  if (!(await setAmbient({source:id}))){
-    state.amb.source = prevSrc; state.np.paused = prevPaused;
-    repaint();
-    return;
-  }
+  if (!(await showThenSend([[state.amb, { source: id }], [state.np, { paused: false }]],
+    { paint: repaint, polls: PLAYER_POLLS, send: () => setAmbient({ source: id }) }))) return;
   // A playlist brings its own shuffle/repeat -> reload the player state.
   await loadAmbient(); syncToggles();
   lists.reload(); loadNowPlaying();
 }
 /** Play, pause or resume for the row of a source; the clicks are in player-clicks.js. */
-export function sourceButton(id, current, playing, label = T.play){
+export function sourceButton(id, current, playing, name){
   return playing
-    ? '<button type="button" class="btn btn--icon pl-play" data-pl-pause="'+esc(id)+'" title="'+T.pause+'" aria-label="'+T.pause+'">'+SVG_PAUSE+'</button>'
-    : '<button type="button" class="btn btn--icon pl-play" data-'+(current ? 'pl-resume' : 'play-src')+'="'+esc(id)+'" title="'+T.play+'" aria-label="'+esc(label)+'">'+SVG_PLAY+'</button>';
+    ? '<button type="button" class="btn btn--icon pl-play" data-pl-pause="'+esc(id)+'" title="'+T.pause+'" aria-label="'+esc(named(T.pause, name))+'">'+SVG_PAUSE+'</button>'
+    : '<button type="button" class="btn btn--icon pl-play" data-'+(current ? 'pl-resume' : 'play-src')+'="'+esc(id)+'" title="'+T.play+'" aria-label="'+esc(named(T.play, name))+'">'+SVG_PLAY+'</button>';
 }
 /** Play the song of a row (playlist, favorites, history, search, preview in the player). */
 export async function playTrack(row){
@@ -148,6 +140,7 @@ function paintFrame(){
   }
   $("np-seekwrap").style.visibility = !tv && seekState.dur > 0 ? "" : "hidden";
   for (const id of ["np-prev", "np-next"]) $(id).disabled = tv || isRadio() || !!state.np.livetv;
+  $("np-sleep-end").hidden = isRadio() || !!state.np.livetv;   // no end to wait for
   renderSeek();
 }
 /** Sunrise TV opened or closed, or something else is on. */
@@ -172,10 +165,8 @@ function renderSeek(){
 }
 /** Seek at once; if the command fails, the old position continues. */
 async function seekTo(target){
-  const prev = { pos: seekState.pos, at: seekState.at };
-  Object.assign(seekState, { pos: target, at: Date.now() }); renderSeek();
-  if (await transport("seek", { position: target }, T.what.seek)) loadNowPlaying();
-  else { Object.assign(seekState, prev); renderSeek(); }
+  if (await showThenSend([[seekState, { pos: target, at: Date.now() }]], { paint: renderSeek, send: () => transport("seek", { position: target }, T.what.seek) }))
+    loadNowPlaying();
 }
 
 /** Transport command; true on success, otherwise a toast (the caller reverts the optimistic change). */
@@ -187,10 +178,8 @@ async function transport(action, extra, what){
 }
 /** Prev/next: position to 0 at once (a new title starts), back on error; then fetch the state. */
 async function skip(action){
-  const prev = { pos: seekState.pos, at: seekState.at };
-  Object.assign(seekState, { pos: 0, at: Date.now() }); renderSeek();
-  if (!(await transport(action))){ Object.assign(seekState, prev); renderSeek(); return; }
-  setTimeout(loadNowPlaying, 700);   // the engine switches asynchronously; usually the event arrives first
+  if (await showThenSend([[seekState, { pos: 0, at: Date.now() }]], { paint: renderSeek, send: () => transport(action) }))
+    setTimeout(loadNowPlaying, 700);   // the engine switches asynchronously; usually the event arrives first
 }
 
 /* Keyboard shortcuts (everywhere except in input fields and on controls): Space = play/pause,
@@ -221,17 +210,13 @@ export function initPlayer(){
   for (const id of ["np-play", "mp-play"]) $(id).addEventListener("click", togglePaused);
   $("np-stop").addEventListener("click", stopAll);
   $("np-shuffle").addEventListener("click", async ()=>{
-    const prev = !!state.amb.shuffle;
-    cancelPolls();
-    state.amb.shuffle = !prev; syncToggles();
-    if (!(await setAmbient({shuffle: !prev}, T.what.shuffle))){ state.amb.shuffle = prev; syncToggles(); return; }
-    lists.reload();   // the backend also saves it in the current playlist
+    const change = { shuffle: !state.amb.shuffle };
+    if (await showThenSend([[state.amb, change]], { paint: syncToggles, polls: PLAYER_POLLS, send: () => setAmbient(change, T.what.shuffle) }))
+      lists.reload();   // the backend also saves it in the current playlist
   });
   $("np-loop").addEventListener("click", async ()=>{
-    const prev = !!state.amb.loop;
-    cancelPolls();
-    state.amb.loop = !prev; syncToggles();
-    if (!(await transport("loop", { on: !prev }, T.what.repeat))){ state.amb.loop = prev; syncToggles(); return; }
+    const loop = !state.amb.loop;
+    if (!(await showThenSend([[state.amb, { loop }]], { paint: syncToggles, polls: PLAYER_POLLS, send: () => transport("loop", { on: loop }, T.what.repeat) }))) return;
     await loadAmbient(); syncToggles();
     lists.reload();
   });

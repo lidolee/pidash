@@ -5,7 +5,7 @@
 import { T } from "./i18n.js";
 import { $, esc } from "./dom.js";
 import { api } from "./api.js";
-import { showLoadError } from "./load-error.js";
+import { failedLoad } from "./load-error.js";
 import { useAccent } from "../../pages/look.js";
 
 const URL = "/api/v1/appearance";
@@ -46,8 +46,11 @@ function render(rleud){
     Object.entries(fonts).filter(([id]) => id !== "rleud" || rleud).map(([id, name]) => card(where, id, name)).join("") + "</div>").join("") +
     '<p class="st-hint">' + esc(T.look.hint) + "</p>";
 }
-/** State from the server, chosen here or on another device. */
+let applied = null;   // the state that applies on the device
+/** State from the server, chosen here or on another device: the page itself follows it too. */
 function mark(d){
+  applied = d;
+  useAccent(d.accent);
   for (const where in CHOICES){
     const el = document.querySelector('input[name="font-' + where + '"][value="' + d[where] + '"]');
     if (el) el.checked = true;
@@ -63,19 +66,20 @@ export async function loadAppearance(){
     render(d.rleud);
     mark(d);
   } catch(e){
-    if (e.aborted) return;
-    showLoadError($("appearance-fonts"), "appearance", T.load.fonts, loadAppearance);
-    return false;
+    const box = $("appearance-fonts");
+    return failedLoad(e, !!box.querySelector(".colors"), box, "appearance", T.load.fonts, loadAppearance);
   }
 }
 
-export function initAppearance(){
+export function init(){
   addEventListener("pidash:appearance", e => mark(e.detail));
   $("appearance-fonts").addEventListener("change", async e => {
     const { name, value } = e.target;
     if (name === "accent"){ useAccent(value); markColor(value); }   // at once
     api.cancel("appearance");
     const r = await api.mutate(T.what.font, "POST", URL + "?actor=manual", { [name.replace("font-", "")]: value });
-    if (!r.ok) loadAppearance();   // back to what applies
+    if (r.ok){ if (applied) applied = { ...applied, [name.replace("font-", "")]: value }; return; }
+    if (applied) mark(applied);   // back to what applies, even if the device does not answer now
+    loadAppearance();
   });
 }

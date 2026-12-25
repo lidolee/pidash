@@ -1,36 +1,10 @@
 // Settings modules on a disturbed network: timeouts in api.js, release of the audio elements in
 // titles.js. The real modules run against a fake with a controlled clock (no waiting, no network).
 
+import { Call, eq, FakeClock, hangingFetch, setGlobals } from "./fakes.ts";
 import "./texts.ts"; // loads the English texts
 
-type Timer = { at: number; fn: () => void };
-let now = 0;
-let nextId = 1;
-const timers = new Map<number, Timer>();
-
-/** Advances the clock; due timers run in order, with microtasks in between. */
-async function advance(ms: number) {
-  const end = now + ms;
-  await settle();
-  while (true) {
-    const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) =>
-      a[1].at - b[1].at
-    )[0];
-    if (!due) break;
-    timers.delete(due[0]);
-    now = due[1].at;
-    due[1].fn();
-    await settle();
-  }
-  now = end;
-}
-async function settle() {
-  for (let i = 0; i < 30; i++) await Promise.resolve();
-}
-
-function setGlobal(name: string, value: unknown) {
-  Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
-}
+const clock = new FakeClock();
 
 /** Fake element: enough for a toast and the null checks of the modules. */
 function element() {
@@ -43,70 +17,61 @@ function element() {
   };
 }
 
-setGlobal("setTimeout", (fn: () => void, ms = 0) => {
-  timers.set(nextId, { at: now + ms, fn });
-  return nextId++;
-});
-setGlobal("clearTimeout", (id: number) => timers.delete(id));
-setGlobal("setInterval", () => 0);
-Date.now = () => now;
-setGlobal("document", {
-  hidden: true,
-  documentElement: { dataset: {} },   // every plugin on
-  body: { appendChild() {}, insertBefore() {} },
-  getElementById: () => null,
-  querySelector: () => null,
-  querySelectorAll: () => [],
-  createElement: element,
-  addEventListener() {},
+Date.now = () => clock.now;
+setGlobals({
+  setTimeout: clock.setTimeout,
+  clearTimeout: clock.clear,
+  setInterval: () => 0,
+  document: {
+    hidden: true,
+    documentElement: { dataset: {} },   // every plugin on
+    body: { appendChild() {}, insertBefore() {} },
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: element,
+    addEventListener() {},
+  },
 });
 
-type Init = { method: string; signal: AbortSignal };
-/** Never answers; only ends on abort (like a hanging connection). */
-function hangingFetch(_url: string, init: Init): Promise<Response> {
-  return new Promise((_ok, fail) => {
-    init.signal?.addEventListener("abort", () => fail(new DOMException("x", "AbortError")));
-  });
-}
+type Init = { signal: AbortSignal };
+/** The next requests are answered by this. */
+const serve = (fetch: unknown) => setGlobals({ fetch });
+/** Never answers; a request only ends when it is aborted. */
+const calls: Call[] = [], hangs = hangingFetch(calls);
 
 const JS = "../../web/settings/js/";
 const { api } = await import(JS + "api.js");
 const { fetchDuration } = await import(JS + "titles.js");
 
-function eq(a: unknown, b: unknown, msg: string) {
-  if (JSON.stringify(a) !== JSON.stringify(b)) {
-    throw new Error(`${msg}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
-  }
-}
-
 Deno.test("api: a hanging mutation ends and releases pending()", async () => {
-  setGlobal("fetch", hangingFetch);
+  serve(hangs);
   let result: { ok: boolean; error?: { aborted: boolean } } | null = null;
   api.mutate("Test", "POST", "/x", {}).then((r: typeof result) => (result = r));
-  await advance(20_000); // server timeout: nothing may be aborted yet
+  await clock.advance(20_000); // server timeout: nothing may be aborted yet
   eq([result, api.pending()], [null, 1], "after 20 s");
-  await advance(15_000);
+  await clock.advance(15_000);
   eq(api.pending(), 0, "pending after the timeout");
   eq([result!.ok, result!.error!.aborted], [false, false], "result");
 });
 
 Deno.test("api: a late answer within the server timeout succeeds", async () => {
-  setGlobal("fetch", (_u: string, init: Init) =>
+  serve((_u: string, init: Init) =>
     new Promise((ok, fail) => {
       init.signal?.addEventListener("abort", () => fail(new DOMException("x", "AbortError")));
       setTimeout(() => ok(new Response('{"a":1}')), 24_000);
     }));
   let data: unknown = null;
   api.get("/x").then((d: unknown) => (data = d));
-  await advance(24_000);
+  await clock.advance(24_000);
   eq(data, { a: 1 }, "answer");
-  eq(timers.size, 0, "timeout timer cleared");
+  eq(clock.pending, 0, "timeout timer cleared");
 });
 
 Deno.test("api: queued requests get more time per connection round", async () => {
   // 20 lights, 4 at a time, 19 s each: the last answer only arrives after 95 s.
   let slot = 0;
-  setGlobal("fetch", (_u: string, init: Init) => {
+  serve((_u: string, init: Init) => {
     const at = (Math.floor(slot++ / 4) + 1) * 19_000;
     return new Promise((ok, fail) => {
       init.signal?.addEventListener("abort", () => fail(new DOMException("x", "AbortError")));
@@ -116,12 +81,12 @@ Deno.test("api: queued requests get more time per connection round", async () =>
   let done: { ok: boolean }[] = [];
   Promise.all(Array.from({ length: 20 }, () => api.mutate("Light", "POST", "/l", {})))
     .then((r) => (done = r));
-  await advance(100_000);
+  await clock.advance(100_000);
   eq(done.filter((r) => r.ok).length, 20, "successful lights");
 });
 
 Deno.test("api: a hanging response body times out too", async () => {
-  setGlobal("fetch", (_u: string, init: Init) =>
+  serve((_u: string, init: Init) =>
     Promise.resolve({
       ok: true,
       text: () =>
@@ -131,17 +96,17 @@ Deno.test("api: a hanging response body times out too", async () => {
     }));
   let status: number | null = null;
   api.get("/x").catch((e: { status: number }) => (status = e.status));
-  await advance(61_000);
+  await clock.advance(61_000);
   eq(status, 0, "error status");
 });
 
 Deno.test("api: a superseded request stays 'aborted' (not a network error)", async () => {
-  setGlobal("fetch", hangingFetch);
+  serve(hangs);
   const seen: boolean[] = [];
   const note = (e: { aborted: boolean }) => seen.push(e.aborted);
   api.getLatest("k", "/x").catch(note);
   api.getLatest("k", "/x").catch(note);
-  await advance(35_000);
+  await clock.advance(35_000);
   eq(seen, [true, false], "aborted flag");
 });
 
@@ -149,7 +114,7 @@ Deno.test("titles: the audio element is released after success, error and timeou
   const log: string[] = [];
   // deno-lint-ignore no-explicit-any
   let last: any;
-  setGlobal("Audio", class {
+  setGlobals({ Audio: class {
     duration = 12.4;
     on: Record<string, () => void> = {};
     constructor() {
@@ -164,14 +129,14 @@ Deno.test("titles: the audio element is released after success, error and timeou
     load() {
       log.push("load");
     }
-  });
+  } });
   const got: unknown[] = [];
   fetchDuration("p", "a.mp3", "a").then((d: unknown) => got.push(d));
   last.on.loadedmetadata();
   fetchDuration("p", "b.mp3", "b").then((d: unknown) => got.push(d));
   last.on.error();
   fetchDuration("p", "c.mp3", "c").then((d: unknown) => got.push(d));
-  await advance(61_000);
+  await clock.advance(61_000);
   eq(got, [12, null, null], "durations");
   eq(log, ["-src", "load", "-src", "load", "-src", "load"], "releases");
 });
@@ -179,14 +144,14 @@ Deno.test("titles: the audio element is released after success, error and timeou
 Deno.test("history: old German and new English values appear in English, errors are marked", async () => {
   const { loadHistory } = await import(JS + "history.js");
   // dom.js escapes through an element: the text itself is enough here.
-  setGlobal("document", {
+  setGlobals({ document: {
     getElementById: (id: string) => boxes[id],
     createElement: () => ({
       set textContent(v: string) {
         (this as { innerHTML?: string }).innerHTML = v;
       },
     }),
-  });
+  } });
   const none = { dataset: {}, querySelector: () => null, querySelectorAll: () => [], contains: () => false };
   const boxes: Record<string, { value: string; innerHTML: string; open?: boolean }> = {
     history: { value: "", innerHTML: "", open: true },
@@ -219,7 +184,7 @@ Deno.test("history: old German and new English values appear in English, errors 
     row("ambient_source", "radio:srf1", "ok"),
     row("quelle", "radio:srf1", "ok"),
   ];
-  setGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify(rows))));
+  serve(() => Promise.resolve(new Response(JSON.stringify(rows))));
   await loadHistory();
   const cells = [...boxes.hist.innerHTML.matchAll(
     /class="a">([^<]*)<\/span>(?:<span class="d">([^<]*)<\/span>)?.*?class="hist-result( bad)?">([^<]*)</g,

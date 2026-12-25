@@ -82,6 +82,7 @@ python3 -m py_compile scripts/*.py packaging/libexec/*.py
 git ls-files -z 'scripts/*.js' | xargs -0 -r -n1 node --check
 bash .github/scripts/tests/test-cargo-deps-hash.sh
 bash .github/scripts/tests/test-check-artifact.sh
+bash .github/scripts/tests/test-rpm-proof-needed.sh
 ```
 
 **If you touch the documentation** (`docs/`, `SECURITY.md`, `CONTRIBUTING.md`). This builds the pages and checks every
@@ -97,7 +98,11 @@ bash .github/scripts/build-docs.sh /tmp/pidash-docs
 ```sh
 sh tests/packaging/test-audio-conf.sh
 sh tests/packaging/test-snapclient-run.sh
+sh tests/packaging/test-geb-route.sh
+bash tests/packaging/test-speaker-helper.sh
+bash tests/packaging/test-plugins-helper.sh
 bash tests/packaging/test-boot-access.sh
+bash tests/packaging/test-wifi.sh
 bash tests/packaging/test-update.sh
 bash tests/packaging/test-site-packages.sh
 bash tests/packaging/test-image-setup.sh
@@ -120,5 +125,5 @@ Removing a secret in a later commit does not help: it must never be committed.
 - Code, comments, commit messages and documentation are in English.
 - Comments explain a reason, a limit or a hardware quirk, not what the code already says.
 - New dependencies need a good reason.
-- Visible texts exist in English and German, see [docs/i18n.md](docs/i18n.md). If you do not speak German, say so in the pull request.
+- Visible texts exist in English, German and Italian, see [docs/i18n.md](docs/i18n.md). If you do not speak one of them, say so in the pull request.
 - Never commit secrets or private data. Use examples such as `192.0.2.10`, `wall-1` and "Living room".

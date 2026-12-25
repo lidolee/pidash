@@ -44,12 +44,15 @@
     --canvas-default:#ffffff;--canvas-subtle:#f6f8fa;--canvas-inset:#eef1f4;
     --border-default:#d1d9e0;--border-muted:#e2e6ea;
     --fg-default:#1f2328;--fg-muted:#59636e;--fg-subtle:#818b96;
+    --select-arrow:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2359636e' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>");
   }
   /* 3) Dark (and without a chosen theme): surfaces, borders and text come from base.css. */
   :root[data-theme=dark],:root:not([data-theme]){
     --accent-fill:#e6edf3;--accent-fg:rgb(36 38 42);
     --accent-emphasis:var(--accent-fill);--accent-subtle:rgba(230,237,243,.1);
+    --danger-fg:#ff6b62;                    /* lighter than in base.css: 4.5:1 on --canvas-subtle too */
     --accent-ink:var(--accent-fill);        /* accent text */
+    --select-arrow:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2398a2b2' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>");
   }
 
   /* 4) A chosen color (--pick, src/appearance.rs) replaces the anthracite. Only hue and strength are
@@ -110,8 +113,8 @@
   .gh-header{background:var(--canvas-default);flex:0 0 auto}
   .gh-nav{flex:0 0 auto;background:var(--canvas-default);border-bottom-color:var(--border-default)}
   .gh-header__inner{padding:0 16px}
-  /* German / English (js/lang.js) */
-  select.lang{flex:none;width:auto;padding-left:var(--sp-2);font-size:var(--fs-sm);font-weight:700}
+  /* Language, as its code (js/lang.js) */
+  select.lang{flex:none;text-transform:uppercase;width:auto;padding-left:var(--sp-2);font-size:var(--fs-sm);font-weight:700}
   .gh-header .theme-toggle{width:var(--ctrl-h);height:var(--ctrl-h)}
 
   /* ---- State of the device (problems.js): dot with text, expanded the open issues ---- */
@@ -120,8 +123,8 @@
   .pd-status summary{list-style:none;cursor:pointer;min-height:var(--ctrl-h);box-sizing:border-box}
   .pd-status summary::-webkit-details-marker{display:none}
   .gh-apistatus.is-online .gh-apistatus__dot{animation:none}   /* still as long as nothing is wrong */
-  @media (max-width:767px){   /* base.css hides it there. It says "API" there, the color tells the state: more has no room next to the volume. */
-    .gh-header__right .gh-apistatus{display:inline-flex;height:36px;min-height:0;padding:0 var(--sp-3)}
+  @media (max-width:767px){   /* base.css hides it there. It says "Status", the color tells the state: more has no room next to the volume. */
+    .gh-header__right .gh-apistatus{display:inline-flex;height:var(--ctrl-h);min-height:0;padding:0 var(--sp-3)}
     .gh-apistatus .pd-status__label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}   /* screen readers still read it */
     .gh-apistatus .pd-status__api{display:inline;font-weight:700}
     .gh-apistatus.is-online .pd-status__api{color:var(--success-fg)}
@@ -161,8 +164,8 @@
     .gh-header .theme-toggle{display:none}
     .gh-header .lang{padding-right:var(--sp-2);background-image:none}   /* no arrow: room for the logo */
     .gh-header__right{gap:var(--sp-1)}
-    .gh-header__right .gh-apistatus{padding:0 var(--sp-2);letter-spacing:0;white-space:nowrap}
-    .gh-header .pd-burger{display:inline-flex;width:36px;height:36px;margin-right:-4px;color:var(--header-fg)}
+    .gh-header__right .gh-apistatus{padding:0 var(--sp-2);gap:var(--sp-1);letter-spacing:0;text-transform:none;white-space:nowrap}
+    .gh-header .pd-burger{display:inline-flex;width:var(--ctrl-h);height:var(--ctrl-h);margin-right:-4px;color:var(--header-fg)}
     .gh-nav{position:fixed;z-index:1000;top:56px;left:0;right:0;max-height:calc(100dvh - 56px);overflow-y:auto;padding:var(--sp-2);
       background:var(--canvas-default);border-bottom:1px solid var(--border-default);box-shadow:var(--shadow-pop)}
     .gh-nav.is-open{display:block}
@@ -250,7 +253,7 @@
   /* ---- Tabs (tabs.js) ---- */
   /* One line on every width: what does not fit is reached by scrolling the row, the cut-off tab at
      the edge shows that there is more. */
-  .tabs{display:flex;gap:var(--sp-1);margin:0 0 var(--sp-5);overflow-x:auto;scrollbar-width:none;
+  .tabs{display:flex;gap:var(--sp-1);min-height:44px;margin:0 0 var(--sp-5);overflow-x:auto;scrollbar-width:none;
     box-shadow:inset 0 -1px 0 var(--border-default)}
   .tabs::-webkit-scrollbar{display:none}
   .tabs[hidden]{display:none}
@@ -300,7 +303,7 @@
     cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-2);white-space:nowrap;
     flex:0 0 auto;transition:background .12s,border-color .12s,color .12s}
   .btn:hover{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--accent-fg);text-decoration:none;filter:none}
-  .btn[disabled]{opacity:.5;cursor:default}
+  .btn:is([disabled],[aria-disabled=true]){opacity:.5;cursor:default}
   .btn--sm{padding:1px var(--sp-3) 0}
   .btn--primary,.btn--accent{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--accent-fg)}
   .btn--primary:hover,.btn--accent:hover{background:color-mix(in srgb,var(--accent-fill) 86%,var(--accent-fg));color:var(--accent-fg)}
@@ -328,7 +331,7 @@
   .pl-play svg{width:15px;height:15px;fill:currentColor;display:block}
   /* Repeat/shuffle per playlist: on = accent (like the player toggles), off = dimmed. */
   .pl-mode svg{width:15px;height:15px;fill:currentColor;display:block}
-  .pl-mode{color:var(--fg-subtle)}
+  .pl-mode{color:var(--fg-muted)}
   /* On: .btn.on fills with --accent -> icon in --accent-fg (like the player toggles). */
   .pl-mode.on{color:var(--accent-fg);border-color:var(--accent-fill)}
 
@@ -337,11 +340,12 @@
     background:var(--canvas-default);color:var(--fg-default);border-radius:var(--radius);
     font-family:var(--font-sans);font-size:var(--fs-sm)}
   @media (max-width:560px){ .gh-input{font-size:var(--fs-md)} }   /* from 16 px iOS does not zoom while typing */
+  .gh-input::placeholder{color:var(--fg-muted);opacity:1}
   textarea.gh-input{height:auto;padding:var(--sp-2) var(--sp-3);line-height:1.5}
   /* Input fields show the focus with the mouse too: border and soft glow. */
   .gh-input:focus{outline:none;border-color:var(--focus);box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 30%,transparent)}
   select.gh-input{appearance:none;-webkit-appearance:none;padding-right:var(--sp-6);cursor:pointer;
-    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2359636e' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>");
+    background-image:var(--select-arrow);
     background-repeat:no-repeat;background-position:right 10px center}
   .gh-input[aria-invalid=true]{border-color:var(--danger-fg)}
 
@@ -353,6 +357,7 @@
   .st-field{display:flex;flex-direction:column;gap:var(--sp-2);flex:1 1 170px;min-width:0}
   .st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--sp-4) var(--sp-5)}
   .st-hint a,.start__next a{color:var(--accent-ink);text-decoration:underline}
+  #again-hint + .btn{margin-top:var(--sp-3)}
   #high-latitude-row + .st-hint a{padding:5px 0}   /* hit area 24 px, moves nothing */
   .st-hint{font-size:var(--fs-sm);color:var(--fg-muted);margin:var(--sp-3) 0 0;line-height:1.5}
   /* Placeholder in a box (loading …, empty, error): the same padding everywhere. */
@@ -469,6 +474,7 @@
     border:0;border-top:1px solid var(--border-muted);cursor:pointer;
     padding:var(--sp-3) var(--sp-4);font-size:var(--fs-sm);font-weight:500;color:var(--fg-default);font-family:inherit}
   .pl-menu__item:first-child{border-top:0}
+  .pl-menu__item[hidden]{display:none}
   .pl-menu__item[aria-checked=true] .pl-menu__ic{color:var(--accent)}
   a.pl-menu__item{text-decoration:none}
   .pl-menu__item:hover{background:var(--canvas-subtle)}
@@ -478,10 +484,11 @@
   .pl-menu__item.pl-danger .pl-menu__ic{color:var(--danger-fg)}
 
   /* ---- Dialog ---- */
-  .pl-modal{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;
+  /* Above the header (1001): nothing behind an open dialog can be tapped. Messages (toast.js) are above both. */
+  .pl-modal{position:fixed;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;
     background:rgba(0,0,0,.5);padding:var(--sp-4)}
   .pl-modal__box{background:var(--canvas-default);border:1px solid var(--border-default);border-radius:var(--radius);
-    padding:var(--sp-5);max-width:400px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+    box-sizing:border-box;padding:var(--sp-5);max-width:400px;width:100%;max-height:100%;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.3)}
   .pl-modal__title{margin:0 0 var(--sp-3);font-size:var(--fs-lg);font-weight:700;color:var(--fg-default)}
   .pl-modal__text{margin:0;font-size:var(--fs-sm);line-height:1.5;color:var(--fg-muted)}
   .pl-modal__actions{display:flex;gap:var(--sp-2);justify-content:flex-end;margin-top:var(--sp-5)}
@@ -780,7 +787,7 @@
      the same tone; off = neutral. Rainbow and white tones of the sliders are functional (they show the
      light color), not decoration. --track = track of the slider (drawn by .st-range). */
   .dev-row{flex-wrap:wrap;align-items:center;cursor:default;padding:var(--sp-4)}
-  :is(.dev-row,#features) .trk__meta{white-space:normal}   /* show the full status, on the phone too */
+  :is(.dev-row,#features,#devices,#events) .trk__meta{white-space:normal}   /* show the full status, on the phone too */
   .dev-thumb--on{color:var(--attention-fg);border-color:color-mix(in srgb,var(--attention-fg) 45%,var(--border-default));
     background:color-mix(in srgb,var(--attention-fg) 14%,var(--canvas-default))}
   .dev-thumb--on[style*="--swatch"]{box-shadow:inset 0 -4px 0 var(--swatch)}
@@ -847,6 +854,7 @@
   .add__spin{flex:none;width:18px;height:18px;border:2px solid var(--border-default);border-top-color:var(--accent);border-radius:50%;animation:add-spin 1s linear infinite}
   @keyframes add-spin{to{transform:rotate(1turn)}}
   @media (prefers-reduced-motion:reduce){ .add__spin{animation-duration:4s} }
+  .st-section .add > .btn{justify-self:start}
 
   /* ---- Color and font (appearance.js) ---- */
   .colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:var(--sp-3) var(--sp-2);max-width:720px}
@@ -973,6 +981,8 @@
   .login__form .st-field{max-width:none}
   .login__form .st-hint{margin:var(--sp-2) 0 0}
   .login__form .btn{justify-content:center}
+  .login__form .checkrow{font-size:var(--fs-sm)}
+  .st-field > .login__err{margin:0}
   .login__lead{margin:0;font-size:var(--fs-md);line-height:1.5;font-weight:700}
   h2.login__lead{margin:var(--sp-4) 0 var(--sp-2);font-size:calc(var(--fs-xl) - 2px);line-height:1.2}   /* like h1 on the phone */
   .login__err{margin-top:var(--sp-4);font-size:var(--fs-sm);line-height:1.5;color:var(--danger-fg)}
@@ -981,7 +991,10 @@
   .login__link{display:block;min-height:44px;margin:var(--sp-4) auto 0;padding:0 var(--sp-3);border:0;background:none;cursor:pointer;
     font:inherit;font-size:var(--fs-sm);color:var(--fg-muted);text-decoration:underline}
   .login__link:hover{color:var(--fg-default)}
-  :root:not([data-screen]) #pair,:root[data-screen] :is(.login__form,#screen){display:none}
+  :root:not([data-screen]) #pair,:root[data-screen] :is(.login__form,#screen,#forgot,#forgot-help){display:none}
+  /* A phone is hardly ever meant to be the wall. It still can: login.html leaves the button at /login?screen. */
+  :root[data-phone] #screen{display:none}
+  #forgot + #reset + #setup + #screen,#reset-again + #reset-back{margin-top:0}
   .login .lang{position:absolute;top:9px;right:max(var(--sp-5),calc(50vw - 240px + var(--sp-5)))}
   .login-list{margin-top:var(--sp-3)}
 
@@ -1006,6 +1019,14 @@
     .login__link{margin:auto 0 0;min-height:0;padding:0;font-size:max(13px,calc(var(--code)*.16))}
   }
   [data-screen] .login__box:has(.login__qr:not([hidden])){--code:min(7.4vw,15vh)}
+  /* Without a network: words in place of the code, readable from the sofa. */
+  .login__show[hidden]{display:none!important}
+  .login__offline{max-width:min(78vw,calc(var(--code)*7));font-size:max(16px,calc(var(--code)*.17));line-height:1.4;overflow-wrap:break-word;
+    h2{margin:0 0 .7em;font-size:1.6em;line-height:1.2}
+    p{margin:0 0 1em}
+    ul{margin:0;padding:0;list-style:none}
+    li + li{margin-top:.8em}
+  }
   @media (orientation:portrait){
     [data-screen] .login__box{--qr:min(46vw,34vh);--code:min(14vw,10vh);.login__show{flex-direction:column}}
     [data-screen] .login__box:has(.login__qr:not([hidden])){--code:min(12vw,9vh)}
@@ -1016,7 +1037,7 @@
   :is(.start,.login){--ctrl-h:36px}
   :root body:is(.start,.login){background-image:none}   /* no dots, in the dark theme too */
   .start{height:auto;min-height:100dvh;overflow:visible}
-  .start__head{background:var(--canvas-default);border-bottom:1px solid var(--border-default)}
+  .start__head{background:var(--canvas-default)}
   .start__head .start__inner{display:flex;align-items:center;justify-content:space-between}
   .start__inner{width:100%;max-width:480px;margin:0 auto;padding:0 var(--sp-5);box-sizing:border-box}
   main.start__inner{flex:1;display:flex;flex-direction:column;gap:var(--sp-4);padding-top:var(--sp-5);padding-bottom:var(--sp-4)}
@@ -1212,11 +1233,11 @@
 
   /* ======== Conditions ======== */
 
-  /* ---- Touch (pointer:coarse): fields and buttons 36 px, list rows 44 px ---- */
+  /* ---- Touch (pointer:coarse): everything to tap is at least 44 px ---- */
   /* All controls follow --ctrl-h. Only switch and grip keep their size and get an invisible hit area
      via ::after. */
   @media (pointer:coarse){
-    :root:root{--ctrl-h:36px}
+    :root:root,:is(.start,.login){--ctrl-h:44px}
     .st-sub__link,.pl-menu__item,.checkrow,.gh-footer__inner a{min-height:44px}
     .ptog::after,.list__grip::after{content:"";position:absolute}
     .list__grip{position:relative}
@@ -1235,15 +1256,17 @@
     .only-phone{display:flex}
     .pl-menu.only-phone{display:block}
     #player{padding:var(--sp-4);gap:var(--sp-3)}
-    [data-player=home] .ctrls{gap:var(--sp-1)}
-    [data-player=home] .ctrls > .tbtn{flex-shrink:1}   /* eight buttons in one row */
+    /* Eight buttons of 44 px do not fit into one row: the rest below, as on the Player page. */
+    [data-player=home] .ctrls{flex-wrap:wrap;justify-content:center;gap:var(--sp-1) var(--sp-2)}
+    [data-player=home] .ctrls .spacer{flex:0 0 100%}
     .np__title,.list__name,.trk__title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
     /* Card head: shuffle/repeat in the menu. */
     .list__head{gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);min-height:calc(var(--ctrl-h) + var(--sp-4))}
     .list__head .pl-mode,.list__head .pl-dots--off{display:none}
-    .list__name{line-height:1.25}
+    .list__name{line-height:1.25;overflow-wrap:anywhere}
     /* "Downloading …" takes what is left: name and buttons come first. */
     .list__head .list__actions{flex:1 0 auto;flex-wrap:nowrap}
+    .con .list__head .list__actions{flex:0 0 auto}   /* the name of the account gets the free space */
     .list__head .list__state{flex:1 1 0;width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
     .trk:not(.dev-row,.prayer-row){gap:var(--sp-2);padding:var(--sp-2) var(--sp-3)}
     .trk__grip{width:24px}

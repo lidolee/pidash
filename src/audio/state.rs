@@ -40,6 +40,8 @@ pub struct NowPlaying {
     pub event: Option<String>,
     /// `event` is the test adhan (not a real prayer).
     pub event_test: bool,
+    /// Label of the prayer sound that follows after the few seconds of silence right now.
+    pub event_next: Option<String>,
     /// Current song title of a radio station (ICY, `radio_meta`), valid only for the source
     /// `stream_title_for`.
     pub stream_title: Option<String>,
@@ -60,6 +62,13 @@ pub struct NowPlaying {
     pub queue_rev: u64,
     /// Sleep timer "end of track" is active.
     pub stop_after_current: bool,
+}
+
+impl NowPlaying {
+    /// Is an announcement in progress? The silence between its sounds belongs to it.
+    pub fn announcing(&self) -> bool {
+        self.event.is_some() || self.event_next.is_some()
+    }
 }
 
 /// An entry of the "up next" preview.

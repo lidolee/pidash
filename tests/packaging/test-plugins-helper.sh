@@ -133,14 +133,14 @@ keys() {
 FORGET="user stop dirigera-daemon.service; user start dirigera-daemon.service"
 fresh; keys; reset; run
 is "forget the hubs: the lamp service is stopped and started again" "$FORGET"
-holds "only what does not belong to the previous owner is left" test "$(cd "$CONF" && echo */*)" = "dirigera/notes hue/notes"
+holds "the keys are gone, the groups of the owner stay" test "$(cd "$CONF" && echo */*)" = "dirigera/groups.json dirigera/notes hue/notes"
 reset; run
 is "a second time" "$FORGET"
 holds "the directories stay" test -d "$CONF/dirigera" -a -d "$CONF/hue"
 
 fresh; keys; off ikea hue; rm "$T/active/dirigera-daemon.service"; reset; run
 is "forget the hubs while both plugins are off" "user start dirigera-daemon.service"
-holds "the keys are gone" test "$(cd "$CONF" && echo */*)" = "dirigera/notes hue/notes"
+holds "the keys are gone" test "$(cd "$CONF" && echo */*)" = "dirigera/groups.json dirigera/notes hue/notes"
 holds "the request is gone" test ! -e "$STATE/forget-hubs"
 
 fresh; keys; ask forget-hubs; run

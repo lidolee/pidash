@@ -5,9 +5,12 @@ use std::sync::Arc;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 
 use super::ambient::apply_global_modes;
-use super::extract::{is_active, rebuild, require_playlist, unknown_playlist, PlaylistPath};
+use super::extract::{
+    is_source, rebuild, rebuild_for, require_playlist, unknown_playlist, PlaylistPath,
+};
 use super::tracks::OrderReq;
 use super::ApiResult;
+use crate::api::shared::JsonBody;
 use crate::db::{self, PlaylistId};
 use crate::error::AppError;
 use crate::{audio, AppState};
@@ -38,7 +41,7 @@ struct PlaylistAddedDto {
 
 pub(super) async fn api_playlist_add(
     State(state): State<Arc<AppState>>,
-    Json(b): Json<NewPlaylist>,
+    JsonBody(b): JsonBody<NewPlaylist>,
 ) -> ApiResult {
     let name = b.name.trim();
     let url = b.url.trim();
@@ -56,16 +59,10 @@ pub(super) async fn api_playlist_add(
             "playlist limit reached (max {MAX_PLAYLISTS})"
         )));
     }
-    let mut id = db::slug(name);
-    if db::try_get_playlist(&state.db, &id)?.is_some() {
-        id = format!("{id}-{}", db::now());
-    }
+    let id = db::try_create_playlist(&state.db, name, url)?;
     // slug() only produces the PlaylistId alphabet; a failure here is a bug.
     let pid = PlaylistId::parse(&id)
         .map_err(|e| AppError::Internal(format!("slug {id:?} is not a PlaylistId: {e}")))?;
-    if !db::try_insert_playlist(&state.db, &id, name, url)? {
-        return Err(AppError::Conflict("already exists".into()));
-    }
     state.notify_playlists_changed("created");
     if let Some(fetcher) = fetcher {
         tokio::spawn(fetcher.sync(&state, pid));
@@ -82,23 +79,26 @@ pub(super) async fn api_playlist_delete(
     require_playlist(&state, &id)?;
     let yt_ids = db::try_playlist_yt_ids(&state.db, id.as_str())?;
     db::try_delete_playlist(&state.db, id.as_str())?;
-    // Library: only delete files that no other playlist uses.
-    let removed = crate::library::release(&state.db, &audio::media_dir(), &yt_ids)?;
     for yt in &yt_ids {
         state.infra.downloads.forget(yt);
     }
+    // If it was the active source, fall back to local ambient. Before the files: a browser that
+    // hangs up meanwhile ends this function.
+    if is_source(&state, &id)? {
+        db::try_kv_set(&state.db, db::AMBIENT_SOURCE, db::LOCAL_SOURCE)?;
+        rebuild(&state)?;
+    } else {
+        rebuild_for(&state, &id)?;
+    }
+    state.notify_playlists_changed("deleted");
+    // Library: only delete files that no other playlist uses.
+    let removed = crate::library::release_all(&state.db, audio::media_dir(), yt_ids).await?;
     tracing::info!(playlist = %id, removed, "Playlist deleted");
     // Storage location from before the library existed. A failure only leaves stale files
     // behind and is logged as an error.
     if let Err(e) = crate::library::remove_legacy_dir(&audio::media_dir(), &id).await {
         tracing::error!(playlist = %id, error = %e, "Could not delete the old cache folder");
     }
-    // If it was the active source, fall back to local ambient.
-    if is_active(&state, &id)? {
-        db::try_kv_set(&state.db, db::AMBIENT_SOURCE, "local")?;
-        rebuild(&state)?;
-    }
-    state.notify_playlists_changed("deleted");
     Ok((StatusCode::OK, "deleted").into_response())
 }
 
@@ -112,7 +112,7 @@ pub(super) struct RenameReq {
 pub(super) async fn api_playlist_rename(
     State(state): State<Arc<AppState>>,
     PlaylistPath(id): PlaylistPath,
-    Json(b): Json<RenameReq>,
+    JsonBody(b): JsonBody<RenameReq>,
 ) -> ApiResult {
     let name = b.name.trim();
     if name.is_empty() {
@@ -145,12 +145,12 @@ struct ModesDto {
 pub(super) async fn api_playlist_modes(
     State(state): State<Arc<AppState>>,
     PlaylistPath(id): PlaylistPath,
-    Json(b): Json<ModesReq>,
+    JsonBody(b): JsonBody<ModesReq>,
 ) -> ApiResult {
     if !db::try_set_playlist_modes(&state.db, id.as_str(), b.shuffle, b.loop_on)? {
         return Err(unknown_playlist());
     }
-    if is_active(&state, &id)? {
+    if is_source(&state, &id)? {
         apply_global_modes(&state, b.shuffle, b.loop_on)?;
     }
     let p = require_playlist(&state, &id)?;
@@ -166,7 +166,7 @@ pub(super) async fn api_playlist_modes(
 /// is not rebuilt. Atomic: a database error rolls everything back and returns 500.
 pub(super) async fn api_playlist_reorder_lists(
     State(state): State<Arc<AppState>>,
-    Json(b): Json<OrderReq>,
+    JsonBody(b): JsonBody<OrderReq>,
 ) -> ApiResult {
     db::try_reorder_playlists(&state.db, &b.order)?;
     state.notify_playlists_changed("reordered");
@@ -388,5 +388,30 @@ downloads -> 200 []
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    /// While the favorites play, another playlist can be deleted or set up without a change of
+    /// what plays and how.
+    #[tokio::test]
+    async fn favorites_play_on_whatever_happens_to_a_playlist() {
+        let app = TestApp::new();
+        let db = &app.state.db;
+        for id in ["a", "b"] {
+            db::try_insert_playlist(db, id, id, "").unwrap();
+        }
+        let source = || db::ambient_source(db).unwrap();
+        db::try_kv_set(db, db::AMBIENT_SOURCE, audio::FAVORITES_SOURCE).unwrap();
+        db::try_kv_set_flag(db, "ambient_loop", true).unwrap();
+        let modes = Some(json!({"loop": false, "shuffle": false}));
+        let uri = "/api/v1/playlists/a/modes";
+        let (status, _) = request(&app.router, Method::POST, uri, modes).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!db::try_get_playlist(db, "a").unwrap().unwrap().loop_on);
+        assert!(db::try_kv_flag(db, "ambient_loop").unwrap());
+        assert!(db::try_kv_flag(db, "ambient_shuffle").unwrap());
+        let uri = "/api/v1/playlists/b";
+        let (status, _) = request(&app.router, Method::DELETE, uri, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(source(), audio::FAVORITES_SOURCE);
     }
 }

@@ -10,7 +10,8 @@ async fn device_commands_work_without_a_restart() {
     let why = cli::reset(&path).unwrap_err();
     assert!(why.contains("sudo"), "{why}");
     assert!(!path.exists(), "creates no new database");
-    assert!(!path.exists());
+    cli::key(&path, &["list"]).unwrap_err();
+    assert!(!path.exists(), "neither does a command for keys");
 
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
@@ -55,7 +56,7 @@ async fn device_commands_work_without_a_restart() {
     assert_eq!(gate.state(), State::Setup { walls: false });
     let code = gate.setup_code().unwrap().unwrap();
     let new = ("other", "a new password");
-    gate.create(ip(7), &code, new, "A").unwrap();
+    gate.create(ip(7), &code, new, "A", "en").unwrap();
     assert!(gate.sign_in(ip(7), WHO, None, "A").is_err());
     assert_eq!(stop(key).await, 401, "key of the previous account");
     // From an unreadable state, too.
@@ -99,7 +100,22 @@ fn keys_can_be_removed_on_the_device() {
     let why = cli::code_text(br#"{"error":{"message":"No."}}"#);
     assert_eq!(why.unwrap_err(), "No.");
     assert!(cli::code_text(b"").unwrap_err().contains("running"));
+    // A service that was taken over must not control the terminal of root.
+    let evil = cli::code_text(br#"{"code":"\u001b[2J1234"}"#);
+    assert!(evil.unwrap_err().contains("running"));
+    let evil = cli::code_text(br#"{"error":{"message":"\u001b]52;c;eA\u0007\u009b2J\nNo."}}"#);
+    assert_eq!(evil.unwrap_err(), "]52;c;eA2JNo.");
     assert!(cli::key(&path, &["add"]).unwrap_err().starts_with("Usage"));
+}
+
+/// `sudo` hides the environment of the service, so its port comes from the unit.
+#[test]
+fn the_port_is_the_one_of_the_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("port.sh");
+    std::fs::write(&script, "pidash_port() { echo 8080; }").unwrap();
+    assert_eq!(cli::service_port(&script), 8080);
+    assert_eq!(cli::service_port(&dir.path().join("missing")), 80);
 }
 
 /// `pidash login-reset --help` used to remove the account, `key add --help` created a key.

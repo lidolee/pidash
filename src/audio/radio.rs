@@ -74,7 +74,8 @@ impl RadioSupervisor {
         }
     }
 
-    /// Seconds without audio from the station (0 until it first played, and while held).
+    /// Seconds without audio from the station, counted from the first attempt to start its reader (0
+    /// while held).
     pub fn silent_for(&self, now: f64) -> f64 {
         (now - self.last_chunk_at).max(0.0)
     }
@@ -110,6 +111,7 @@ impl RadioSupervisor {
 
     /// Starting failed (ffmpeg missing or similar): retry after the backoff.
     pub fn on_spawn_failed(&mut self, now: f64) {
+        self.last_chunk_at = self.last_chunk_at.min(now);
         self.schedule_retry(now);
     }
 
@@ -189,6 +191,17 @@ pub fn stream_file_label(source: &str, fed: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ffmpeg is missing: the station never plays, and the pages must learn that.
+    #[test]
+    fn a_reader_that_never_starts_counts_as_silence() {
+        let mut r = RadioSupervisor::new();
+        assert_eq!(r.silent_for(100.0), 0.0);
+        for now in [100.0, 101.0, 103.0] {
+            r.on_spawn_failed(now);
+        }
+        assert_eq!(r.silent_for(110.0), 10.0);
+    }
 
     #[test]
     fn radio_first_start_is_immediate() {

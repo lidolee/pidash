@@ -1,5 +1,5 @@
-//! Read-only endpoints for the dashboard and browsers: audio schedule, server time and
-//! appointments.
+//! Read-only endpoints for the dashboard and browsers: audio schedule, server time and the
+//! search for places.
 
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use axum::{
 };
 
 use crate::error::AppError;
-use crate::{coordinates, places, AppState};
+use crate::{coordinates, i18n, places, AppState};
 
 /// Audio schedule for the browsers: server time, ambient file and the announcements
 /// (epoch and file), which the clients play in sync.
@@ -102,10 +102,13 @@ pub(super) async fn api_time(
 #[derive(serde::Deserialize)]
 pub(super) struct GeocodeQuery {
     q: String,
+    /// Time zone of the browser: places in its country come first.
+    zone: Option<String>,
 }
 
 /// Place search (Open-Meteo, fetched by the server); also accepts coordinates.
 pub(super) async fn api_geocode(
+    State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Query(q): Query<GeocodeQuery>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -119,10 +122,20 @@ pub(super) async fn api_geocode(
     let accept = accept.and_then(|v| v.to_str().ok());
     let found = match coordinates::parse(name) {
         Some((latitude, longitude)) => places::at(latitude, longitude).await,
-        None => places::geocode(name, &places::search_lang(accept)).await,
+        None => {
+            let app = i18n::language(&state.settings.read().language, &headers);
+            let zone = q
+                .zone
+                .unwrap_or_else(|| state.settings.read().timezone.clone());
+            let home = places::country::of_zone(&zone);
+            places::geocode(name, &places::languages(app, accept), home).await
+        }
     };
-    let away = || AppError::Unavailable("The place search is not reachable.".into());
-    Ok(Json(found.ok_or_else(away)?))
+    let away =
+        "PiDash cannot search for places right now. Check that it has internet, then try again.";
+    Ok(Json(
+        found.ok_or_else(|| AppError::Unavailable(away.into()))?,
+    ))
 }
 
 #[cfg(test)]

@@ -11,7 +11,8 @@ import { has } from "./devices-state.js";
 import { isOff } from "./plugins.js";
 import { sr, sunriseOpen, sunriseStatus } from "./sunrise-state.js";
 import { paintSourceName } from "./ambient.js";
-import { showLoadError } from "./load-error.js";
+import { ENABLE_KEY } from "./prayers.js";
+import { loadErrorHtml } from "./load-error.js";
 import { SVG_PLAY, SVG_PAUSE, STOP_SVG, LI, listIcon } from "./icons.js";
 
 const tileHtml = (id, act, verb, on, name, meta, img, icon) =>
@@ -35,48 +36,66 @@ function tile(id, name, meta, img){
   return tileHtml(id, act, verb, on, name, s && s.text || meta, img, on ? (tv ? STOP_SVG : SVG_PAUSE) : SVG_PLAY);
 }
 
-export function renderFavs(){
-  const box = $("favs"), tiles = has("sunrise") ? [sunriseTile()] : [], first = tiles.length;
+/** Everything with a star, and the playlists. */
+function favTiles(){
+  const tiles = [];
   if (state.favCount) tiles.push(tile(FAV_ID, T.favorites, T.songs(state.favCount), LI.star));
   for (const p of state.playlists) tiles.push(tile(p.id, p.name, T.playlist, LI.playlist));
   for (const s of state.radioStations || []) if (s.favorite) tiles.push(tile(s.id, s.name, T.radio, '<img src="'+radioLogo(s.id)+'" alt="" loading="lazy">'));
-  for (const v of state.liveTv || []) tiles.push(tile(SRC(v.id), v.title, T.liveTv, tvImg(v.id)));
-  const html = '<div class="favs">'+tiles.join("")+'</div>'+
-    (tiles.length > first ? "" : '<p class="st-hint">'+esc(T.favsHint)+'</p>');
+  for (const v of state.liveTv || []) tiles.push(tile(SRC(v.id), v.title, T.liveTv, tvImg(v.id, v.poster)));
+  return tiles;
+}
+let incomplete = false;   // a list did not arrive: without a tile nobody knows whether something is starred
+export function renderFavs(){
+  const box = $("favs"), starred = favTiles();
+  const note = starred.length ? "" : incomplete ? loadErrorHtml("favs", T.load.favorites, loadFavs) : '<p class="st-hint">'+esc(T.favsHint)+'</p>';
+  // Sunrise TV needs none of the lists: its tile stays when they cannot be loaded.
+  const tiles = (has("sunrise") ? sunriseTile() : "") + starred.join("");
+  const html = (tiles || !incomplete ? '<div class="favs">'+tiles+'</div>' : "") + note;
   if (box._html === html) return;
   const a = document.activeElement, id = a && box.contains(a) ? a.dataset.fav : null;
   setBoxHtml(box, html);
   if (id){ const el = [...box.querySelectorAll(".fav")].find(x => x.dataset.fav === id); if (el) el.focus({ preventScroll: true }); }
 }
 export async function loadFavs(){
-  const r = await Promise.allSettled([fetchPlaylists(), fetchRadio(), fetchLiveTv()]);
-  if (r.every(x => x.status === "rejected")){
-    if (r[0].reason.aborted) return;
-    if (!$("favs").querySelector(".fav")) showLoadError($("favs"), "favs", T.load.favorites, loadFavs);
-    return false;
-  }
+  const loads = [fetchPlaylists(), fetchRadio(), ...isOff("livetv") ? [] : [fetchLiveTv()]];
+  const missing = (await Promise.allSettled(loads)).filter(r => r.status === "rejected").map(r => r.reason);
+  incomplete = missing.some(e => !e.aborted);
+  if (missing.length && !incomplete && !favTiles().length) return;   // a newer load draws
   renderFavs();
   paintSourceName();
+  if (incomplete && (missing.length === loads.length || !favTiles().length)) return false;
 }
 
 let next = null, skew = 0;   // skew: device clock minus the clock of this browser (s)
+let calls = null;            // settings of the device: which calls are switched on
+const secondsLeft = () => next.epoch - (Date.now() / 1000 + skew);
+/** Nobody waits for a call that is switched off. */
+const silent = () => !!calls && calls[ENABLE_KEY[next.label.toLowerCase()]] === false;
+function noPrayer(){
+  next = null;
+  $("next-time").textContent = "–";
+  $("next-label").textContent = T.prayerUnavailable;
+}
 /** Recompute the countdown; if the prayer has come or none is known yet, fetch the next one. */
 export function paintPrayer(){
   if (isOff("prayer")) return;
   if (!next){ loadPrayer(); return; }
-  const left = next.epoch - (Date.now() / 1000 + skew);
+  const left = secondsLeft();
   if (left <= 0){ loadPrayer(); return; }
-  $("next-label").textContent = next.label + " · " + inTime(Math.ceil(left / 60));
+  $("next-label").textContent = next.label + " · " + inTime(Math.ceil(left / 60)) + (silent() ? " · " + T.noCall : "");
 }
 export async function loadPrayer(){
   if (isOff("prayer")) return;
   let d;
   try { d = await api.getLatest("today", "/api/today"); }
-  catch(e){ if (!e.aborted && !next) $("next-label").textContent = T.prayerUnavailable; return; }
+  catch(e){ if (!e.aborted && (!next || secondsLeft() <= 0)) noPrayer(); return; }   // a countdown that is over would stand still
   next = d && d.next && d.next.epoch > d.server_epoch ? d.next : null;
-  if (!next){ $("next-time").textContent = "–"; $("next-label").textContent = T.prayerUnavailable; return; }
+  if (!next){ noPrayer(); return; }
   skew = d.server_epoch - Date.now() / 1000;
   $("next-time").textContent = next.time;
+  paintPrayer();
+  try { calls = await api.getLatest("next-call", "/api/settings"); } catch(_e){ return; }   // the last known state stays
   paintPrayer();
 }
 

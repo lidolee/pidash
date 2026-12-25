@@ -1,4 +1,4 @@
-/* mecca.js – muted live picture from Mecca in the place of Live TV (src/mecca.rs).
+/* mecca.js – muted live picture from Mecca in the place of Live TV (src/plugins/mecca.rs).
 
    The server names the address before the call to prayer (show:false), so the player preloads
    invisibly. Only a running picture is shown; without one everything stays as usual, with no
@@ -19,6 +19,8 @@ export function initMecca(changed){
   player=new PidashLiveTv.LiveTvPlayer({ host, serverNowMs:()=>piNow()*1000, id:"mecca-tv", label:T.wall.mecca });
   setInterval(()=>{ if(visible()!==shown) changed(); },CHECK_MS);
 }
+/** The texts are in another language now. */
+export function nameMecca(){ if(player) player.setLabel(T.wall.mecca); }
 /** Applies `mecca` from nowplaying; `true` if the picture is visible now. */
 export function applyMecca(m){
   if(m) player.show(m.hls_url,null);

@@ -28,8 +28,8 @@ impl Default for Timeouts {
         }
     }
 }
-/// Upper limit for a whole session (several commands). Keeps the handler well below the
-/// 20 s limit of the `TimeoutLayer`.
+/// After this time a session sends no further command, so that a slow display does not hold the
+/// target lock for long. It does not cut off a command that is waiting for its answer.
 const SESSION_BUDGET: Duration = Duration::from_secs(8);
 
 /// Target of an MDC call.
@@ -73,6 +73,10 @@ fn io_err(e: std::io::Error) -> MdcError {
 impl Session {
     /// Connects (`io` per address) and sets read and write timeouts.
     pub fn connect(t: &Target, io: Duration) -> Result<Self, MdcError> {
+        Self::open(t, io).map_err(|e| MdcError::NoConnection(Box::new(e)))
+    }
+
+    fn open(t: &Target, io: Duration) -> Result<Self, MdcError> {
         let addrs = (t.host.as_str(), t.port)
             .to_socket_addrs()
             .map_err(io_err)?;
@@ -137,6 +141,27 @@ impl Session {
 mod tests {
     use super::*;
     use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn without_a_connection_nothing_was_sent() {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = Target {
+            host: "127.0.0.1".into(),
+            port: free.local_addr().unwrap().port(),
+            display_id: 0,
+        };
+        drop(free);
+        let refused = Session::connect(&target, Duration::from_secs(1));
+        let e = refused.err().unwrap();
+        assert!(!e.may_have_worked(), "{e:?}");
+        assert!(e.to_string().starts_with("display unreachable: "), "{e}");
+        assert!(io_err(Error::from_raw_os_error(11)).may_have_worked());
+        assert!(!MdcError::Nak {
+            cmd: 0x11,
+            code: None
+        }
+        .may_have_worked());
+    }
 
     #[test]
     fn a_silent_display_is_described_for_people() {

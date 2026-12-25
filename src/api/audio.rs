@@ -1,10 +1,11 @@
 //! Audio part of API v1: status, playlists, ambient source, volume of the speaker and the live
 //! stream as server-sent events (`live::audio_events`).
 //!
-//! **Security:** every `{id}`/`{yt_id}` path parameter goes through the extractors
-//! [`PlaylistPath`]/[`TrackPath`], which only let a validated [`PlaylistId`]/[`YtId`]
-//! pass (400 otherwise). Before any file system access the entry must exist in the
-//! database (404 otherwise).
+//! **Security:** every id of a playlist or video in a path goes through the extractors
+//! [`PlaylistPath`], [`TrackPath`] and [`VideoPath`], which only let a validated
+//! [`PlaylistId`]/[`YtId`] pass (400 otherwise). Before any file system access the entry must
+//! exist in the database (404 otherwise). The id of a radio station is looked up in the fixed
+//! list of stations.
 //!
 //! **Errors:** handlers return `Result<Response, AppError>`; a database error becomes a
 //! 500, never a silently empty list or a `200 "ok"`.
@@ -14,6 +15,7 @@
 //!
 //! [`PlaylistPath`]: extract::PlaylistPath
 //! [`TrackPath`]: extract::TrackPath
+//! [`VideoPath`]: extract::VideoPath
 //! [`PlaylistId`]: crate::db::PlaylistId
 //! [`YtId`]: crate::db::YtId
 

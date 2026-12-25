@@ -28,7 +28,6 @@ REQ=${PIDASH_UPDATE_REQUESTS:-/run/pidash}
 DIR=${PIDASH_UPDATE_DIR:-/var/lib/pidash-update}
 CACHE=${PIDASH_UPDATE_DNF_CACHE:-/var/cache/dnf}
 KEYS=${PIDASH_UPDATE_KEYS:-/etc/pki/rpm-gpg}
-URL=http://127.0.0.1
 RPMS=$DIR/rpms
 # What an update replaces and a rollback restores. Not pidash-release: a rollback must not take
 # back the signing keys. Not pidash-ffmpeg, pidash-ytdlp and pidash-sounds: they have versions of
@@ -144,7 +143,7 @@ check() {
     rm -f "${err:?}"
     if [ $rc -ne 0 ]; then
         put check.json result error installed "$have" available "" \
-            message "The package sources could not be read. Is the internet connection working?"
+            message "PiDash could not look for updates. Is the internet connection working?"
         return 1
     fi
     # An old list with a valid signature would hide every newer version and look like "up to
@@ -156,7 +155,7 @@ check() {
         if [ "$rev" -lt "$seen" ]; then
             log "the list of versions is from $rev, older than the one seen before ($seen)"
             put check.json result error installed "$have" available "" \
-                message "The package source offered an older list of versions than before. It is not used."
+                message "The list of versions is older than the one before. It is not used."
             return 1
         fi
         echo "$rev" >"$DIR/revision.tmp" && mv -f "$DIR/revision.tmp" "$DIR/revision"
@@ -164,14 +163,14 @@ check() {
     fi
     if [ -z "$(newest <<<"$repo")" ]; then
         put check.json result no_repo installed "$have" available "" \
-            message "No package source on this device offers PiDash."
+            message "This device does not get updates for PiDash yet."
         return 0
     fi
     # -C: the same metadata, just downloaded.
     if ! repo=$(timeout 600 dnf -q -y -C "${ONLY[@]}" repoquery --upgrades --latest-limit=1 \
         --qf '%{version}-%{release} %{arch}\n' pidash); then
         put check.json result error installed "$have" available "" \
-            message "The package manager reported an error."
+            message "The search for updates ended with an error."
         return 1
     fi
     AVAILABLE=$(newest <<<"$repo")
@@ -244,8 +243,14 @@ tidy() {
     done
 }
 
+# shellcheck source=pidash-port.sh
+. "$(dirname "$0")/pidash-port.sh"
+# <path> [<curl options>]: asks the running service. The port is looked up each time: an update
+# reloads the units, and with that a port the owner has changed takes effect.
+ask() { local path=$1; shift; curl -fsS --max-time 10 "$@" "http://127.0.0.1:$(pidash_port)$path" 2>/dev/null; }
+
 # No prayer near? Only the running service knows; no answer means no.
-free() { curl -fsS --max-time 10 "$URL/api/v1/update" 2>/dev/null | grep -q '"blocked":null'; }
+free() { ask /api/v1/update | grep -q '"blocked":null'; }
 
 # Waits until no prayer is near, for at most $1 minutes. If PiDash does not run, there is
 # nothing to disturb. $2: state to show meanwhile.
@@ -266,7 +271,7 @@ healthy() {
     for ((i = 0; i < ${1:-60}; i++)); do
         pid=$(systemctl show -P MainPID pidash.service)
         if [ "$pid" = "$last" ] && [ "${pid:-0}" != 0 ] \
-            && curl -fsS -o /dev/null --max-time 10 "$URL/healthz" 2>/dev/null; then
+            && ask /healthz -o /dev/null; then
             good=$((good + 1))
             [ $good -ge 5 ] && return 0
         else
@@ -325,7 +330,7 @@ roll_back_and_report() { # <from> <to> <reason> <old packages...>
 install_update() {
     local from to old=() new=() n before rc
     if ! check; then
-        finish failed "$(evr)" "" "The package sources could not be read. Nothing was changed."
+        finish failed "$(evr)" "" "PiDash could not look for updates. Nothing was changed."
         return
     fi
     from=$(evr)
@@ -336,7 +341,7 @@ install_update() {
 
     state downloading
     if ! keep_old "${old[@]}"; then
-        finish failed "$from" "$to" "The installed version could not be saved for going back, so nothing was changed. Please update once by hand: sudo dnf upgrade pidash"
+        finish failed "$from" "$to" "The installed version could not be saved for going back, so nothing was changed. The installation guide explains how to update once by hand."
         return
     fi
     if ! timeout 1800 dnf -y "${STRICT[@]}" upgrade --downloadonly -- "${new[@]}" >&2; then
@@ -361,7 +366,7 @@ install_update() {
     dnf -y -C --setopt=exit_on_lock=1 upgrade -- "${new[@]}" >&2
     rc=$?
     if [ "$(installed)" = "$(sorted "${old[@]}")" ]; then
-        finish failed "$from" "$to" "The package manager could not install the update. Nothing was changed."
+        finish failed "$from" "$to" "The update could not be installed. Nothing was changed."
         return
     fi
     if [ $rc -ne 0 ]; then
@@ -452,7 +457,7 @@ check_system() {
     restart_needed && restart=yes
     if [ $rc -ne 0 ] && [ $rc -ne 100 ]; then
         put system-check.json result error count "" restart $restart \
-            message "The package sources could not be read. Is the internet connection working?"
+            message "PiDash could not look for updates. Is the internet connection working?"
         return
     fi
     # Lines are "name.arch version source", then possibly a section about replaced packages.
@@ -559,11 +564,11 @@ install_system() { # [auto]
     state system_installing
     # No time limit: never abort a package installation.
     if [ $security -eq 1 ] && ! dnf -y -C --setopt=exit_on_lock=1 "${NOT_PIDASH[@]}" upgrade "${only[@]}" >&2; then
-        system_done failed "The package manager could not install all system updates."
+        system_done failed "Not all system updates could be installed."
         return
     fi
     if [ ${#names[@]} -gt 0 ] && ! dnf -y -C --setopt=exit_on_lock=1 "${NOT_PIDASH[@]}" upgrade -- "${names[@]}" >&2; then
-        system_done failed "The package manager could not install all system updates."
+        system_done failed "Not all system updates could be installed."
         return
     fi
     [ "$who" = pidash ] && date +%s >"$DIR/auto-ok"

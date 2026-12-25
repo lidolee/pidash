@@ -216,22 +216,14 @@ async fn the_fetching_routes_answer_and_start_exactly_this() {
     run.abort();
 
     // Sync brings the playlist back in line with its address: the added video goes, with its file.
-    // What stays is a placeholder again, which the worker fills from the library without a download.
+    // What stays keeps its file, so no other tool runs.
     let run = worker(&app);
     assert_eq!(
         post(&app, "/api/v1/playlists/jazz/sync", json!({})).await,
         r#"200 "sync started""#
     );
     settle(&app, dir, &format!("{jazz}\nlibrary: {a}.mp3")).await;
-    let kept = format!(
-        "{} <dir>/media/library/{a}.mp3",
-        PROBE.split(" <dir>").next().unwrap()
-    );
-    let reused = [kept, TITLE.replace('@', a)];
-    assert_eq!(
-        argv(dir, &mut seen),
-        [vec![listing(LIST)], reused.to_vec()].concat()
-    );
+    assert_eq!(argv(dir, &mut seen), [listing(LIST)]);
     run.abort();
 
     // A track that failed for good is tried again; one that has not failed is not.
@@ -263,7 +255,7 @@ async fn the_fetching_routes_answer_and_start_exactly_this() {
     let r = send(&app.router, req).await;
     assert_eq!(
         said(r.status, &r.body),
-        r#"200 {"added":2,"existing":0,"invalid":0,"playlists_created":1}"#
+        r#"200 {"added":2,"existing":0,"invalid":0,"playlists_created":1,"skipped":0}"#
     );
     let all = format!(
         "{}\n  {d} Real title | {d}.mp3 | Some(12) | -\nnew [{LIST}2] ready (1 songs)\n  {a} Real title | {a}.mp3 | Some(12) | -\nlibrary: {a}.mp3 {c}.mp3 {d}.mp3",
@@ -275,7 +267,10 @@ async fn the_fetching_routes_answer_and_start_exactly_this() {
     let mut started = argv(dir, &mut seen);
     started.sort();
     let listed = vec![listing(&format!("{LIST}2"))];
-    let mut want = [listed, download(d), reused.to_vec()].concat();
+    let probe = PROBE.split(" <dir>").next().unwrap();
+    let kept = format!("{probe} <dir>/media/library/{a}.mp3");
+    let reused = vec![kept, TITLE.replace('@', a)];
+    let mut want = [listed, download(d), reused].concat();
     want.sort();
     assert_eq!(started, want);
     run.abort();
@@ -527,14 +522,15 @@ async fn off_means_no_search_and_no_fetching_and_the_library_stays() {
         let commands = std::iter::from_fn(|| app.audio_rx.try_recv().ok()).count();
         assert!(commands >= 2, "radio and the playlist were started");
 
-        // A text file is taken in: its playlists and songs wait for the plugin.
-        let file = format!("Jazz\n{video}\n\nNew\n{LIST}2\n");
+        // A text file is taken in: its playlists and songs wait for the plugin. A second list
+        // below one name has no place to wait in.
+        let file = format!("Jazz\n{video}\n\nNew\n{LIST}2\n{LIST}3\n");
         let mut req = build_request(Method::POST, "/api/v1/library/import", None);
         *req.body_mut() = file.into();
         let r = send(&app.router, req).await;
         assert_eq!(
             said(r.status, &r.body),
-            r#"200 {"added":2,"existing":0,"invalid":0,"playlists_created":1}"#
+            r#"200 {"added":2,"existing":0,"invalid":0,"playlists_created":1,"skipped":1}"#
         );
         let waiting = format!(
             "by-hand [] new (-)\njazz [{LIST}] new (-)\n  aaaaaaaaaaa A | aaaaaaaaaaa.mp3 | Some(60) | -\n  bbbbbbbbbbb B | - | None | -\n  ccccccccccc C | - | None | Video unavailable\n  ddddddddddd - | - | None | -\nnew [{LIST}2] new (-)\nlibrary: aaaaaaaaaaa.mp3"

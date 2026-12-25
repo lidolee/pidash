@@ -3,9 +3,11 @@
 import { T } from "./i18n.js";
 import { esc } from "./dom.js";
 import { api } from "./api.js";
+import { named } from "./format.js";
 import { state } from "./state.js";
 import { lists } from "./lists.js";
-import { loadAmbient, syncToggles, paintSourceName, cancelPolls } from "./ambient.js";
+import { loadAmbient, syncToggles, paintSourceName, PLAYER_POLLS } from "./ambient.js";
+import { showThenSend } from "./optimistic.js";
 import { SVG_PLAY, STOP_SVG } from "./icons.js";
 
 export const SRC = id => "livetv:" + id;
@@ -20,7 +22,7 @@ export function rowState(id){
     current, failed,
     playing: current && !np.paused,
     starting: current && !!lt && !lt.hls_url && !failed,
-    text: !current || !lt ? "" : lt.hls_url ? T.liveTvPlaying + (lt.height ? " · " + lt.height + "p" : "") : failed ? (T.liveTvErrors[lt.error] || T.liveTvFailed) : T.liveTvStarting,
+    text: !current || !lt ? "" : lt.hls_url ? (np.paused ? T.liveTvPaused : T.liveTvPlaying) + (lt.height ? " · " + lt.height + "p" : "") : failed ? (T.liveTvErrors[lt.error] || T.liveTvFailed) : T.liveTvStarting,
   };
 }
 
@@ -28,16 +30,14 @@ export function rowState(id){
 export function playButton(id, title, s){
   return s.current && !s.failed
     ? '<button type="button" class="btn btn--icon pl-play" data-ltv-stop title="'+esc(T.liveTvStop)+'" aria-label="'+esc(T.liveTvStop)+'">'+STOP_SVG+'</button>'
-    : '<button type="button" class="btn btn--icon pl-play" data-ltv-play="'+esc(id)+'" title="'+esc(T.play)+'" aria-label="'+esc(T.play+' '+title)+'">'+SVG_PLAY+'</button>';
+    : '<button type="button" class="btn btn--icon pl-play" data-ltv-play="'+esc(id)+'" title="'+esc(T.play)+'" aria-label="'+esc(named(T.play, title))+'">'+SVG_PLAY+'</button>';
 }
 
 export async function playTv(id){
-  const show = (source, paused) => { state.amb.source = source; state.np.paused = paused; paintSourceName(); lists.paint(); };
-  const source = state.amb.source, paused = !!state.np.paused;
-  cancelPolls();
-  show(SRC(id), false);   // optimistic
-  const r = await api.mutate(T.what.liveTv, "POST", "/api/v1/livetv/"+encodeURIComponent(id)+"/play");
-  if (!r.ok) show(source, paused);
+  await showThenSend([[state.amb, { source: SRC(id) }], [state.np, { paused: false }]], {
+    paint: () => { paintSourceName(); lists.paint(); }, polls: PLAYER_POLLS,
+    send: async () => (await api.mutate(T.what.liveTv, "POST", "/api/v1/livetv/"+encodeURIComponent(id)+"/play")).ok,
+  });
   await refresh();
 }
 async function stopTv(){

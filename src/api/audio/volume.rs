@@ -9,7 +9,8 @@ use axum::{
 };
 
 use super::ApiResult;
-use crate::api::shared::{declared_actor, ActorParam};
+use crate::api::shared::{declared_actor, ActorParam, JsonBody};
+use crate::error::AppError;
 use crate::output::{offline, Level, LevelDto, LevelRequest};
 use crate::AppState;
 
@@ -33,30 +34,42 @@ pub(super) async fn api_volume_get(State(state): State<Arc<AppState>>) -> ApiRes
 pub(super) async fn api_volume_set(
     State(state): State<Arc<AppState>>,
     Query(ap): Query<ActorParam>,
-    Json(b): Json<LevelRequest>,
+    JsonBody(b): JsonBody<LevelRequest>,
 ) -> ApiResult {
     state.note_vol_cmd(declared_actor(&ap));
-    // Only query the current state if a field is missing.
-    let current = match b.needs_current() {
+    let level = change_level(&state, b.needs_current(), |now| b.onto(now)).await?;
+    Ok(Json(LevelDto::from(level)).into_response())
+}
+
+/// Sets the level that `change` makes of the current one, which is only asked for if it is
+/// `needed`. One change at a time: two quick taps must not start from the same level.
+async fn change_level(
+    state: &AppState,
+    needed: bool,
+    change: impl FnOnce(Option<Level>) -> Option<Level>,
+) -> Result<Level, AppError> {
+    let _turn = state.infra.level_change.lock().await;
+    let now = match needed {
         true => state.output.level().await,
         false => None,
     };
-    let level = b.onto(current).ok_or_else(offline)?;
+    let level = change(now).ok_or_else(offline)?;
     if !state.output.set_level(level).await {
         return Err(offline());
     }
-    Ok(Json(LevelDto::from(level)).into_response())
+    Ok(level)
 }
 
 /// Raises or lowers the level by `delta` percentage points, within 0 to 100.
 async fn volume_step(state: &AppState, delta: i32) -> ApiResult {
-    let was = state.output.level().await.ok_or_else(offline)?;
-    let percent = (i32::from(was.percent) + delta).clamp(0, 100) as u8;
-    if !state.output.set_level(Level { percent, ..was }).await {
-        return Err(offline());
-    }
+    let step = |now: Level| Level {
+        percent: (i32::from(now.percent) + delta).clamp(0, 100) as u8,
+        ..now
+    };
+    let Level { percent, .. } = change_level(state, true, |now| now.map(step)).await?;
     Ok(Json(PercentDto { percent }).into_response())
 }
+
 pub(super) async fn api_volume_up(
     State(state): State<Arc<AppState>>,
     Query(ap): Query<ActorParam>,
@@ -76,11 +89,11 @@ pub(super) async fn api_volume_mute(
     Query(ap): Query<ActorParam>,
 ) -> ApiResult {
     state.note_vol_cmd(declared_actor(&ap));
-    let was = state.output.level().await.ok_or_else(offline)?;
-    let muted = !was.muted;
-    if !state.output.set_level(Level { muted, ..was }).await {
-        return Err(offline());
-    }
+    let toggled = |now: Level| Level {
+        muted: !now.muted,
+        ..now
+    };
+    let Level { muted, .. } = change_level(&state, true, |now| now.map(toggled)).await?;
     Ok(Json(MutedDto { muted }).into_response())
 }
 
@@ -136,6 +149,23 @@ mod tests {
             *speaker.level.lock() = None;
         }
         assert_eq!(lines.join("\n"), EXPECTED.trim());
+    }
+
+    /// Requests that overlap count one after the other: none of them is lost.
+    #[tokio::test]
+    async fn quick_taps_all_count() {
+        use crate::output::tests::Fake;
+        use crate::test_support::{request, TestApp};
+        use axum::http::Method;
+
+        let speaker = Fake::at(40, false);
+        let app = TestApp::with_output(speaker.clone());
+        let tap = |uri| request(&app.router, Method::POST, uri, None);
+        let up = "/api/v1/volume/up";
+        let mute = "/api/v1/volume/mute";
+        tokio::join!(tap(up), tap(up), tap(mute), tap(up));
+        let level = speaker.level.lock().unwrap();
+        assert_eq!((level.percent, level.muted), (55, true));
     }
 
     const EXPECTED: &str = r#"

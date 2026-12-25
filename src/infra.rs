@@ -19,12 +19,20 @@ pub struct Infra {
     pub policy: Arc<RequestPolicy>,
     /// Access to Google Calendar.
     pub google: Arc<crate::google::Google>,
+    /// Connecting a Bluetooth speaker.
+    pub(crate) bluetooth: Arc<crate::bluetooth::Bluetooth>,
     /// Status reports of the audio engine.
     pub audio_status: Arc<crate::audio::AudioStatus>,
+    /// The sleep timer.
+    pub sleep: crate::player::SleepTimer,
     /// Most recently detected problems (`GET /api/v1/problems`).
     pub problems: crate::problems::Shared,
     /// State of the browser extension on the screens.
     pub extensions: Arc<crate::login::Extensions>,
+    /// Held while the settings are saved and taken over, so that file and memory agree.
+    pub settings_change: tokio::sync::Mutex<()>,
+    /// Held between reading the level of the speaker and setting the new one.
+    pub level_change: tokio::sync::Mutex<()>,
     /// Socket of the lamp service.
     pub lamp_socket: std::path::PathBuf,
 }
@@ -54,9 +62,13 @@ impl Infra {
             engine_beat: Arc::new(Heartbeat::new()),
             policy: Arc::new(policy),
             google: Arc::new(crate::google::Google::new(None)),
+            bluetooth: Arc::default(),
             audio_status: Arc::default(),
+            sleep: Default::default(),
             problems: Default::default(),
             extensions: Arc::default(),
+            settings_change: Default::default(),
+            level_change: Default::default(),
             lamp_socket: Default::default(),
         }
     }

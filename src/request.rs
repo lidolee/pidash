@@ -26,6 +26,9 @@ pub(crate) fn host_only(v: &str) -> String {
 
 // ---------- Request policy ----------
 
+/// Characters of a `PIDASH_API_TOKEN` that nobody can guess.
+const SAFE_TOKEN: usize = 32;
+
 /// Access rules from the environment (like [`crate::web::HostAllow`]): the settings page must
 /// not be able to move this security boundary.
 ///
@@ -45,6 +48,12 @@ impl RequestPolicy {
         let p = Self::from_values(env.api_token(), env.extension_ids());
         if p.api_token.is_some() {
             tracing::info!("PIDASH_API_TOKEN is accepted as an API key");
+        }
+        if p.token_is_short() {
+            tracing::warn!(
+                "PIDASH_API_TOKEN is shorter than {SAFE_TOKEN} characters and could be guessed. \
+                 Make a new one with `openssl rand -hex 32`, or use `pidash key add`"
+            );
         }
         match &p.extension_ids {
             None => tracing::warn!(
@@ -85,6 +94,13 @@ impl RequestPolicy {
         }
     }
 
+    /// Attempts at a key are not limited, which is safe only for one that nobody can guess. A short
+    /// one still works: refusing it would lock out existing devices at an update.
+    fn token_is_short(&self) -> bool {
+        let token = self.api_token.as_deref();
+        token.is_some_and(|t| t.chars().count() < SAFE_TOKEN)
+    }
+
     /// Entries of the allowlist that no browser sends as an extension ID, sorted. They stay in the
     /// list, where they match nothing.
     fn unusable_ids(&self) -> Vec<String> {
@@ -113,9 +129,11 @@ impl RequestPolicy {
     /// May this extension origin pass? `origin` is the full value
     /// (`chrome-extension://<id>`); `None` if it is not an extension.
     fn extension_origin_allowed(&self, origin: &str) -> Option<bool> {
-        let id = origin
-            .strip_prefix("chrome-extension://")
-            .or_else(|| origin.strip_prefix("moz-extension://"))?;
+        // chrome-, moz-, safari-web-extension: every browser has a scheme of its own.
+        let (scheme, id) = origin.split_once("://")?;
+        if !scheme.to_ascii_lowercase().ends_with("-extension") {
+            return None;
+        }
         let id = id.trim_end_matches('/').to_ascii_lowercase();
         Some(match &self.extension_ids {
             None => true,
@@ -124,15 +142,15 @@ impl RequestPolicy {
     }
 }
 
-/// The host of an extension origin: 32 letters from a to p in Chrome, a UUID in Firefox.
+/// The host of an extension origin: 32 letters from a to p in Chrome, a UUID in Firefox and Safari.
 fn is_extension_id(id: &str) -> bool {
     let chrome = id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b));
-    let firefox = id.len() == 36
+    let uuid = id.len() == 36
         && id.bytes().enumerate().all(|(i, b)| match i {
             8 | 13 | 18 | 23 => b == b'-',
             _ => b.is_ascii_hexdigit(),
         });
-    chrome || firefox
+    chrome || uuid
 }
 
 fn origin(headers: &HeaderMap) -> Option<&str> {
@@ -238,6 +256,16 @@ pub(crate) fn shown_on_this_device(peer: IpAddr, headers: &HeaderMap) -> bool {
     here && !proxy && !cross_origin(headers) && from_this_device(peer, headers)
 }
 
+/// Is it a page of PiDash in the browser on the device's own screen? A browser says where a request
+/// comes from only on `localhost` or over https, and no page can forge it. So this leaves out other
+/// pages and the programs on the device that fetch an address someone gave them. It does not stop a
+/// client that writes its own headers: behind a proxy on the device that sends none of those
+/// [`shown_on_this_device`] looks for, anyone in the network passes (SECURITY.md).
+pub(crate) fn own_screen(peer: IpAddr, headers: &HeaderMap) -> bool {
+    let site = headers.get("sec-fetch-site");
+    site.is_some_and(|v| v == "same-origin") && shown_on_this_device(peer, headers)
+}
+
 /// Address of a client as one device: IPv6 as a /64, because a single connection owns that
 /// much and browsers change their address within it.
 pub(crate) fn client_ip(peer: IpAddr) -> IpAddr {
@@ -318,17 +346,25 @@ mod tests {
     }
 
     #[test]
+    fn a_token_that_could_be_guessed_is_noticed_but_works() {
+        let policy = |token: &str| RequestPolicy::from_values(Some(token), None);
+        assert!(policy("livingroom").token_is_short());
+        assert!(policy("livingroom").api_token.is_some());
+        assert!(!policy(&"a1".repeat(16)).token_is_short());
+        assert!(!RequestPolicy::default().token_is_short());
+    }
+
+    #[test]
     fn a_list_without_a_usable_entry_allows_no_extension() {
         for value in ["", "   ", ",", " , ,, "] {
             let p = RequestPolicy::from_values(None, Some(value));
             let mut h = HeaderMap::new();
             h.insert(header::ORIGIN, HeaderValue::from_static(CHROME_ORIGIN));
             assert_eq!(p.extension_listed(&h), Some(Some(false)), "{value:?}");
-            assert_eq!(
-                p.extension_origin_allowed("moz-extension://abc"),
-                Some(false),
-                "{value:?}"
-            );
+            for origin in ["moz-extension://abc", "safari-web-extension://abc"] {
+                let allowed = p.extension_origin_allowed(origin);
+                assert_eq!(allowed, Some(false), "{value:?} {origin}");
+            }
             assert_eq!(p.unusable_ids(), Vec::<String>::new(), "{value:?}");
         }
     }
@@ -421,6 +457,10 @@ mod tests {
             strict.extension_origin_allowed("moz-extension://abc"),
             Some(true)
         );
+        for (origin, allowed) in [("abc", true), ("other", false)] {
+            let origin = format!("safari-web-extension://{origin}");
+            assert_eq!(strict.extension_origin_allowed(&origin), Some(allowed));
+        }
     }
 
     #[test]

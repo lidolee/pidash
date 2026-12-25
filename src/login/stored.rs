@@ -212,7 +212,7 @@ pub(crate) fn locked_database(conn: &rusqlite::Connection) -> rusqlite::Result<(
 }
 
 /// After a repair from a backup: whatever was signed out since then must not become valid again.
-/// Browsers and screens sign in again; the owner reviews the keys (notice in `db/open.rs`), otherwise
+/// Browsers and screens sign in again; the owner reviews the keys (notice in `repair.rs`), otherwise
 /// all devices would stop working. If the backup has no account, one may have been created since: then
 /// displaying stays locked as well.
 pub(crate) fn after_repair(conn: &rusqlite::Connection) -> rusqlite::Result<()> {

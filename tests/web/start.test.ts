@@ -1,8 +1,8 @@
 // Setup assistant (/start): every step, Back and Later, closing and resuming at the server's
-// step, the way back from Google, and both languages complete.
+// step, the way back from Google, and the texts complete.
 import { catalogue, pageHtml } from "./texts.ts";
 import { Doc } from "./dom.ts";
-import { eq, flush, setGlobals } from "./fakes.ts";
+import { eq, flush, loadSteps, setGlobals, settle, testsAfter } from "./fakes.ts";
 
 const doc = new Doc();
 const went: string[] = [];
@@ -14,9 +14,19 @@ const STEPS = ["keys", ...ALL];
 const tab = new Map<string, string>();
 const cleaned: string[] = [];
 const popped: ((e: unknown) => void)[] = [];
+/** The browser's history of this page: the last entry is the one shown. */
+const entries: unknown[] = [], opened: (string | undefined)[] = [];
+function back() {
+  entries.pop();
+  popped.at(-1)!({ state: entries.at(-1) });
+}
 const due: [() => void, number][] = [];
 // deno-lint-ignore no-explicit-any
 let server: Record<string, any> = {};
+/** Paths that answer 503. */
+const broken = new Set<string>();
+/** Paths whose answer waits until the test calls the function here. */
+const held = new Map<string, () => void>();
 let sound: unknown, today: unknown, hits: unknown[], times: Record<string, unknown>;
 const own = { calculation: "", fajr_angle: 16.2, isha_angle: 16.2, madhab: "shafi", adj_fajr: 0, adj_sunrise: -1, adj_dhuhr: 3, adj_asr: 3, adj_maghrib: 2, adj_isha: 0 };
 const methods = [
@@ -32,7 +42,14 @@ setGlobals({
   location: { pathname: "/start", host: "pidash.local", origin: "http://pidash.local", hash: "", search: "", assign: (u: string) => went.push(u), replace: (u: string) => went.push(u) },
   navigator: nav,
   window: { addEventListener() {}, dispatchEvent: () => true },
-  history: { state: null, pushState() {}, replaceState: (_s: unknown, _t: string, url: string) => cleaned.push(url) },
+  history: {
+    get state() {
+      return entries.at(-1) ?? null;
+    },
+    pushState: (state: unknown, _t: string, url?: string) => (entries.push(state), opened.push(url)),
+    replaceState: (state: unknown, _t: string, url: string) => (entries.splice(-1, 1, state), cleaned.push(url)),
+    back,
+  },
   addEventListener: (type: string, fn: (e: unknown) => void) => type === "popstate" && popped.push(fn),
   scrollTo: () => {},
   setTimeout: (fn: () => void, ms: number) => (due.push([fn, ms]), 0),
@@ -65,10 +82,12 @@ setGlobals({
     if (path === "/api/v1/geocode") out = hits;
     if (path === "/api/today") out = today;
     if (path === "/api/settings") {
-      if (body) server.settings = body;
+      if (body) Object.assign(server.settings, body);
       out = server.settings;
     }
-    return Promise.resolve(new Response(JSON.stringify(out), { status: path === "/api/v1/volume" ? 503 : 200 }));
+    const answer = () => broken.has(path) ? new Response(JSON.stringify({ error: { message: "Out of order" } }), { status: 503 }) : new Response(JSON.stringify(out));
+    if (held.has(path)) return new Promise((done) => held.set(path, () => done(answer())));
+    return Promise.resolve(answer());
   },
 });
 const zone = (timeZone: string) => {
@@ -82,16 +101,18 @@ const zone = (timeZone: string) => {
   };
 };
 const $ = (id: string) => doc.getElementById(id)!;
-const settle = async () => {
-  for (let i = 0; i < 8; i++) await flush();
-};
 const STATIC = new URL("../../web/", import.meta.url);
 const html = pageHtml("start.html");
 const EN = catalogue("en");
 const { useTexts } = await import("../../web/settings/js/i18n.js");
+await loadSteps();
 let page = 0;
 async function open(step: string, search = "", more: Record<string, unknown> = {}, hash = "") {
   doc.body.innerHTML = html.slice(html.indexOf("<main"), html.indexOf("</main>") + 7);
+  broken.clear();
+  broken.add("/api/v1/volume");
+  held.clear();
+  entries.splice(0, entries.length, null);
   went.length = sent.length = asked.length = popped.length = due.length = cleaned.length = 0;
   server = { step, steps: ALL, have: {}, google: false, connections: [], devices: {}, clients: [], waiting: 0, ...more, settings: { volume_percent: 80, ...own, high_latitude: true, latitude: 0, longitude: 0, ...(more.settings as object) } };
   Object.assign(globalThis.location, { search, hash });
@@ -104,10 +125,17 @@ const click = async (id: string) => {
   await settle();
 };
 
-hits = [{ ...jakarta, region: "Texas, United States", timezone: "America/Chicago" }, jakarta];
-times = { key: "pidash", isha_minutes: 0, settings: own, times: ["04:14", "11:55", "15:22", "18:10", "19:25"], high: null, missing: null };
-sound = { speakers: ["Kitchen"], causes: [] };
-today = { server_epoch: 0, next: { label: "Dhuhr", time: "11:55", epoch: 11160 } };
+const speak = (lang: string) => (Object.assign(globalThis, { pidashText: catalogue(lang) }), useTexts());
+const test = testsAfter(() => {
+  speak("en");
+  nav.language = "en-GB";
+  hits = [{ ...jakarta, region: "Texas, United States", timezone: "America/Chicago" }, jakarta];
+  times = { key: "pidash", isha_minutes: 0, settings: own, times: ["04:14", "11:55", "15:22", "18:10", "19:25"], high: null, missing: null };
+  sound = { speakers: ["Kitchen"], causes: [] };
+  today = { server_epoch: 0, next: { label: "Dhuhr", time: "11:55", epoch: 11160 } };
+});
+
+await open("done"); // some modules keep the texts of the first page: English, whichever test is first
 
 const type = async (text: string) => {
   $("town").value = text;
@@ -120,7 +148,7 @@ const pick = async (i: number) => {
   await settle();
 };
 
-Deno.test("place: nothing suggested; no times without a place; only saved once confirmed", async () => {
+test("place: nothing suggested; no times without a place; only saved once confirmed", async () => {
   const back = zone("Asia/Jakarta");
   await open("place");
   back();
@@ -130,8 +158,9 @@ Deno.test("place: nothing suggested; no times without a place; only saved once c
   await type("jakarta");
   eq($("town-hits").querySelectorAll(".muted").map((e) => e.textContent), ["Texas, United States", "Jakarta, Indonesia"], "country and region");
   await pick(1);
-  eq([$("town").value, $("town-hint").textContent], ["Jakarta, Jakarta, Indonesia", "-6.2, 106.8 · Time zone Asia/Jakarta"]);
-  eq([$("today-title").textContent, $("calc-name").textContent, $("compare").textContent], ["Today in Jakarta", "PiDash (16.2° / 16.2°)", "Compare with your mosque."]);
+  eq([$("town").value, $("town-hint").textContent], ["Jakarta, Jakarta, Indonesia", "Time zone Asia/Jakarta"]);
+  eq([$("today-title").textContent, $("calc-name").textContent, $("compare").textContent], ["Today in Jakarta", "PiDash", "Compare with your mosque."]);
+  eq([$("calc-form").hidden, $("place-at").closest("#calc-form") === $("calc-form"), $("place-at").textContent], [true, true, "Coordinates: -6.2, 106.8"], "numbers only behind Change");
   eq(new URL(asked.at(-1)!, "http://x").searchParams.get("calculation"), "", "not by country");
   eq([$("without").hidden, $("place-ok").textContent, sent], [true, "These times are right", []], "nothing saved yet");
   await click("place-ok");
@@ -141,7 +170,7 @@ Deno.test("place: nothing suggested; no times without a place; only saved once c
   eq([server.step, visible()], ["sound", ["sound"]]);
 });
 
-Deno.test("place: coordinates; another calculation only on request, with its own minutes", async () => {
+test("place: coordinates; another calculation only on request, with its own minutes", async () => {
   const saved = { hits, times };
   hits = [{ country_code: "", latitude: 47.377, longitude: 8.542, name: "47.377, 8.542", region: "", timezone: "Europe/Zurich" }];
   await open("place");
@@ -154,20 +183,30 @@ Deno.test("place: coordinates; another calculation only on request, with its own
   $("method").value = "indonesia";
   $("method").fire("change");
   await settle();
-  eq([asked.at(-1)!.includes("calculation=indonesia"), $("calc-name").textContent], [true, "Indonesia, Ministry of Religious Affairs (20° / 18°)"]);
+  eq([asked.at(-1)!.includes("calculation=indonesia"), $("calc-name").textContent], [true, "Indonesia, Ministry of Religious Affairs"]);
   await click("place-ok");
   eq([server.settings.calculation, server.settings.adj_dhuhr, server.settings.place], ["indonesia", 0, "47.377, 8.542"]);
   ({ hits, times } = saved);
 });
 
-Deno.test("place: already chosen: shows it and changes nothing", async () => {
+test("place: already chosen: shows it and changes nothing", async () => {
   await open("place", "", { settings: { place: "Sampletown, Switzerland", latitude: 47.4, longitude: 8.5, timezone: "Europe/Zurich", high_latitude: false } });
   eq([$("town").value, $("today-title").textContent, $("place-ok").hidden, $("high").checked], ["Sampletown, Switzerland", "Today in Sampletown", false, false]);
   await click("place-ok");
   eq([sent.map((x) => x[0]), server.step], [["/api/v1/start"], "sound"], "nothing saved");
 });
 
-Deno.test("location: button only if the page supports it; back with a state token, once, with confirmation", async () => {
+test("place: says that it is searching until the answer arrives", async () => {
+  await open("place");
+  held.set("/api/v1/geocode", () => {});
+  await type("jakarta");
+  eq([$("town-hits").hidden, $("town-hits").textContent], [false, "Searching …"]);
+  held.get("/api/v1/geocode")!();
+  await settle();
+  eq($("town-hits").querySelectorAll("[data-place]").length, 2);
+});
+
+test("location: button only if the page supports it; back with a state token, once, with confirmation", async () => {
   const saved = hits;
   hits = [{ country_code: "", latitude: 47.377, longitude: 8.542, name: "47.377, 8.542", region: "", timezone: "Europe/Zurich" }];
   const relay = "https://relay.example/";
@@ -195,7 +234,7 @@ Deno.test("location: button only if the page supports it; back with a state toke
   hits = saved;
 });
 
-Deno.test("place: without a sunrise the reason and the rule are shown", async () => {
+test("place: without a sunrise the reason and the rule are shown", async () => {
   const saved = { hits, times };
   hits = [{ ...jakarta, name: "Oslo", region: "Oslo, Norway", timezone: "Europe/Oslo" }];
   times = { ...times, high: "sun", missing: "rise" };
@@ -211,7 +250,7 @@ Deno.test("place: without a sunrise the reason and the rule are shown", async ()
   ({ hits, times } = saved);
 });
 
-Deno.test("skip: without a place only the time zone is set; a reload resumes at the step", async () => {
+test("skip: without a place only the time zone is set; a reload resumes at the step", async () => {
   const back = zone("UTC");
   await open("place");
   await click("place-skip");
@@ -223,7 +262,7 @@ Deno.test("skip: without a place only the time zone is set; a reload resumes at 
   eq([visible(), went], [[], ["/home"]], "existing device: no step");
 });
 
-Deno.test("sound: the test plays and stops, 'No sound' names the cause or the speaker", async () => {
+test("sound: the test plays and stops, 'No sound' names the cause or the speaker", async () => {
   await open("sound");
   eq([$("speaker").textContent, $("vol-row").hidden], ["Kitchen", true], "no slider without a volume");
   await click("play");
@@ -233,8 +272,16 @@ Deno.test("sound: the test plays and stops, 'No sound' names the cause or the sp
   sound = { speakers: [], causes: ["no_speaker"] };
   await click("silent");
   eq([$("help").textContent.startsWith("No speaker is connected."), $("speaker").textContent], [true, "None connected"]);
+  sound = { speakers: ["Kitchen"], causes: ["clock"] };
+  await click("play");   // stops the first one
+  sent.length = 0;
+  await click("play");
+  eq([sent.map((s) => s[0]), $("play").getAttribute("aria-label")], [["/api/test/dhuhr", "/api/stop"], "Play the call to prayer"], "it cannot play, so it does not look as if it did");
+  eq($("help").textContent.startsWith("PiDash does not know the right time yet"), true);
+  sound = { speakers: ["Kitchen"], causes: [] };
+  await click("play");
   await click("heard");
-  eq([sent.map((s) => s[0]).includes("/api/stop"), visible()], [true, ["calendar"]]);
+  eq([sent.map((s) => s[0]).at(-2), visible()], ["/api/stop", ["calendar"]]);
   eq(sent.at(-1), ["/api/v1/start", { step: "calendar", heard: true }]);
 });
 
@@ -242,11 +289,12 @@ const end = (step: string) => [...$("step-" + step).querySelectorAll(".start__en
 const cal = (id: string, name: string) => ({ id, name, color: "#4a90d9", primary: false, selected: true });
 const account = { id: "g", kind: "account", provider: "google", name: "sam@example.com", last_sync: null as number | null, problem: null, calendars: [] as unknown[] };
 
-Deno.test("calendar: signing in to Google only if configured; the way back shows a check mark and the calendars", async () => {
+test("calendar: signing in to Google only if configured; the way back shows a check mark and the calendars", async () => {
   await open("calendar");
   eq([$("google-demo").hidden, !!$("con-add-apple"), end("calendar")[0].textContent], [true, true, "Later"], "without the sign-in at Google");
   $("con-add-google").click();
   eq([went, doc.querySelector(".pl-modal__steps")!.textContent.includes("Secret address")], [[], true], "Google leads to the steps for a link");
+  eq(doc.querySelectorAll(".pl-modal__steps li").at(-1)!.textContent.includes("(pidash.local/settings/calendars)"), true, "and says where to paste it on the computer");
   doc.querySelector(".pl-modal__cancel")!.click();
   await open("calendar", "", { google: true });
   eq([$("google-demo").hidden, $("profile-connections").querySelectorAll("li").length, end("calendar")[0].textContent], [false, 4, "Later"]);
@@ -266,7 +314,91 @@ Deno.test("calendar: signing in to Google only if configured; the way back shows
   eq(visible(), ["screens"]);
 });
 
-Deno.test("screen: names the address, notices a waiting screen and pairs it", async () => {
+test("calendar: after a failed request the next attempt opens the step", async () => {
+  await open("sound");
+  broken.add("/api/v1/profile/connections");
+  await click("heard");
+  eq([visible(), $("err").textContent], [["sound"], "Out of order"]);
+  broken.delete("/api/v1/profile/connections");
+  await click("heard");
+  eq([visible(), $("err").textContent, !!$("con-add-apple")], [["calendar"], "", true]);
+});
+
+test("calendar: a request that fails after the step has appeared is reported there", async () => {
+  await open("sound");
+  const path = "/api/v1/profile/connections";
+  held.set(path, () => {});
+  await click("heard");
+  for (const [fn, ms] of due.splice(0)) if (ms === 1500) fn();
+  await settle();
+  eq([visible(), $("err").textContent], [["calendar"], ""], "does not wait for ever");
+  broken.add(path);
+  held.get(path)!();
+  await settle();
+  eq($("err").textContent, "Out of order");
+});
+
+test("errors while a step loads stay on it: overview without an answer, place without its times", async () => {
+  await open("devices");
+  broken.add("/api/today");
+  end("devices")[0].click();
+  await settle();
+  eq([visible(), $("err").textContent], [["ready"], "Out of order"]);
+  await open("sound", "", { settings: { place: "Sampletown", latitude: 47.4, longitude: 8.5, timezone: "Europe/Zurich" } });
+  broken.add("/api/v1/start/times");
+  await click("back");
+  eq([visible(), $("err").textContent], [["place"], "Out of order"]);
+});
+
+const sampletown = { settings: { place: "Sampletown", latitude: 47.4, longitude: 8.5, timezone: "Europe/Zurich" } };
+const methodKeys = () => $("method").querySelectorAll("option").map((o) => o.getAttribute("value"));
+
+test("place: missing calculation methods are reported although the times load, and come with the next opening", async () => {
+  await open("sound", "", sampletown);
+  broken.add("/api/v1/start/methods");
+  await click("back");
+  eq([visible(), $("today").hidden, $("err").textContent, methodKeys()], [["place"], false, "Out of order", []]);
+  broken.delete("/api/v1/start/methods");
+  await click("place-ok");
+  times = { ...times, key: "mwl" };
+  await click("back");
+  eq([$("err").textContent, methodKeys(), $("method").value], ["", methods.map((m) => m.key), "pidash"], "the method of the times on the page");
+});
+
+test("place: missing calculation methods also come with the next place", async () => {
+  await open("sound");
+  broken.add("/api/v1/start/methods");
+  await click("back");
+  eq($("err").textContent, "Out of order");
+  broken.delete("/api/v1/start/methods");
+  await type("jakarta");
+  await pick(1);
+  eq([$("err").textContent, methodKeys(), $("method").value], ["", methods.map((m) => m.key), "pidash"]);
+});
+
+test("place: times that failed are loaded again on the next opening, with the calculation asked for", async () => {
+  const path = "/api/v1/start/times";
+  await open("sound", "", sampletown);
+  broken.add(path);
+  await click("back");
+  eq([$("today").hidden, $("place-ok").hidden, $("err").textContent], [true, true, "Out of order"]);
+  await click("place-skip");
+  broken.delete(path);
+  await click("back");
+  eq([$("today").hidden, $("place-ok").hidden, $("place-ok").disabled, $("err").textContent], [false, false, false, ""]);
+
+  broken.add(path);
+  $("method").value = "mwl";
+  $("method").fire("change");
+  await settle();
+  eq([$("place-ok").disabled, $("err").textContent], [true, "Out of order"]);
+  await click("place-skip");
+  broken.delete(path);
+  await click("back");
+  eq([asked.findLast((u) => u.startsWith(path))!.includes("calculation=mwl"), $("place-ok").disabled], [true, false]);
+});
+
+test("screen: names the address, notices a waiting screen and pairs it", async () => {
   await open("screens");
   eq([$("screen-url").textContent, $("screen-wait-text").textContent, end("screens")[0].textContent], ["http://pidash.local", EN.start.screens.waiting, "Later"]);
   server.waiting = 1;
@@ -282,7 +414,16 @@ Deno.test("screen: names the address, notices a waiting screen and pairs it", as
   eq([$("screens-paired").hidden, $("screens-paired").textContent.includes("Kitchen"), end("screens")[0].textContent], [false, true, "Continue"]);
 });
 
-Deno.test("ready: shows what is set up; a row leads there and then back to the overview", async () => {
+test("screen: with the device's own screen already paired, the step is about another one", async () => {
+  const shown = () => [$("screens-title").textContent, $("screens-lead").hidden, $("screens-another").hidden, $("screen-pair").textContent];
+  await open("screens");
+  eq(shown(), [EN.start.screens.title, false, true, EN.prof.pairScreen]);
+  await open("screens", "", { clients: [{ id: 2, kind: "screen", name: "Screen on the device" }] });
+  eq(shown(), [EN.start.screens.titleMore, true, false, EN.start.screens.more]);
+  eq(end("screens")[0].textContent, "Continue", "nothing more is needed");
+});
+
+test("ready: shows what is set up; a row leads there and then back to the overview", async () => {
   await open("ready", "", { have: { place: true, sound: true }, devices: { hue: true } });
   eq($("next").textContent, "Next call to prayer11:55Dhuhr · in 3 h 6 min");
   const rows = () => $("ready-list").querySelectorAll("small").map((e) => e.textContent);
@@ -298,7 +439,7 @@ Deno.test("ready: shows what is set up; a row leads there and then back to the o
   eq([server.step, went], ["done", ["/home"]]);
 });
 
-Deno.test("existing device: only what is missing; old keys first, for the owner to decide", async () => {
+test("existing device: only what is missing; old keys first, for the owner to decide", async () => {
   await open("keys", "", { steps: ["keys", "calendar", "ready"], clients: [{ id: 4, kind: "key", name: "Stream Deck", undecided: true, created: 1, last_used: 1 }] });
   eq([visible(), $("step-now").textContent, $("back").hidden, end("keys")[0].textContent], [["keys"], "Step 2 of 4", true, "Later"]);
   end("keys")[0].click();
@@ -308,7 +449,7 @@ Deno.test("existing device: only what is missing; old keys first, for the owner 
   eq(visible(), ["keys"]);
 });
 
-Deno.test("closing and reopening: continues at the same step; when done, ?again starts over", async () => {
+test("closing and reopening: continues at the same step; when done, ?again starts over", async () => {
   await open("sound");
   $("close").click();
   await settle();
@@ -324,25 +465,71 @@ Deno.test("closing and reopening: continues at the same step; when done, ?again 
   eq([visible(), server.step], [["sound"], "sound"], "Forward in the browser");
 });
 
-Deno.test("catching up: ?check=sound does not change the state and leads back", async () => {
+test("Back in the browser: closes an open dialog first, then leads to the step before", async () => {
+  const steps = () => entries.map((e) => (e as { step: string }).step);
+  const open_ = () => !!doc.querySelector(".pl-modal");
+  const goBack = async () => (back(), await settle());
+  await open("place");
+  await click("place-skip");
+  await click("close");
+  eq([open_(), steps()], [true, ["place", "sound", "sound"]]);
+  await goBack();
+  eq([open_(), visible(), steps()], [false, ["sound"], ["place", "sound"]], "only the dialog");
+  // Closed with Cancel: its entry is used by the next dialog and the next step.
+  for (let i = 0; i < 2; i++) {
+    await click("close");
+    doc.querySelector(".pl-modal__cancel")!.click();
+  }
+  eq(steps(), ["place", "sound", "sound"]);
+  await click("heard");
+  eq([visible(), steps()], [["calendar"], ["place", "sound", "calendar"]]);
+  await click("close");
+  doc.querySelector(".pl-modal__cancel")!.click();
+  await goBack();
+  eq([visible(), steps()], [["sound"], ["place", "sound"]], "no press without an effect");
+});
+
+test("a dialog closed while its request runs leaves the next dialog alone", async () => {
+  await open("sound");
+  const path = "/api/v1/start";
+  held.set(path, () => {});
+  await click("close");
+  doc.querySelector(".pl-modal__ok")!.click();
+  await settle();
+  back();
+  await click("close");
+  const second = doc.querySelector(".pl-modal")!;
+  held.get(path)!();
+  await settle();
+  eq(doc.querySelector(".pl-modal") === second, true, "the answer to the first one");
+  held.delete(path);
+  back();
+  await settle();
+  eq([doc.querySelector(".pl-modal"), visible()], [null, ["sound"]], "Back still closes it");
+});
+
+test("catching up: ?check=sound does not change the state and leads back", async () => {
   await open("done", "?check=sound");
+  entries.splice(0, entries.length, null);
+  opened.length = 0;
+  await click("close");
+  eq(opened, [undefined], "a dialog keeps the address, so a reload stays in the check");
+  doc.querySelector(".pl-modal__cancel")!.click();
   eq([visible(), $("nav").hidden, $("sound-skip").hidden], [["sound"], true, true]);
   await click("heard");
   eq([sent, went], [[], ["/settings/prayer"]]);
 });
 
-Deno.test("German: calculation and time zone too", async () => {
-  const load = (lang: string) => (Object.assign(globalThis, { pidashText: catalogue(lang) }), useTexts());
-  load("de");
+test("German: calculation and time zone too", async () => {
+  speak("de");
   await open("place");
   await type("jakarta");
   await pick(1);
-  eq([$("town-hint").textContent, $("compare").textContent], ["-6.2, 106.8 · Zeitzone Asia/Jakarta", "Vergleiche mit deiner Moschee."]);
+  eq([$("town-hint").textContent, $("compare").textContent], ["Zeitzone Asia/Jakarta", "Vergleiche mit deiner Moschee."]);
   eq([$("place-ok").textContent, $("method").textContent.includes("Islamische Weltliga (18° / 17°)")], ["Diese Zeiten stimmen", true]);
-  load("en");
 });
 
-Deno.test("texts: every calculation method and every cause has a name", () => {
+test("texts: every calculation method and every cause has a name", () => {
   const src = (f: string) => Deno.readTextFileSync(new URL("../../src/" + f, import.meta.url));
   const calc = src("calculation.rs").split("pub static METHODS")[1].split("\n];")[0];
   const keys = [...calc.matchAll(/angles\(\s*("[\w-]+"|\w+),/g)].map((m) => m[1] === "UMM_AL_QURA" ? "umm-al-qura" : m[1].slice(1, -1));

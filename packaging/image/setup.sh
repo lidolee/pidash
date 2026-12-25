@@ -62,7 +62,7 @@ echo "setup.sh: $boot starts kernel $k, initramfs with $size bytes and $count ke
 dnf -y install --setopt=install_weak_deps=False epel-release
 # Swap to compressed memory instead of the card.
 dnf -y install --setopt=install_weak_deps=False --enablerepo=crb \
-  avahi bluez pipewire pipewire-alsa pipewire-pulseaudio pipewire-utils wireplumber alsa-utils \
+  NetworkManager-wifi iw avahi bluez pipewire pipewire-alsa pipewire-pulseaudio pipewire-utils wireplumber alsa-utils \
   mesa-dri-drivers google-noto-color-emoji-fonts zram-generator zram-generator-defaults \
   $r/snapserver-[0-9]*.aarch64.rpm $r/snapclient-[0-9]*.aarch64.rpm \
   $r/pidash-[0-9]*.aarch64.rpm $r/pidash-release-*.noarch.rpm \
@@ -71,7 +71,7 @@ dnf -y install --setopt=install_weak_deps=False --enablerepo=crb \
 sed -i '\#^/swapfile#d' /etc/fstab
 rm -f /swapfile
 
-systemctl enable pidash snapserver avahi-daemon bluetooth pidash-screen pidash-boot-access
+systemctl enable pidash snapserver avahi-daemon bluetooth pidash-screen pidash-boot-access pidash-wifi
 # Security updates of the system by themselves, without anybody asking (docs/install.md, "Updates").
 systemctl enable pidash-update-auto.timer
 systemctl disable snapclient
@@ -99,7 +99,7 @@ printf '[Journal]\nStorage=volatile\nRuntimeMaxUse=64M\n' >/etc/systemd/journald
 systemctl enable tmp.mount
 
 # >>> boot-private (tests/packaging/test-image-setup.sh runs these lines)
-# /boot is FAT: it has no owners, so by default every user can read it, also user-data with the
+# /boot is FAT: it has no owners, so by default every user can read it, also wifi.txt with the
 # Wi-Fi password. Only root needs it (cloud-init, firmware and kernel updates).
 fstab="${PIDASH_FSTAB:-/etc/fstab}"
 new="$(awk '$2 == "/boot" && $3 == "vfat" { gsub(/,?[fd]?umask=[0-9]+/, "", $4); $4 = $4 ",umask=0077"; sub(/^,/, "", $4) } { print }' "$fstab")"

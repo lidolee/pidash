@@ -11,6 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=web/ext/pidash-tv
+# _locales/it joins with the next version: a changed crx needs a higher one, see the README.
 FILES=(manifest.json background.js local.js wall.js sync.js frame.js sunrise.js
   _locales/en/messages.json _locales/de/messages.json)
 

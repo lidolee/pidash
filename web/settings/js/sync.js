@@ -7,26 +7,31 @@ import { LI, listIcon, rowIcon } from "./icons.js";
 import { $, esc, setBoxHtml, mutedBox } from "./dom.js";
 import { fmtTs } from "./format.js";
 import { api } from "./api.js";
+import { fetchSpeakers } from "./speakers.js";
+import { failedLoad } from "./load-error.js";
 
-/** Only the fixed, native speakers: connected, and not a transient Snapweb browser client (these
- *  report the host "Snapweb client" and come and go with every browser tab, which would make the
- *  list fluctuate). */
-export const isSpeaker = c => c.connected && c.host !== "Snapweb client";
+/** A sentence instead of the list; then there are no numbers for "Details" either. */
+let drawn = false;
+function noList(text){
+  drawn = false;
+  setBoxHtml($("sync-clients"), mutedBox(text));
+  setBoxHtml($("sync-details"), "");
+}
 
 export async function loadSync(){
   const box = $("sync-clients");
   let data;
-  try { data = await api.getLatest("sync", "/api/v1/audio/sync"); }
+  try { data = await fetchSpeakers("sync"); }
   catch(e){
     if (e.aborted) return;
-    // snapserver unreachable -> 503 in the {"error":{"message":…}} envelope.
-    setBoxHtml(box, mutedBox(e.status ? (e.message || ("HTTP " + e.status)) : T.netLoadFailed));
+    // snapserver unreachable -> 503 in the {"error":{"message":…}} envelope. A dropout: the last state stays.
+    if (!drawn || e.lasting) noList(e.status ? (e.message || ("HTTP " + e.status)) : T.netLoadFailed);
     return false;
   }
-  if (!data || typeof data !== "object"){ setBoxHtml(box, mutedBox(T.unreadable)); return false; }
-  const clients = (Array.isArray(data.clients) ? data.clients : []).filter(isSpeaker);
-  const baseline = data.baseline || {};
-  if (!clients.length){ setBoxHtml(box, mutedBox(T.noSpeakers)); return; }
+  if (!data){ noList(T.unreadable); return false; }
+  const { clients, baseline } = data;
+  if (!clients.length){ noList(T.noSpeakers); return; }
+  drawn = true;
   const state = c => {
     const base = baseline[c.id], has = base && typeof base.latency_ms === "number";
     return { base, has, off: has ? c.latency_ms - base.latency_ms : 0 };
@@ -51,10 +56,15 @@ export async function loadSync(){
 
 /** Volume normalization (GET/POST /api/v1/audio/normalize). */
 export async function loadNormalize(){
-  try { const d = await api.getLatest("normalize", "/api/v1/audio/normalize"); $("normalize").checked = !!(d && d.enabled); }
-  catch(_e){ /* keep the last state */ }
+  const el = $("normalize"), error = $("normalize-error");
+  try {
+    const d = await api.getLatest("normalize", "/api/v1/audio/normalize");
+    el.checked = !!(d && d.enabled);
+    el.disabled = false;   // off in app.html until the state is known
+    setBoxHtml(error, "");
+  } catch(e){ failedLoad(e, !el.disabled, error, "normalize", T.load.normalize, loadNormalize); }
 }
-export function initSync(){
+export function init(){
   $("normalize").addEventListener("change", async e => {
     const want = e.target.checked;
     api.cancel("normalize");

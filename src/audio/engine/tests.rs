@@ -2,8 +2,10 @@
 //! audio in real time ([`FakeDevice`]) instead of ALSA. The wall clock can be set freely
 //! ([`Rig::jump`]).
 
+mod announcements;
 mod core_alone;
 mod feed_timing;
+mod playlist;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
@@ -14,6 +16,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use super::output::{Opener, Queues, Tap};
 use super::*;
 use crate::audio::health::{Fault, Outcome, Record};
+use crate::audio::lineup::GAP;
 use crate::plugins::{self, Plugins};
 
 /// What happens when the device is opened.
@@ -859,7 +862,7 @@ fn stop_after_this_track() {
     r.until("music playing", |e| pos(&e.out.ambient) > 0.1);
     // Shortly before the end, the next track is already buffered.
     r.tx.send(AudioCmd::AmbientSeek(118_000)).unwrap();
-    r.until("preloaded", |e| e.list.buf_files.len() == 2);
+    r.until("preloaded", |e| e.list.buffered.len() == 2);
     r.tx.send(AudioCmd::StopAfterCurrent(true)).unwrap();
     r.until("stopped", |e| e.sh.now_shared.read().user_paused);
     r.tick();

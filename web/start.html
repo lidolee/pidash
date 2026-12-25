@@ -34,7 +34,7 @@
         <path style="fill:currentColor" d="m 166.47248,160.12424 c -0.28226,0.021 -0.51778,0.28092 -0.51117,0.56387 0,0.27448 0,0.54897 0,0.82345 0.20644,0 0.41287,0 0.6193,0 0,-0.25685 0,-0.51371 0,-0.77056 1.50565,0 3.01131,0 4.51696,0 0,1.16319 0,2.32637 0,3.48956 -0.59926,0 -1.19851,0 -1.79777,0 0,0.20649 0,0.41299 0,0.61949 0.62524,-0.001 1.25076,0.003 1.87582,-0.002 0.24802,-0.007 0.47407,-0.19623 0.52604,-0.43851 0.0309,-0.19298 0.008,-0.39066 0.0152,-0.58559 -0.001,-1.05937 0.003,-2.11885 -0.002,-3.17813 -0.0143,-0.29046 -0.28416,-0.53539 -0.57447,-0.52394 -1.5484,8.9e-4 -3.0969,-0.002 -4.64524,0.001 -0.008,4e-4 -0.0152,8.8e-4 -0.0228,8.8e-4 z" />
       </g>
     </svg>
-    <select class="gh-input lang" id="lang" aria-label="{{lang.title}}"><option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select>
+    <select class="gh-input lang" id="lang" aria-label="{{lang.title}}"><option value="{{lang}}">{{lang}}</option></select>
 </div></header>
 <!-- Exactly one step is visible; the server says which (start.js). -->
 <main class="start__inner">
@@ -75,6 +75,7 @@
         <div class="start__form" id="calc-form" hidden>
           <div class="st-field"><label class="gh-field-label" for="method">{{start.calc.angles}}</label><select class="gh-input" id="method"></select></div>
           <div class="st-field"><label class="gh-field-label" for="asr">{{start.calc.asr}}</label><select class="gh-input" id="asr"><option value="shafi">{{start.calc.shafi}}</option><option value="hanafi">{{start.calc.hanafi}}</option></select></div>
+          <p class="st-hint" id="place-at"></p>
         </div>
         <label class="start__row" id="high-row" hidden><input type="checkbox" id="high" checked><span class="start__what"><span id="high-text"></span><small>{{start.calc.rule}}</small></span></label>
       </div>
@@ -96,6 +97,7 @@
       <div class="start__row" id="vol-row" hidden><label for="vol">{{start.sound.volume}}</label><input class="st-range" type="range" id="vol" min="0" max="100" step="1"><span class="start__val" id="vol-val"></span></div>
     </div>
     <div class="start__help" id="help" role="status"></div>
+    <div class="add" id="bt-speaker"></div>
     <div class="start__end">
       <button type="button" class="btn btn--primary" id="heard">{{start.sound.yes}}</button>
       <button type="button" class="btn" id="silent">{{start.sound.no}}</button>
@@ -129,9 +131,10 @@
   </section>
 <!--/plugin-->
   <section class="start__step" id="step-screens" hidden>
-    <h1 class="start__title" tabindex="-1">{{start.screens.title}}</h1>
-<!--plugin prayer-->    <p class="start__lead">{{start.screens.lead}}</p>
-<!--/plugin--><!--without prayer-->    <p class="start__lead">{{start.screens.leadPlain}}</p>
+    <h1 class="start__title" id="screens-title" tabindex="-1">{{start.screens.title}}</h1>
+    <p class="start__lead" id="screens-another" hidden>{{start.screens.another}}</p>
+<!--plugin prayer-->    <p class="start__lead" id="screens-lead">{{start.screens.lead}}</p>
+<!--/plugin--><!--without prayer-->    <p class="start__lead" id="screens-lead">{{start.screens.leadPlain}}</p>
 <!--/plugin-->    <div class="list" id="screens-paired" hidden></div>
     <ol class="steps wz-steps">
       <li>{{start.screens.browser}}</li>

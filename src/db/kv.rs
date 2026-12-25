@@ -49,12 +49,19 @@ pub fn try_kv_set_flag(db: &Db, key: &str, on: bool) -> DbResult<()> {
     try_kv_set(db, key, if on { "1" } else { "0" })
 }
 
-/// Key of the active music source: `local`, a playlist, `radio:…` or `livetv:…`.
+/// Source of the user's own music file.
+pub const LOCAL_SOURCE: &str = "local";
+
+/// Source of all songs marked as favorites, from all playlists.
+pub const FAVORITES_SOURCE: &str = "favorites";
+
+/// Key of the active music source: [`LOCAL_SOURCE`], [`FAVORITES_SOURCE`], a playlist, `radio:…` or
+/// `livetv:…`.
 pub const AMBIENT_SOURCE: &str = "ambient_source";
 
-/// Active music source (default `local`).
+/// Active music source (default [`LOCAL_SOURCE`]).
 pub fn ambient_source(db: &Db) -> DbResult<String> {
-    Ok(try_kv_get(db, AMBIENT_SOURCE)?.unwrap_or_else(|| "local".into()))
+    Ok(try_kv_get(db, AMBIENT_SOURCE)?.unwrap_or_else(|| LOCAL_SOURCE.into()))
 }
 
 /// Reads, modifies and writes a key atomically: the read, `f` and all writes run under one

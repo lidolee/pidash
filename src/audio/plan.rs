@@ -13,9 +13,7 @@ use super::state::AmbientPlan;
 /// duration and loop position match.
 #[cfg_attr(not(feature = "audio"), allow(dead_code))]
 pub fn media_dir() -> PathBuf {
-    std::env::var("PIDASH_MEDIA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("web/media"))
+    PathBuf::from(crate::env_config::global().media_dir())
 }
 
 /// The user's own music file behind the "local" source. Not bundled: a new device does not have it.
@@ -32,8 +30,7 @@ struct ResolvedPlan {
     gains: HashMap<String, f32>,
 }
 
-/// "Favorites" source: all tracks marked as favorites in all playlists.
-pub const FAVORITES_SOURCE: &str = "favorites";
+pub use crate::db::FAVORITES_SOURCE;
 
 /// Target loudness (like Spotify "Normal" and YouTube: -14 LUFS).
 pub const TARGET_LUFS: f64 = -14.0;
@@ -62,7 +59,7 @@ fn try_resolve_plan(
     feeds: &[&'static str],
 ) -> crate::db::DbResult<ResolvedPlan> {
     let media = media_dir();
-    let source = crate::db::try_kv_get(db, "ambient_source")?.unwrap_or_else(|| "local".into());
+    let source = crate::db::ambient_source(db)?;
     let shuffle = crate::db::try_kv_get(db, "ambient_shuffle")?
         .map(|v| v != "0")
         .unwrap_or(true);
@@ -152,6 +149,20 @@ pub fn try_rebuild_plan(
     p.gains = r.gains;
     p.normalize = normalize;
     p.version = p.version.wrapping_add(1);
+    Ok(())
+}
+
+/// [`try_rebuild_plan`] after a change of the playlist `id`, if it can affect the plan: the
+/// playlist is the source, or the favorites are, which draw from all playlists.
+pub fn try_rebuild_plan_for(
+    db: &crate::db::Db,
+    plan: &Arc<RwLock<AmbientPlan>>,
+    id: &crate::db::PlaylistId,
+) -> crate::db::DbResult<()> {
+    let source = crate::db::ambient_source(db)?;
+    if source == id.as_str() || source == FAVORITES_SOURCE {
+        try_rebuild_plan(db, plan)?;
+    }
     Ok(())
 }
 

@@ -15,7 +15,7 @@ use tokio::process::Child;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use crate::audio::{conf, mac};
+use crate::audio::{conf, first_speaker, mac};
 use crate::backoff::Backoff;
 use crate::db::{self, Db};
 use crate::error::AppError;
@@ -59,14 +59,21 @@ pub fn list(db: &Db) -> Vec<Speaker> {
     parse(db::kv_get(db, KV).as_deref())
 }
 
-/// The speakers that should be playing now. `geb-snapclient` serves the one from audio.conf.
+/// The speakers that should be playing now. `geb-snapclient` serves the first one.
 pub fn active(db: &Db) -> Vec<Speaker> {
     if !available() {
         return Vec::new();
     }
     let mut all = list(db);
-    all.retain(|s| Some(&s.mac) != conf().bt_mac.as_ref());
+    let first = first_speaker();
+    all.retain(|s| Some(&s.mac) != first.as_ref());
     all
+}
+
+/// Is this an additional speaker, also while it is the first one as well? On a device where these
+/// are not `possible` a list from before means nothing.
+pub fn uses(db: &Db, address: &str, possible: bool) -> bool {
+    possible && list(db).iter().any(|s| s.mac == address)
 }
 
 /// Changes the list in one step; on an error it stays as it is.
@@ -94,7 +101,7 @@ pub fn add(db: &Db, address: &str, name: &str) -> Result<Speaker, AppError> {
     }
     let new = Speaker { mac, name };
     change(db, |all| {
-        if conf().bt_mac.as_ref() == Some(&new.mac) || all.iter().any(|s| s.mac == new.mac) {
+        if first_speaker().as_ref() == Some(&new.mac) || all.iter().any(|s| s.mac == new.mac) {
             return Err(AppError::Conflict("already exists".into()));
         }
         if all.len() >= MAX {
@@ -126,7 +133,7 @@ pub async fn run(state: Arc<AppState>) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        let praying = state.now_playing.read().event.is_some();
+        let praying = state.now_playing.read().announcing();
         runner.step(&active(&state.db), praying).await;
     }
 }
@@ -340,6 +347,8 @@ mod tests {
         remove(&db, "geb-bt-aabbccddeeff").unwrap();
         assert_eq!(list(&db).len(), MAX - 1);
         assert!(!list(&db).contains(&speaker(B)));
+        let listed = "11:22:33:44:55:01";
+        assert!(uses(&db, listed, true) && !uses(&db, listed, false) && !uses(&db, B, true));
         // A device without `PIDASH_OUTPUT=direct` leaves the list unused.
         assert!(active(&db).is_empty());
     }

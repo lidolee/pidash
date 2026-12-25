@@ -213,6 +213,14 @@ fresh)
     radio "fresh installation"
     helper_works "fresh installation"
     headless "fresh installation"
+    # The port as systemd reports it: from a drop-in of the administrator, and without one.
+    # shellcheck source=../../../packaging/libexec/pidash-port.sh
+    port() { systemctl daemon-reload; . /usr/libexec/pidash/pidash-port.sh; pidash_port; }
+    mkdir -p /etc/systemd/system/pidash.service.d
+    printf '[Service]\nEnvironment="PORT=8080" PIDASH_ALLOWED_HOSTS=a.example\n' >/etc/systemd/system/pidash.service.d/90-port.conf
+    check "the port of a drop-in" 8080 "$(port)"
+    rm /etc/systemd/system/pidash.service.d/90-port.conf
+    check "the usual port" 80 "$(port)"
     # The home belongs to the user of the service. A link there must not lead root out of it when
     # the package is installed again or removed (the scriptlets of the real package).
     mkdir /etc/victim; mv /home/pidash/.config /home/pidash/.config.own
@@ -224,7 +232,12 @@ fresh)
     headless "installed again"
     for _ in $(seq 100); do curl -fsS -o /dev/null http://127.0.0.1/healthz 2>/dev/null && break; sleep 0.1; done
     check "the way in through the boot partition is not enabled by the package" disabled "$(systemctl is-enabled pidash-boot-access.service)"
+    check "Wi-Fi from the boot partition is not enabled by the package" disabled "$(systemctl is-enabled pidash-wifi.service)"
+    asked() { journalctl -u github --no-pager | grep -c 'asked for the list of packages'; }
+    before=$(asked)
     request check; check "check: up to date" current "$(get check result)"
+    after=$(asked); per_run=$((after - before))
+    check "check: asks the package source" yes "$([ "$per_run" -ge 1 ] && echo yes)"
     check "check: system updates counted" yes "$([[ $(get system-check result) =~ ^(current|available)$ ]] && echo yes)"
 
     # The service may ask as often as it likes; that must not switch the updater off.
@@ -232,8 +245,10 @@ fresh)
     for _ in $(seq 40); do sleep 0.5; [ ! -e /run/pidash/update-check ] && [ "$(get state state)" = idle ] && break; done
     check "flood of requests: the updater still waits for the next one" "active success" \
         "$(systemctl show -P ActiveState pidash-update.path) $(systemctl show -P Result pidash-update.service)"
-    check "flood of requests: the sources were asked once at most" yes \
+    check "flood of requests: the updater ran again and again" yes \
         "$([ "$(journalctl -u pidash-update --since -40s --no-pager | grep -c 'the result stays')" -ge 3 ] && echo yes)"
+    check "flood of requests: the sources were asked once at most" yes \
+        "$([ $(($(asked) - after)) -le "$per_run" ] && echo yes || echo "no, $(($(asked) - after)) times")"
 
     # Security updates by themselves. The timer is the switch; its own request is a file of root
     # and must be served while PiDash is down. PiDash got them in "just now", so the timer leaves
@@ -324,6 +339,11 @@ old-*)
     if rpm -ql pidash | grep -qxF /usr/share/pidash/wireplumber/50-pidash-headless.conf; then headless "0.12.0"
     else check "0.12.0: a home without the WirePlumber setting" "yes no" "$([ -d /home/pidash ] && echo yes) $([ -e $HEADLESS ] && echo yes || echo no)"; fi
     old_ytdlp=$(version pidash-ytdlp)
+    # As the image does it. If the older version does not know wifi.txt yet, the update enables that.
+    wifi_after=disabled
+    if systemctl enable -q pidash-boot-access.service 2>/dev/null; then
+        [ -e /usr/lib/systemd/system/pidash-wifi.service ] || wifi_after=enabled
+    fi
     [ "$scenario" = old-with-youtube ] && radio "0.12.0"
     publish 0.12.9; request install
     check "broken version: rolled back by the old updater" "rolled_back 0.12.0 active" "$(get last result) $(version pidash) $(systemctl is-active pidash)"
@@ -340,6 +360,7 @@ old-*)
     check "one restart for all of it" 1 "$(($(starts) - before))"
     helper_works "after the update"
     headless "after the update"
+    check "after the update: Wi-Fi from the boot partition, on a device made from the image" $wifi_after "$(systemctl is-enabled pidash-wifi.service)"
     check "ffmpeg came along" yes "$([ -n "$(version pidash-ffmpeg)" ] && echo yes)"
     check "own package source stays" "$(cat /tmp/own.repo)" "$(cat /etc/yum.repos.d/pidash.repo)"
     radio "after the update"

@@ -51,9 +51,9 @@ pub(crate) const SUB: &str = "1001";
 /// The relay page (`relay/`).
 pub(crate) const RELAY: &str = "https://relay.example/pidash/";
 pub(crate) const CLIENT_ID: &str = "id-1.apps.googleusercontent.com";
-pub(crate) const CLIENT_SECRET: &str = "geheim-client";
-pub(crate) const REFRESH: &str = "geheim-refresh";
-pub(crate) const ACCESS: &str = "geheim-access";
+pub(crate) const CLIENT_SECRET: &str = "secret-client";
+pub(crate) const REFRESH: &str = "secret-refresh";
+pub(crate) const ACCESS: &str = "secret-access";
 
 /// What Google answers next and what it was asked.
 pub(crate) struct Script {
@@ -296,7 +296,8 @@ async fn renew_and_revoke_the_access_token() {
     }
     // A new client on the device: reconnect, without asking Google.
     let asked = fake.script.lock().asked.len();
-    assert_eq!(g.refresh("id-2", REFRESH).await, Err(Refused::Revoked));
+    let other = g.refresh("id-2", REFRESH).await;
+    assert_eq!(other, Err(Refused::OtherClient));
     let none = Google::new(None).refresh(CLIENT_ID, REFRESH).await;
     assert_eq!(none, Err(Refused::Client));
     assert_eq!(fake.script.lock().asked.len(), asked);

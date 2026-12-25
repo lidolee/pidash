@@ -28,13 +28,14 @@ impl From<AppError> for Denied {
 }
 
 impl Gate {
-    /// Creates the first account and signs the browser in.
+    /// Creates the first account and signs the browser in. `lang`: language of the page.
     pub(crate) fn create(
         &self,
         ip: IpAddr,
         code: &str,
         (user, password): (&str, &str),
         browser: &str,
+        lang: &str,
     ) -> Result<String, Denied> {
         let exists = || AppError::Conflict("This PiDash already has an account.".into());
         if !matches!(self.state(), State::Setup { .. }) {
@@ -54,6 +55,7 @@ impl Gate {
         let secret = random_hex()?;
         // Also covers an old account that vanished without `login-reset` (new database).
         (self.forget)()?;
+        self.expect_own_screen(lang);
         let id = self.edit(|s| {
             // Someone else who had the code at the same time comes too late.
             if !matches!(s.state(), State::Setup { .. }) {
@@ -67,7 +69,9 @@ impl Gate {
         })?;
         self.setup.lock().done();
         self.now_fresh(id, None);
+        *self.founder.lock() = Some((id, now));
         crate::start::account_created(&self.db, self.keys_waiting());
+        (self.wall_language)(lang);
         self.log("account created", &format!("{browser} ({ip})"));
         Ok(secret)
     }
@@ -185,6 +189,6 @@ fn same_account(s: &Stored, salt: &[u8; 16]) -> Result<(), AppError> {
     same.then_some(()).ok_or_else(changed)
 }
 
-fn changed() -> AppError {
+pub(super) fn changed() -> AppError {
     AppError::Conflict("The account was changed in the meantime. Please try again.".into())
 }

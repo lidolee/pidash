@@ -2,10 +2,10 @@
 //!
 //! **Repair at startup** ([`open_or_recover`]): only if SQLite itself reports the file as
 //! damaged (`SQLITE_CORRUPT`, `SQLITE_NOTADB`, `quick_check`), or if it is missing or empty, does
-//! the newest verified backup take its place; the damaged file is renamed, never deleted.
-//! Anything else (locked, disk full, no permission) says nothing about the content: the file
-//! then stays untouched and the service runs with an empty in-memory database
-//! ([`open_for_start`]), so the call to prayer never depends on the database.
+//! the newest verified backup take its place; the damaged file is renamed, and the last
+//! [`KEEP_DAMAGED`] of them are kept. Anything else (locked, disk full, no permission) says
+//! nothing about the content: the file then stays untouched and the service runs with an empty
+//! in-memory database ([`open_for_start`]), so the call to prayer never depends on the database.
 //!
 //! **An empty database must never win unnoticed:** a new file is only created in
 //! [`open_or_recover`], fully prepared next to the old one and then renamed. If a backup merely
@@ -138,8 +138,9 @@ impl Recovered {
                 "The database was damaged or missing and there was no usable backup. \
                  PiDash started with an empty one: prayer times work, but playlists and paired \
                  devices are gone, and so is your account.",
-                Some("Create your account again; `sudo pidash setup-code` on the device shows the code for it. \
-                 Then restore your backup file under Settings > Update and backup, if you have one, and pair your devices again."),
+                Some("Create your account again; the screen on the device shows the code for it. \
+                 Then restore your backup file under Settings > Update and backup, if you have one, and pair your devices again. \
+                 Without a screen, `sudo pidash setup-code` on the device shows the code."),
             ),
         }
     }
@@ -183,14 +184,19 @@ fn open_or_recover(
     // the old one aside: nothing is changed until then.
     let tmp = files::sibling(path, ".restore");
     let res = prepare(&tmp, backup.as_deref(), how.as_ref())
-        .and_then(|()| how.as_ref().map_or(Ok(()), |_| quarantine(path)))
-        .and_then(|()| install_db(&tmp, path).map_err(repair_error(path)));
+        .and_then(|()| how.as_ref().map_or(Ok(None), |_| quarantine(path)))
+        .and_then(|aside| {
+            install_db(&tmp, path).map_err(repair_error(path))?;
+            Ok(aside)
+        });
     if res.is_err() {
         let _ = remove_db_files(&tmp);
     }
-    res?;
+    let aside = res?;
     if let Some(how) = &how {
         tracing::warn!(?how, "broker database replaced");
+        // Only now is there a good one again.
+        prune_damaged(path, aside.as_deref());
     }
     Ok((open_checked(path)?, how))
 }
@@ -217,8 +223,7 @@ fn had_db(path: &Path, backups: &Path) -> Result<bool, DbOpenError> {
     if path.exists() || !list_backups(backups)?.is_empty() {
         return Ok(true);
     }
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
-    let dir = dir.unwrap_or(Path::new("."));
+    let dir = files::dir_of(path);
     let mark = format!(
         "{}.damaged-",
         path.file_name().unwrap_or_default().to_string_lossy()
@@ -270,7 +275,7 @@ fn check_backup(file: &Path) -> Result<(), DbOpenError> {
 }
 
 /// Builds the complete new database in `tmp`: a copy of the backup or a fresh one. The notice and
-/// date of the repair are already in it, so even a power loss right after the rename does not
+/// the mark of the repair are already in it, so even a power loss right after the rename does not
 /// lose them.
 fn prepare(tmp: &Path, backup: Option<&Path>, how: Option<&Recovered>) -> Result<(), DbOpenError> {
     remove_db_files(tmp).map_err(repair_error(tmp))?;
@@ -289,8 +294,8 @@ fn prepare(tmp: &Path, backup: Option<&Path>, how: Option<&Recovered>) -> Result
     }
     if let Some(how) = how {
         let note = serde_json::to_string(&[how.notice()]).unwrap_or_default();
-        let day = backup::file_name(chrono::Local::now().date_naive());
-        for (key, value) in [(recovery::KV_KEY, note), (backup::REPLACED_KEY, day)] {
+        let replaced = backup::REPLACED_JUST_NOW.to_string();
+        for (key, value) in [(recovery::KV_KEY, note), (backup::REPLACED_KEY, replaced)] {
             conn.execute(
                 "INSERT OR REPLACE INTO kv(key,value) VALUES(?1,?2)",
                 params![key, value],
@@ -302,9 +307,10 @@ fn prepare(tmp: &Path, backup: Option<&Path>, how: Option<&Recovered>) -> Result
         .map_err(|(_, e)| DbOpenError::sqlite("close new database")(e))
 }
 
-/// Renames the database with its WAL files (`….damaged-<time>`) and deletes nothing. The WAL has to
-/// go along: SQLite would otherwise replay it into the new file.
-fn quarantine(path: &Path) -> Result<(), DbOpenError> {
+/// Renames the database with its WAL files (`….damaged-<time>`) and returns the new name, `None`
+/// if there was nothing. The WAL has to go along: SQLite would otherwise replay it into the new
+/// file.
+fn quarantine(path: &Path) -> Result<Option<PathBuf>, DbOpenError> {
     let mut to = files::sibling(
         path,
         &chrono::Utc::now()
@@ -314,26 +320,29 @@ fn quarantine(path: &Path) -> Result<(), DbOpenError> {
     while to.exists() {
         to = files::sibling(&to, "x");
     }
+    let mut moved = false;
     for suffix in ["", "-wal", "-shm"] {
         let from = files::sibling(path, suffix);
         match std::fs::rename(&from, files::sibling(&to, suffix)) {
-            Ok(()) => tracing::warn!(from = %from.display(), to = %to.display(), "moved aside"),
+            Ok(()) => {
+                moved = true;
+                tracing::warn!(from = %from.display(), to = %to.display(), "moved aside");
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(source) => return Err(DbOpenError::Repair { path: from, source }),
         }
     }
-    prune_damaged(path);
-    Ok(())
+    Ok(moved.then_some(to))
 }
 
 /// This many damaged databases are kept.
 const KEEP_DAMAGED: usize = 3;
 
 /// Removes older files that [`quarantine`] moved aside, so a dying disk does not fill itself up.
-/// Files with other names stay untouched.
-fn prune_damaged(path: &Path) {
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
-    let dir = dir.unwrap_or(Path::new("."));
+/// `newest` is the one of this repair and always stays: with a wrong clock its name may sort
+/// before the others. Files with other names stay untouched.
+fn prune_damaged(path: &Path, newest: Option<&Path>) {
+    let dir = files::dir_of(path);
     let mark = format!(
         "{}.damaged-",
         path.file_name().unwrap_or_default().to_string_lossy()
@@ -349,7 +358,9 @@ fn prune_damaged(path: &Path) {
             chrono::NaiveDateTime::parse_from_str(time, "%Y%m%d-%H%M%S").is_ok()
         })
         .collect();
-    stamps.sort_unstable_by(|a, b| b.cmp(a));
+    let newest = newest.and_then(|p| p.file_name()?.to_str()?.strip_prefix(&mark));
+    // `false` sorts first.
+    stamps.sort_unstable_by_key(|s| (Some(s.as_str()) != newest, std::cmp::Reverse(s.clone())));
     for s in stamps.iter().skip(KEEP_DAMAGED) {
         let old = dir.join(format!("{mark}{s}"));
         match remove_db_files(&old) {
@@ -405,7 +416,7 @@ mod tests {
         put("broker.db.damaged-20261104-010101x");
         put("broker.db.damaged-by-hand");
         put("broker.db.pre-0.2.37");
-        prune_damaged(&dir.path().join("broker.db"));
+        prune_damaged(&dir.path().join("broker.db"), None);
         let mut left: Vec<_> = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -510,6 +521,35 @@ mod tests {
         }
     }
 
+    /// The daily backups that follow a repair do not push out those from before it, whatever the
+    /// clock said during the repair: here it is behind all backups, or one of them has a date that
+    /// is yet to come.
+    #[test]
+    fn a_repair_with_a_wrong_clock_protects_the_backups_before_it() {
+        for (year, wrong) in [(2099, None), (2026, Some("broker-21000101.db"))] {
+            let (_dir, path, backups) = fixture();
+            for (old, day) in [("broker-20261101.db", 1), ("broker-20261102.db", 2)] {
+                let new = format!("broker-{year}110{day}.db");
+                std::fs::rename(backups.join(old), backups.join(new)).unwrap();
+            }
+            if let Some(name) = wrong {
+                db_file(&backups.join(name), "wrong clock");
+            }
+            destroy_pages(&path);
+            let (conn, how) = open_or_recover(&path, &backups).unwrap();
+            assert!(how.is_some());
+            let db: Db = Arc::new(Mutex::new(conn));
+            let first = chrono::NaiveDate::from_ymd_opt(year, 11, 3).unwrap();
+            for day in first.iter_days().take(2 * backup::KEEP) {
+                backup::backup_once(&db, &backups, day).unwrap();
+            }
+            for day in [1, 2] {
+                let kept = backups.join(format!("broker-{year}110{day}.db"));
+                assert!(kept.exists(), "{}", kept.display());
+            }
+        }
+    }
+
     /// Whatever was signed out since the backup stays signed out after the repair.
     #[test]
     fn repair_does_not_revive_signed_out_browsers() {
@@ -546,6 +586,27 @@ mod tests {
             .hint
             .unwrap()
             .contains("pidash key list"));
+    }
+
+    /// The file with the data of the user stays, even if the clock was wrong when the others were
+    /// moved aside; and while there is no good database again, none of them goes.
+    #[test]
+    fn the_file_just_moved_aside_is_never_removed() {
+        let (dir, path, backups) = fixture();
+        let old: Vec<_> = (1..=3)
+            .map(|d| {
+                dir.path()
+                    .join(format!("broker.db.damaged-2099010{d}-010101"))
+            })
+            .collect();
+        old.iter().for_each(|f| std::fs::write(f, "old").unwrap());
+        std::fs::write(&path, "the data of the user").unwrap();
+        open_or_recover(&path, &backups).unwrap();
+        let left = damaged(dir.path());
+        assert_eq!(left.len(), KEEP_DAMAGED, "{left:?}");
+        let text = |p: &PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+        assert!(left.iter().any(|p| text(p) == "the data of the user"));
+        assert!(!old[0].exists() && old[2].exists());
     }
 
     #[test]

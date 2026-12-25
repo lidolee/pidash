@@ -6,11 +6,12 @@
 import { T } from "./i18n.js";
 import { $, esc } from "./dom.js";
 import { api } from "./api.js";
+import { named } from "./format.js";
 import { state } from "./state.js";
 import { openModal } from "./modal.js";
 import { closeMenus } from "./menu.js";
 import { setListHtml } from "./limit.js";
-import { showLoadError } from "./load-error.js";
+import { failedLoad } from "./load-error.js";
 import { fetchLiveTv, tvImg } from "./sources.js";
 import { lists } from "./lists.js";
 import { isOff } from "./plugins.js";
@@ -23,10 +24,8 @@ export async function loadLiveTv(){
   if (isOff("livetv")) return;
   try { await fetchLiveTv(); }
   catch(e){
-    if (e.aborted) return;
-    if (!state.liveTv){ showLoadError($("livetv"), "livetv", T.load.liveTv, loadLiveTv); return false; }
-    renderLiveTv();   // a dropout: the last state stays
-    return false;
+    if (!e.aborted) renderLiveTv();   // a dropout: the last state stays
+    return failedLoad(e, !!state.liveTv, $("livetv"), "livetv", T.load.liveTv, loadLiveTv);
   }
   renderLiveTv();
 }
@@ -44,7 +43,7 @@ export function renderLiveTv(){
   const rows = [...extra, ...state.liveTv].map(v => {
     const s = rowState(v.id);
     return '<div class="trk ltv-row'+(s.playing?' on':'')+'" data-row="'+esc(v.id)+'">'+
-      '<div class="trk__thumb">'+tvImg(v.id)+'</div>'+
+      '<div class="trk__thumb">'+tvImg(v.id, v.poster)+'</div>'+
       '<div class="trk__body"><span class="trk__title">'+esc(v.title)+'</span>'+
       '<span class="trk__meta">'+esc(s.text || (v.is_live ? T.liveTvLive : T.liveTvVideo))+'</span>'+loadBar(s)+
       '</div>'+
@@ -52,7 +51,7 @@ export function renderLiveTv(){
       playButton(v.id, v.title, s)+
       (v.station ? starButton(v.id, v.title, saved.has(v.id)) :
       '<div class="pl-menu">'+
-        '<button type="button" class="btn btn--icon" data-menu="'+esc(SRC(v.id))+'" title="'+esc(T.liveTvOptions)+'" aria-label="'+esc(T.liveTvOptions)+'" aria-haspopup="true" aria-expanded="false">'+DOTS_SVG+'</button>'+
+        '<button type="button" class="btn btn--icon" data-menu="'+esc(SRC(v.id))+'" title="'+esc(T.liveTvOptions)+'" aria-label="'+esc(named(T.liveTvOptions, v.title))+'" aria-haspopup="true" aria-expanded="false">'+DOTS_SVG+'</button>'+
         '<div class="pl-menu__pop" role="menu">'+
           '<button type="button" class="pl-menu__item pl-danger" role="menuitem" data-ltv-del="'+esc(v.id)+'"><span class="pl-menu__ic">'+DEL_SVG+'</span>'+esc(T.remove)+'</button>'+
         '</div>'+

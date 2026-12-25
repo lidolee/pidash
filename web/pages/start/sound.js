@@ -2,6 +2,7 @@
 import { api } from "../../settings/js/api.js";
 import { $, esc, fillRange } from "../../settings/js/dom.js";
 import { T } from "../../settings/js/i18n.js";
+import { init as initSpeaker, loadSpeaker } from "../../settings/js/speaker-box.js";
 import { fail, flow, run, START } from "./flow.js";
 
 const S = T.start;
@@ -9,7 +10,8 @@ const LEAD_MS = 3000, LONGEST_MS = 240000, GAP_MS = 200;
 let playing = false, timer = null, volTimer = null;
 
 export const enter = () => Promise.all([
-  check().catch(() => { $("speaker").textContent = S.sound.unknown; }),
+  nameSpeakers(),
+  loadSpeaker(),
   api.get("/api/v1/volume").then(v => { $("vol").value = v.muted ? 0 : v.percent; paintVolume(); $("vol-row").hidden = false; }, () => {}),
 ]);
 /** Asks for what PiDash can detect. */
@@ -18,6 +20,7 @@ async function check(){
   $("speaker").textContent = s.speakers.join(", ") || S.sound.nobody;
   return s;
 }
+const nameSpeakers = () => check().catch(() => { $("speaker").textContent = S.sound.unknown; });
 function help(s){
   $("help").innerHTML = '<ul>'+(s.causes.length ? s.causes : ["none"]).map(id => {
     const [text, hint] = S.causes[id];
@@ -37,11 +40,12 @@ function setPlaying(on){
 }
 /** Also when leaving the step. */
 export async function stop(){ if (playing){ setPlaying(false); await api.post("/api/stop"); } }
-function paintVolume(){ fillRange($("vol")); $("vol-val").textContent = $("vol").value + "%"; }
+function paintVolume(){ fillRange($("vol")); $("vol-val").textContent = T.percent($("vol").value); }
 
 export function init({ only }){
   playing = false;
   $("sound-skip").hidden = only;
+  initSpeaker(() => { $("help").innerHTML = ""; nameSpeakers(); });
   run($("play"), async () => {
     if (playing) return stop();
     $("help").innerHTML = "";

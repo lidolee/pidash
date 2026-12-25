@@ -164,6 +164,15 @@ GET /api/v1/backup -> 200
     last_restore: null
     safety_copy: null
 
+GET /api/v1/bluetooth -> 200
+  object
+    by_hand: bool
+    error: null
+    found: array (empty)
+    other: null
+    speaker: null
+    state: string
+
 GET /api/v1/climate -> 200
   array of object
     room: string
@@ -247,6 +256,7 @@ GET /api/v1/livetv -> 200
   array of object
     id: string
     is_live: bool
+    poster: bool
     station: bool
     title: string
     url: string

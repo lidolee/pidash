@@ -1,7 +1,7 @@
 // Optional devices (devices-state.js), the devices page, "Your devices" and the "Add device" dialog against
 // the real app.html and a small made-up server.
 import { Doc, loadApp } from "./dom.ts";
-import { eq, FakeClock, flush, setGlobals } from "./fakes.ts";
+import { eq, FakeClock, flush, setGlobals, testsAfter } from "./fakes.ts";
 
 const clock = new FakeClock();
 const doc = new Doc();
@@ -12,14 +12,14 @@ const listeners: Record<string, (() => void)[]> = {};
 const loc = { pathname: "/home", hash: "" };
 const NONE = { desk: false, displays: false, hue: false, ikea: false, speaker: false, sunrise: false };
 // deno-lint-ignore no-explicit-any
-let on: any = NONE, pair: any = {}, found: any[] = [], saved: any[] = [], refuse = "";
+let on: any = NONE, pair: any = {}, found: any[] = [], saved: any[] = [], refuse = "", answered: Promise<void> = Promise.resolve();
 Date.now = () => clock.now;
 setGlobals({
   document: doc,
   location: loc,
   innerWidth: 1280,
   innerHeight: 800,
-  history: { replaceState: (_s: unknown, _t: string, u: string) => loc.pathname = u, pushState() {} },
+  history: { replaceState: (_s: unknown, _t: string, u: string) => loc.pathname = u, pushState() {}, back() {} },
   addEventListener: (t: string, f: () => void) => (listeners[t] ??= []).push(f),
   dispatchEvent: (e: Event) => (listeners[e.type] ?? []).forEach((f) => f()),
   localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => store[k] = v },
@@ -32,7 +32,7 @@ setGlobals({
     let out: unknown = [], status = 200;
     if (m === "GET") gets.push(u);
     else sent.push([m, u, body]);
-    if (m === "POST" && refuse) [status, out] = [503, { error: { message: refuse } }];
+    if (m !== "GET" && refuse) [status, out] = [503, { error: { message: refuse } }];
     else if (u === "/api/v1/devices") out = on;
     else if (u === "/api/v1/devices/pairing") out = pair;
     else if (u === "/api/v1/displays/search") out = found;
@@ -42,7 +42,7 @@ setGlobals({
     } else if (m === "DELETE") on = { ...on, [u.split("/").pop()!]: false };
     else if (u === "/api/v1/climate/walls") out = { rooms: [], walls: [] };
     else if (u === "/api/v1/devices/sunrise") on = { ...on, sunrise: true };
-    return Promise.resolve(new Response(JSON.stringify(out), { status }));
+    return answered.then(() => new Response(JSON.stringify(out), { status }));
   },
 });
 loadApp(doc, "/devices");
@@ -77,7 +77,17 @@ async function open(kind?: string) {
   if (kind) ($(`[data-pick="${kind}"]`).click(), await flush());
 }
 
-Deno.test("devices: before the first answer nothing says 'No devices yet'", async () => {
+const test = testsAfter(async () => {
+  doc.querySelector(".pl-modal")?.click();
+  await clock.advance(3000); // whatever the last test left behind ends
+  loadApp(doc, "/devices");
+  doc.documentElement.removeAttribute("data-has");
+  [on, pair, found, saved, refuse] = [NONE, {}, [], [], ""];
+  gets = [];
+  sent.length = 0;
+});
+
+test("devices: before the first answer nothing says 'No devices yet'", async () => {
   manage.show();
   devicesPage.show();
   await flush();
@@ -86,7 +96,7 @@ Deno.test("devices: before the first answer nothing says 'No devices yet'", asyn
   eq($("#lamps-box").hasAttribute("data-loading"), true);
 });
 
-Deno.test("devices: with none there is no request and no message, only 'Add device'", async () => {
+test("devices: with none there is no request and no message, only 'Add device'", async () => {
   await devices({});
   eq([doc.documentElement.dataset.has, store["pd-devices"]], ["", ""]);
   gets = [];
@@ -100,7 +110,7 @@ Deno.test("devices: with none there is no request and no message, only 'Add devi
   eq(all(".fav__name").map((e) => e.textContent).includes("Sunrise TV"), false);
 });
 
-Deno.test("devices: each one adds only its own parts", async () => {
+test("devices: each one adds only its own parts", async () => {
   const needs = new Set(all("[data-need]").map((e) => e.dataset.need));
   eq([...needs].sort(), ["any", "desk", "devices", "displays", "ikea", "lights", "sunrise"]);
   for (const n of needs) eq(CSS.includes(`html[data-has]:not([data-has~=${n}]) [data-need=${n}]`), true, "hidden by CSS: " + n);
@@ -119,7 +129,7 @@ Deno.test("devices: each one adds only its own parts", async () => {
   }
 });
 
-Deno.test("devices: the devices page without a device leads to where one is added", async () => {
+test("devices: the devices page without a device leads to where one is added", async () => {
   const shows: string[] = [];
   const at = async (path: string, x: object) => {
     await devices(x);
@@ -133,7 +143,7 @@ Deno.test("devices: the devices page without a device leads to where one is adde
   eq(shows.at(-1), "/settings/devices");
 });
 
-Deno.test("add device: search for IKEA, press the button, done", async () => {
+test("add device: search for IKEA, press the button, done", async () => {
   await devices({});
   pair = { hub: "ikea", state: "searching", error: null, left: null };
   await open("ikea");
@@ -157,7 +167,7 @@ Deno.test("add device: search for IKEA, press the button, done", async () => {
   eq(gets.includes("/api/v1/devices/pairing"), false, "stops asking");
 });
 
-Deno.test("add device: closing cancels the pairing", async () => {
+test("add device: closing cancels the pairing", async () => {
   await devices({});
   pair = { hub: "hue", state: "press", error: null, left: 60 };
   await open("hue");
@@ -167,7 +177,7 @@ Deno.test("add device: closing cancels the pairing", async () => {
   eq(sent.at(-1)!.slice(0, 2), ["DELETE", "/api/v1/devices/pairing"]);
 });
 
-Deno.test("add device: every error has a sentence; the address only where it helps", async () => {
+test("add device: every error has a sentence; the address only where it helps", async () => {
   for (const [error, says, address] of [
     ["button", "not pressed in time", 0], ["early", "before anyone pressed", 0], ["certificate", "Nothing was saved", 0], ["refused", "refused", 0],
     ["not_found", "No Hue bridge was found", 1], ["unreachable", "does not answer", 1],
@@ -206,7 +216,7 @@ Deno.test("add device: every error has a sentence; the address only where it hel
   refuse = "";
 });
 
-Deno.test("add device: Sunrise TV only after the notice", async () => {
+test("add device: Sunrise TV only after the notice", async () => {
   await devices({});
   await open("sunrise");
   eq(sent, [], "picking it turns nothing on yet");
@@ -215,7 +225,7 @@ Deno.test("add device: Sunrise TV only after the notice", async () => {
   $(".pl-modal").click();
 });
 
-Deno.test("add device: find a Samsung display, name it, add it to the list", async () => {
+test("add device: find a Samsung display, name it, add it to the list", async () => {
   await devices({});
   saved = [{ id: "d1", name: "Old", host: "192.0.2.30", port: 1515, display_id: 0, room: "Hall", status: { power: true } }];
   found = [{ host: "192.0.2.30", model: "QM55C", problem: null }, { host: "192.0.2.31", model: "QM43C", problem: null },
@@ -236,7 +246,7 @@ Deno.test("add device: find a Samsung display, name it, add it to the list", asy
   $(".pl-modal").click();
 });
 
-Deno.test("add device: display by address; what does not work is explained", async () => {
+test("add device: display by address; what does not work is explained", async () => {
   saved = [];
   found = [];
   await open("display");
@@ -252,7 +262,30 @@ Deno.test("add device: display by address; what does not work is explained", asy
   $(".pl-modal").click();
 });
 
-Deno.test("remove: asks first, then the device disappears", async () => {
+test("add device: while a device is being added the dialog stays, and then says what went wrong", async () => {
+  await devices({});
+  saved = [];
+  found = [{ host: "192.0.2.31", model: "QM43C", problem: null }];
+  for (const kind of ["sunrise", "display"]) {
+    await open(kind);
+    if (kind === "display") $("[data-host]").click();
+    let arrive = () => {};
+    answered = new Promise((r) => arrive = r);
+    refuse = "disk full";
+    await press(1);
+    doc.body.fire("keydown", { key: "Escape" });
+    $(".pl-modal").click();
+    eq([!!$(".pl-modal"), all(".pl-modal__actions .btn").map((b) => b.disabled)], [true, [true, true]], kind);
+    arrive();
+    await flush();
+    eq([$(".pl-modal__err").textContent, all(".pl-modal__actions .btn").map((b) => b.disabled)], ["disk full", [false, false]], kind);
+    refuse = "";
+    doc.body.fire("keydown", { key: "Escape" });
+    eq($(".pl-modal"), null, "now it closes: " + kind);
+  }
+});
+
+test("remove: asks first, then the device disappears", async () => {
   await devices({ hue: true });
   loadApp(doc, "/settings/devices");
   manage.show();

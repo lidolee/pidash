@@ -18,7 +18,8 @@ use serde::Serialize;
 
 use crate::audio::{Fault, Outcome, Record};
 use crate::clock_trust::{self, ClockState};
-use crate::{audio, backup, db, health, setup, storage, AppState};
+use crate::offline::{self, Offline};
+use crate::{audio, backup, db, files, health, setup, storage, AppState};
 
 /// Time between checks.
 const EVERY: Duration = Duration::from_secs(60);
@@ -29,8 +30,8 @@ pub const LEAD: i64 = 11 * 60;
 const OUTPUT_GRACE: Duration = Duration::from_secs(30);
 /// Grace period for the output and its speakers (startup, Bluetooth reconnect).
 const SPEAKER_GRACE: Duration = Duration::from_secs(5 * 60);
-/// Below this the downloader stops loading (`downloader::fetch`).
-const DISK_WARN: u64 = 2 << 30;
+/// Grace period for the network (startup, restart of the router).
+const NETWORK_GRACE: Duration = Duration::from_secs(5 * 60);
 /// Below this even the database is at risk.
 const DISK_ERROR: u64 = 200 << 20;
 /// The backup runs daily.
@@ -84,6 +85,10 @@ struct Facts {
     /// What it tells the owner then, if anything.
     server_problem: Option<Problem>,
     speaker_down: Option<Duration>,
+    /// How long there has been no network, and what is known about it.
+    offline: Option<(Duration, Offline)>,
+    /// Why the Wi-Fi from `wifi.txt` is not the network in use.
+    unused_wifi: Option<String>,
     disk_free: Option<u64>,
     /// Is the data on a read-only file system?
     read_only: bool,
@@ -107,6 +112,7 @@ fn assess(f: &Facts) -> Vec<Problem> {
     out.extend(output_problem(f));
     out.extend(speaker_problem(f));
     out.extend(f.report.missed.iter().cloned());
+    out.extend(network_problem(f));
     out.extend(disk_problem(f));
     out.extend(backup_problem(f));
     out.extend(f.plugins.iter().cloned());
@@ -190,6 +196,36 @@ fn speaker_problem(f: &Facts) -> Option<Problem> {
     })
 }
 
+/// Without a network no phone reaches PiDash: only the wall display of the device itself can say so
+/// (`network`). With one, the app says why it is not the Wi-Fi from `wifi.txt` (`wifi`).
+fn network_problem(f: &Facts) -> Option<Problem> {
+    const FILE: &str = "Check that your router is on, or use a network cable. For a new router or a new password, switch PiDash off, put its memory card or SSD into a computer and fill in wifi.txt again.";
+    const AGAIN: &str = "To use the Wi-Fi, switch PiDash off, put its memory card or SSD into a computer and fill in wifi.txt again.";
+    const CABLE: &str = "Check that your router is on, or connect PiDash to it with a cable.";
+    let offline = f
+        .offline
+        .as_ref()
+        .filter(|(since, _)| *since >= NETWORK_GRACE);
+    let (id, text, hint) = match (offline, &f.unused_wifi) {
+        (Some((_, offline)), _) => (
+            "network",
+            match offline.why() {
+                Some(why) => format!("PiDash is not on your network. {why}"),
+                None => "PiDash is not on your network.".into(),
+            },
+            if offline.wifi_file { FILE } else { CABLE },
+        ),
+        (None, Some(why)) => ("wifi", why.clone(), AGAIN),
+        (None, None) => return None,
+    };
+    Some(Problem {
+        id,
+        level: Level::Warn,
+        text,
+        hint: Some(hint),
+    })
+}
+
 fn disk_problem(f: &Facts) -> Option<Problem> {
     let (level, text, hint) = match f.disk_free {
         _ if f.read_only => (
@@ -202,7 +238,7 @@ fn disk_problem(f: &Facts) -> Option<Problem> {
             "The storage is full. PiDash can no longer save anything reliably.".into(),
             "Delete music you no longer need.",
         ),
-        Some(b) if b < DISK_WARN => (
+        Some(b) if b < storage::MIN_FREE_BYTES => (
             Level::Warn,
             format!(
                 "Only {:.1} GB of storage is free, so no new music is downloaded.",
@@ -286,7 +322,8 @@ fn heard(mut r: Record, audible: bool) -> Record {
 
 /// Endless task: checks, evaluates and logs changes.
 pub async fn run(state: Arc<AppState>) {
-    let (mut server, mut speaker) = (Since::default(), Since::default());
+    let (mut server, mut speaker, mut network) = <(Since, Since, Since)>::default();
+    let mut watch = offline::Watch::default();
     let started = Instant::now();
     let mut slow = (None, false, None);
     let mut round = 0u32;
@@ -305,6 +342,8 @@ pub async fn run(state: Arc<AppState>) {
         let server_down = server.update(connected.is_none());
         let (missing, audible) = speaker_state(&state.db, connected);
         let speaker_down = speaker.update(missing);
+        let offline = watch.now();
+        let offline = network.update(offline.is_some()).zip(offline);
         for r in state.infra.audio_status.take_records() {
             state.plugins.announced(&state, &heard(r, audible));
         }
@@ -312,7 +351,7 @@ pub async fn run(state: Arc<AppState>) {
         let st = state.clone();
         let list = tokio::task::spawn_blocking(move || {
             clock_trust::persist(&st.db);
-            assess(&collect(&st, server_down, speaker_down, slow))
+            assess(&collect(&st, server_down, speaker_down, offline, slow))
         })
         .await;
         match list {
@@ -330,7 +369,7 @@ fn slow_due(round: u32, open: &[Problem]) -> bool {
 async fn slow_facts(up: Duration) -> (Option<u64>, bool, Option<BackupState>) {
     let disk = storage::media_disk(&audio::media_dir()).await;
     let data = db::db_path();
-    let read_only = storage::read_only(data.parent().unwrap_or(Path::new("."))).await;
+    let read_only = storage::read_only(files::dir_of(&data)).await;
     let age =
         tokio::task::spawn_blocking(|| newest_backup(&backup::backup_dir(), SystemTime::now()))
             .await
@@ -348,6 +387,7 @@ fn collect(
     state: &AppState,
     server_down: Option<Duration>,
     speaker_down: Option<Duration>,
+    offline: Option<(Duration, Offline)>,
     (disk_free, read_only, backup): (Option<u64>, bool, Option<BackupState>),
 ) -> Facts {
     let now = Utc::now();
@@ -372,6 +412,8 @@ fn collect(
         server_down,
         server_problem: state.output.unreachable(),
         speaker_down,
+        offline,
+        unused_wifi: offline::unused_wifi(),
         disk_free,
         read_only,
         // Without the correct time, any age is meaningless.
@@ -480,6 +522,8 @@ mod tests {
                 ..from_plugin(("snapserver", Level::Error))
             }),
             speaker_down: None,
+            offline: None,
+            unused_wifi: None,
             disk_free: Some(50 << 30),
             read_only: false,
             backup: Some(BackupState::Age(Duration::from_secs(86_400))),
@@ -615,6 +659,45 @@ mod tests {
                 got[0].text
             );
         }
+    }
+
+    /// The family fills in `wifi.txt` for a new router and mistypes the password.
+    #[test]
+    fn a_lost_network_is_reported_with_the_reason() {
+        let after = |secs, state| {
+            let mut f = fine();
+            f.offline = Some((Duration::from_secs(secs), Offline::of_helper(state)));
+            assess(&f)
+        };
+        assert_eq!(
+            after(299, Some("not_found\nHome\n")),
+            [],
+            "a router that restarts"
+        );
+        let p = &after(300, Some("wrong_password\nHome\n"))[0];
+        assert_eq!((p.id, p.level), ("network", Level::Warn));
+        assert_eq!(
+            p.text,
+            "PiDash is not on your network. The password for the Wi-Fi “Home” is wrong."
+        );
+        let found = crate::i18n::find(&p.text).unwrap();
+        assert_eq!(found["code"], "no_network_why");
+        assert_eq!(found["values"]["why"]["code"], "wifi.wrong_password");
+        assert!(p.hint.unwrap().contains("wifi.txt"));
+
+        let p = &after(300, None)[0];
+        assert_eq!(p.text, "PiDash is not on your network.");
+        assert!(
+            !p.hint.unwrap().contains("wifi.txt"),
+            "nothing reads it here"
+        );
+
+        let mut f = fine();
+        f.unused_wifi = Offline::of_helper(Some("not_found\nHome\n")).why();
+        assert_eq!(ids(&f), [("wifi", Level::Warn)]);
+        let hint = assess(&f)[0].hint.unwrap();
+        let has_one = !hint.contains("router") && !hint.contains("cable");
+        assert!(has_one && hint.contains("wifi.txt"), "{hint}");
     }
 
     #[test]

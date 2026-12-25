@@ -1,5 +1,5 @@
-//! Texts in the chosen language. They all live in `web/settings/js/i18n/{en,de}.js`;
-//! docs/i18n.md explains how to add more.
+//! Texts in the chosen language. Each language has its catalog, `web/settings/js/i18n/<code>.js`;
+//! docs/i18n.md explains how to add a text or a language.
 //!
 //! The server itself writes English (the Stream Deck and other clients read that). Next to
 //! every sentence that exists as a template under `server`, it puts a code and values ([`find`],
@@ -13,7 +13,9 @@ use axum::Json;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-pub const LANGUAGES: [&str; 2] = ["en", "de"];
+/// Every language with a catalog. The selectors of the app have the same list
+/// (web/settings/js/lang.js).
+pub const LANGUAGES: [&str; 3] = ["en", "de", "it"];
 
 /// Language chosen in this browser before signing in (web/settings/js/lang.js).
 fn remembered(headers: &HeaderMap) -> Option<&str> {
@@ -51,6 +53,16 @@ pub fn parse(file: &str) -> Value {
         .zip(file.rfind('}'))
         .and_then(|(a, b)| file.get(a..=b));
     serde_json::from_str(json.unwrap_or_default()).unwrap_or_default()
+}
+
+/// A text of the group `server` in the language `lang`, for what the server names itself. `key` as in
+/// the code of an answer: `wifi.failed` is in the group `wifi`.
+pub fn server_text(lang: &str, key: &str) -> String {
+    let texts = parse(&crate::assets::embedded(&format!(
+        "settings/js/i18n/{lang}.js"
+    )));
+    let text = texts.pointer(&format!("/server/{}", key.replace('.', "/")));
+    text.and_then(Value::as_str).unwrap_or(key).into()
 }
 
 /// Inserts `{{key}}` and `{{key n=5}}`; `{{lang}}` is the language itself. The texts may contain
@@ -142,8 +154,11 @@ impl Template {
             let raw = rest.get(..end).filter(|v| !v.is_empty())?;
             rest = rest.get(end + after.len()..)?;
             // These values are themselves sentences or names from the catalog.
-            let nested = matches!(name.as_str(), "why" | "what" | "prayer" | "field");
-            let known = nested.then(|| find(raw)).flatten();
+            let known = match name.as_str() {
+                "why" | "what" | "prayer" => find(raw),
+                "field" => field(raw),
+                _ => None,
+            };
             values.insert(name.clone(), known.unwrap_or_else(|| json!(raw)));
         }
         // Hardly anything but placeholders ("{id}: {why}"): only counts if a value is known.
@@ -152,12 +167,33 @@ impl Template {
     }
 }
 
+/// Former sentences that may still be stored on a device (`last.json`, `system-last.json` and
+/// `system-check.json` of the update helper, notices in the database), with the code of today's.
+const FORMER: [(&str, &str); 6] = [
+    ("upd_sources", "The package sources could not be read. Is the internet connection working?"),
+    ("upd_f_sources", "The package sources could not be read. Nothing was changed."),
+    ("upd_f_keep", "The installed version could not be saved for going back, so nothing was changed. Please update once by hand: sudo dnf upgrade pidash"),
+    ("upd_f_install", "The package manager could not install the update. Nothing was changed."),
+    ("upd_s_failed", "The package manager could not install all system updates."),
+    ("db_fresh_hint", "Create your account again; `sudo pidash setup-code` on the device shows the code for it. Then restore your backup file under Settings > Update and backup, if you have one, and pair your devices again."),
+];
+
 /// Code and values for an English sentence of the server.
 pub fn find(text: &str) -> Option<Value> {
+    if let Some((code, _)) = FORMER.iter().find(|(_, former)| *former == text) {
+        return Some(json!({ "code": code, "values": {} }));
+    }
     templates().iter().find_map(|t| {
         let values = t.values(text)?;
         Some(json!({ "code": t.code, "values": values }))
     })
+}
+
+/// The name of a setting. The server says it as the API does, which is its key in the catalog.
+fn field(raw: &str) -> Option<Value> {
+    let code = format!("field.{raw}");
+    let known = templates().iter().any(|t| t.code == code);
+    known.then(|| json!({ "code": code, "values": {} }))
 }
 
 /// Puts the code and values next to every text under one of the `keys` (`<key>_i18n`), at any
@@ -202,6 +238,8 @@ mod tests {
             ("", "en-GB,en;q=0.9,de;q=0.8", "en"),
             ("", "fr-CH,fr;q=0.9,de;q=0.7,en;q=0.5", "de"),
             ("", "tr", "en"),
+            ("", "it-CH,it;q=0.9,de;q=0.8,en;q=0.7", "it"),
+            ("it", "de", "it"),
             ("", "", "en"),
             ("en", "de", "en"),
             ("de", "en", "de"),
@@ -221,6 +259,19 @@ mod tests {
         }
     }
 
+    /// A catalog nobody can choose, or a choice without a catalog, would only show up on a device.
+    #[test]
+    fn every_catalog_is_a_language_that_can_be_chosen() {
+        let files = std::fs::read_dir("web/settings/js/i18n").unwrap();
+        let mut files: Vec<_> = files
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        let mut known = LANGUAGES.map(|l| format!("{l}.js"));
+        known.sort();
+        assert_eq!(files, known);
+    }
+
     #[test]
     fn pages_are_filled_with_values_and_safe_in_attributes() {
         let texts = json!({"a": {"b": "Only \"{n}\" & <b>more</b>"}});
@@ -234,7 +285,7 @@ mod tests {
     #[test]
     fn sentences_get_code_and_values() {
         assert_eq!(
-            find("Could not save settings: Invalid value for latitude: 95 (allowed -90..=90)"),
+            find("Could not save settings: Invalid value for latitude: 95 (allowed -90 to 90)"),
             Some(json!({"code": "settings_save", "values": {"why": {
                 "code": "value_invalid",
                 "values": {"field": {"code": "field.latitude", "values": {}},
@@ -245,6 +296,19 @@ mod tests {
         annotate(&mut v, &["text", "hint"]);
         assert_eq!(v[0]["text_i18n"]["code"], "disk_full");
         assert!(v[0].get("hint_i18n").is_none());
+    }
+
+    /// A device keeps such a sentence across an update.
+    #[test]
+    fn former_sentences_get_the_code_of_todays() {
+        for (code, former) in FORMER {
+            let found = find(former).unwrap();
+            assert_eq!(found, json!({"code": code, "values": {}}));
+            assert!(templates().iter().any(|t| t.code == code), "{code}");
+        }
+        let mut v = json!({"message": "The package manager could not install all system updates."});
+        annotate(&mut v, &["message"]);
+        assert_eq!(v["message_i18n"]["code"], "upd_s_failed");
     }
 
     /// Errors caused by wrong API calls: the UI never triggers them.
@@ -264,7 +328,7 @@ mod tests {
         "invalid device ID",
         "invalid display id",
         "invalid group name",
-        "latency_ms must be 0..=7 (buffer 1000 ms)",
+        "latency_ms must be 0..=7 (buffer 7 ms)",
         "minutes (1–720), end_of_track or off required",
         "ms must be between -7 and 7",
         "seek: position (seconds, 0–86400) required",
@@ -277,7 +341,7 @@ mod tests {
 
     /// Parts that appear inside other sentences or only go to the log.
     const PARTS: &[&str] = &[
-        "7 (allowed 7..=7)",
+        "7 (allowed 7 to 7)",
         "7: 7",
         // Combined with each cause, the sentence has a template (output_soon and so on).
         "7 The call to prayer for 7 will not be heard.",
@@ -457,8 +521,13 @@ mod tests {
         assert!(get("/").await.contains("<html lang=\\\"de\\\""));
         assert!(get("/listen").await.contains("<html lang=\\\"en\\\">"));
         assert!(get("/manifest.webmanifest").await.contains("Gebetszeiten"));
-        for page in ["/", "/listen", "/login", "/start", "/manifest.webmanifest"] {
-            assert!(!get(page).await.contains("{{"), "{page}");
+        for lang in LANGUAGES {
+            app.state.settings.write().screen_language = lang.into();
+            app.state.settings.write().language = lang.into();
+            for page in ["/", "/listen", "/login", "/start", "/manifest.webmanifest"] {
+                assert!(!get(page).await.contains("{{"), "{lang} {page}");
+            }
+            assert!(get("/").await.contains(&format!("/i18n/{lang}.js")));
         }
     }
 }

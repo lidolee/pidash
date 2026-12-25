@@ -6,13 +6,16 @@
 # enough for everything else.
 set -u
 state=${STATE_DIRECTORY:-/var/lib/pidash-screen}
-url=${PIDASH_SCREEN_URL:-http://localhost/?kiosk=1}
+# shellcheck source=../libexec/pidash-port.sh
+. /usr/libexec/pidash/pidash-port.sh
+pidash=http://localhost:$(pidash_port)
+url=${PIDASH_SCREEN_URL:-$pidash/?kiosk=1}
 
 browser=/usr/bin/chromium-browser
 [ -x "$state/chrome/chrome" ] && browser=$state/chrome/chrome
 
 # Wait until PiDash responds, otherwise the browser would show an error page.
-until curl -fsS -o /dev/null --max-time 5 http://localhost/healthz 2>/dev/null; do sleep 1; done
+until curl -fsS -o /dev/null --max-time 5 "$pidash/healthz" 2>/dev/null; do sleep 1; done
 
 # On an SD card, keep the browser cache in memory to spare the card; losing it does no harm.
 cache=()

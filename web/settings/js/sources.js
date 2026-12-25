@@ -25,8 +25,11 @@ export async function fetchLiveTv(){
 }
 export const radioLogo = id => id === "radio:srf1" ? "/settings/logo-srf1.svg" :
   id.startsWith("radio:90s90s") ? "/settings/logo-90s90s.png" : "/settings/logo-radio.svg";
-/** Preview image from the Pi first (immediate, current frame of the stream), otherwise from YouTube. */
-export const tvImg = id => {
+/** Preview image from the Pi first (immediate, current frame of the stream), otherwise from YouTube.
+ *  `poster === false`: the Pi has none, so it is not asked. */
+export const tvImg = (id, poster) => {
   const alt = id.startsWith("tv-") ? "" : "https://i.ytimg.com/vi/" + encodeURIComponent(id) + "/mqdefault.jpg";
-  return '<img src="/livetv/poster/'+encodeURIComponent(id)+'.jpg" alt="" loading="lazy" draggable="false" referrerpolicy="no-referrer" data-fallback="'+alt+'" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback=\'\'}else this.remove()">';
+  const own = poster !== false;
+  if (!own && !alt) return "";
+  return '<img src="'+(own ? "/livetv/poster/"+encodeURIComponent(id)+".jpg" : alt)+'" alt="" loading="lazy" draggable="false" referrerpolicy="no-referrer" data-fallback="'+(own ? alt : "")+'" onerror="if(this.dataset.fallback){this.src=this.dataset.fallback;this.dataset.fallback=\'\'}else this.remove()">';
 };

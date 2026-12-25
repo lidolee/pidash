@@ -121,6 +121,8 @@ pub(crate) mod tests {
     pub(crate) struct Fake {
         pub level: parking_lot::Mutex<Option<Level>>,
         pub asked: parking_lot::Mutex<Vec<String>>,
+        /// Not connected, although its level is known.
+        pub away: std::sync::atomic::AtomicBool,
     }
 
     impl Fake {
@@ -140,7 +142,12 @@ pub(crate) mod tests {
         }
         fn level(&self) -> Ask<'_, Option<Level>> {
             self.note("level");
-            Box::pin(async { *self.level.lock() })
+            Box::pin(async {
+                let level = *self.level.lock();
+                // A real speaker takes a moment, in which other requests go on.
+                tokio::task::yield_now().await;
+                level
+            })
         }
         fn level_now(&self) -> Ask<'_, Option<Level>> {
             self.note("level_now");
@@ -152,7 +159,8 @@ pub(crate) mod tests {
         }
         fn connected(&self) -> Ask<'_, Option<bool>> {
             self.note("connected");
-            Box::pin(async { self.level.lock().map(|_| true) })
+            let away = self.away.load(std::sync::atomic::Ordering::Relaxed);
+            Box::pin(async move { self.level.lock().map(|_| !away) })
         }
         fn listeners(&self) -> Ask<'_, Option<Vec<String>>> {
             self.note("listeners");

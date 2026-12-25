@@ -298,7 +298,7 @@ fn event(i: Item, hidden: bool, tz: Tz) -> Option<Ev> {
     let (start, all_day) = i.start?.at(tz)?;
     let end = i.end.and_then(|e| e.at(tz)).map_or(start, |(e, _)| e);
     let end = match all_day {
-        true => end.max(start + TimeDelta::days(1)),
+        true => end.max(days_later(start, 1, tz)?),
         false => end.max(start),
     };
     let private = hidden || matches!(i.visibility.as_str(), "private" | "confidential");
@@ -342,6 +342,16 @@ pub(in crate::plugins::calendar) fn day_start(d: NaiveDate, tz: Tz) -> Option<Da
             .earliest()?;
         Some(at.with_timezone(&Utc))
     })
+}
+
+/// Start of the day `days` after the one that begins at `start`: a day can have 23 or 25 hours.
+pub(in crate::plugins::calendar) fn days_later(
+    start: DateTime<Utc>,
+    days: i64,
+    tz: Tz,
+) -> Option<DateTime<Utc>> {
+    let day = start.with_timezone(&tz).date_naive();
+    day_start(day.checked_add_signed(TimeDelta::try_days(days)?)?, tz)
 }
 
 #[cfg(test)]
@@ -443,5 +453,13 @@ mod tests {
             Some(Utc.with_ymd_and_hms(2026, 4, 23, 22, 0, 0).unwrap())
         );
         assert_eq!(day_start(NaiveDate::MAX, chrono_tz::Europe::Zurich), None);
+    }
+
+    /// Without an end, an all-day event lasts to the end of its day: 23 hours on 29 March.
+    #[test]
+    fn a_day_without_an_end_ends_at_midnight() {
+        let item = serde_json::from_str(r#"{"start":{"date":"2026-03-29"}}"#).unwrap();
+        let e = event(item, false, chrono_tz::Europe::Zurich).unwrap();
+        assert_eq!((e.end - e.start).num_hours(), 23);
     }
 }

@@ -23,7 +23,7 @@ function paint(v){
   el.disabled = !v.ok;
   if (v.ok) el.value = v.muted ? 0 : v.percent;
   fillRange(el);
-  $("vol-val").textContent = !v.ok ? "–" : v.muted ? T.muted : v.percent + "%";
+  $("vol-val").textContent = !v.ok ? "–" : v.muted ? T.muted : T.percent(v.percent);
   const b = $("vol-mute");
   b.disabled = !v.ok;
   b.title = !v.ok ? T.speakersOffline : v.muted ? T.unmute : T.mute;

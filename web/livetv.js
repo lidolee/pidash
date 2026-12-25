@@ -210,6 +210,12 @@
 
   const now = () => (root.performance && root.performance.now ? root.performance.now() : Date.now());
 
+  /** Name of the picture for a screen reader, also of the one that is showing. */
+  LiveTvPlayer.prototype.setLabel = function (label) {
+    this.label = label;
+    if (this.video) this.video.setAttribute("aria-label", label);
+  };
+
   /** `url` = HLS playlist or null (pipeline still starting: poster only).
    *  `posterId` = YouTube id for the poster (optional). */
   LiveTvPlayer.prototype.show = function (url, delayMs, posterId) {

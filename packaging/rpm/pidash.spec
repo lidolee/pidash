@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.13.4
+Version:        0.14.0
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -122,6 +122,8 @@ Requires:       pidash-ffmpeg(build) >= %{ffmpeg_number}
 Requires:       pidash-release >= %{version}-%{release}
 # Weather, calendars, titles of videos; the updater asks the service through it as well.
 Requires:       curl
+# zone.tab: the place search prefers places in the country of the time zone.
+Requires:       tzdata
 # `ip` shows the address of the device.
 Requires:       iproute
 # `dnf needs-restarting`: the updater asks whether system updates need a restart.
@@ -161,8 +163,8 @@ Recommends:     pipewire-utils
 Recommends:     wireplumber
 Recommends:     snapserver
 Recommends:     snapclient
-# bluetoothctl: the autoconnect of the Bluetooth speaker (pidash-bt-autoconnect.service, which
-# also requires bluetooth.service) and the additional speakers.
+# bluetoothctl and bluetoothd: pairing in the web interface, the autoconnect of the Bluetooth speaker
+# (pidash-bt-autoconnect.service, which also requires bluetooth.service) and the additional speakers.
 Recommends:     bluez
 
 %description
@@ -296,6 +298,8 @@ install -D -m 0644 packaging/systemd/system-preset/80-pidash.preset %{buildroot}
 %ifarch aarch64
 install -D -m 0644 packaging/dnf/needs-restarting.conf %{buildroot}%{_sysconfdir}/dnf/plugins/needs-restarting.d/pidash.conf
 %endif
+# Port of the web interface, sourced by the updater, the screen and `pidash setup-code`.
+install -D -m 0644 packaging/libexec/pidash-port.sh %{buildroot}%{_libexecdir}/pidash/pidash-port.sh
 install -D -m 0755 packaging/libexec/pidash-update.sh %{buildroot}%{_libexecdir}/pidash/pidash-update.sh
 install -D -m 0644 packaging/systemd/system/pidash-update.path    %{buildroot}%{_unitdir}/pidash-update.path
 install -D -m 0644 packaging/systemd/system/pidash-update.service %{buildroot}%{_unitdir}/pidash-update.service
@@ -306,10 +310,19 @@ install -d -m 0755 %{buildroot}%{_localstatedir}/lib/pidash-update
 install -D -m 0755 packaging/libexec/pidash-plugins.sh %{buildroot}%{_libexecdir}/pidash/pidash-plugins.sh
 install -D -m 0644 packaging/systemd/system/pidash-plugins.path    %{buildroot}%{_unitdir}/pidash-plugins.path
 install -D -m 0644 packaging/systemd/system/pidash-plugins.service %{buildroot}%{_unitdir}/pidash-plugins.service
+# Root helper for the Bluetooth speaker chosen in the web interface.
+install -D -m 0755 packaging/libexec/pidash-speaker.sh %{buildroot}%{_libexecdir}/pidash/pidash-speaker.sh
+install -D -m 0644 packaging/systemd/system/pidash-speaker.path    %{buildroot}%{_unitdir}/pidash-speaker.path
+install -D -m 0644 packaging/systemd/system/pidash-speaker.service %{buildroot}%{_unitdir}/pidash-speaker.service
+install -d -m 0755 %{buildroot}%{_localstatedir}/lib/pidash-speaker
 # --- Way back into an image without a login: keys and a marker on the boot partition. Enabled
 #     by the image (packaging/image/setup.sh), not by the preset. ---
 install -D -m 0755 packaging/libexec/pidash-boot-access.sh %{buildroot}%{_libexecdir}/pidash/pidash-boot-access.sh
 install -D -m 0644 packaging/systemd/system/pidash-boot-access.service %{buildroot}%{_unitdir}/pidash-boot-access.service
+# --- Wi-Fi from wifi.txt on the boot partition, enabled the same way. ---
+install -D -m 0755 packaging/libexec/pidash-wifi.sh %{buildroot}%{_libexecdir}/pidash/pidash-wifi.sh
+install -D -m 0644 packaging/systemd/system/pidash-wifi.service %{buildroot}%{_unitdir}/pidash-wifi.service
+install -D -m 0644 packaging/image/wifi.txt %{buildroot}%{_datadir}/pidash/wifi.txt
 # --- Hardware watchdog: takes effect with the `systemctl daemon-reload` in %%post (no reboot).
 #     Pi only: the value is made for the bcm2835, and on a PC that also does other things
 #     PiDash should not set up a restart of the whole machine. ---
@@ -457,6 +470,14 @@ fi
 if [ ! -e %{_unitdir}/pidash-plugins.path ]; then
     : > "$st/plugins-path-new" 2>/dev/null || :
 fi
+# And for the path unit of the speaker helper (pidash-speaker.sh).
+if [ ! -e %{_unitdir}/pidash-speaker.path ]; then
+    : > "$st/speaker-path-new" 2>/dev/null || :
+fi
+# And for Wi-Fi from wifi.txt, which only devices made from the image use, see %%posttrans.
+if [ ! -e %{_unitdir}/pidash-wifi.service ]; then
+    : > "$st/wifi-new" 2>/dev/null || :
+fi
 # The WirePlumber setting for Bluetooth without a seat came with 0.13.0, and WirePlumber reads
 # it only at its start. Remember that it is new; %%posttrans then restarts WirePlumber once.
 if [ ! -e /home/pidash/.config/wireplumber/wireplumber.conf.d/50-pidash-headless.conf ]; then
@@ -477,7 +498,7 @@ exit 0
 %post
 # %%systemd_post applies the preset (80-pidash.preset) on first installation and respects the
 # choice of the admin on upgrades.
-%systemd_post pidash.service pidash-bt-autoconnect.timer pidash-update.path pidash-plugins.path
+%systemd_post pidash.service pidash-bt-autoconnect.timer pidash-update.path pidash-plugins.path pidash-speaker.path
 # User preset: enables the audio chain (geb-route/-snapfeed/-snapclient) globally on first
 # installation only; the units have ConditionUser=pidash.
 %systemd_user_post geb-route.service geb-snapfeed.service geb-snapclient.service
@@ -528,7 +549,8 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 # installation AND an upgrade that adds the unit).
 
 %preun
-%systemd_preun pidash.service pidash-bt-autoconnect.service pidash-bt-autoconnect.timer pidash-update.path pidash-update.service pidash-plugins.path pidash-plugins.service pidash-boot-access.service
+%systemd_preun pidash.service pidash-bt-autoconnect.service pidash-bt-autoconnect.timer pidash-update.path pidash-update.service pidash-plugins.path pidash-plugins.service pidash-boot-access.service pidash-wifi.service
+%systemd_preun pidash-speaker.path pidash-speaker.service
 %systemd_preun pidash-update-auto.timer pidash-update-auto.service
 %systemd_user_preun geb-route.service geb-snapfeed.service geb-snapclient.service
 
@@ -545,6 +567,8 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 # Only the path unit, for a changed list of requests. The helper itself runs for a moment only.
 %systemd_postun_with_restart pidash-plugins.path
 %systemd_postun pidash-plugins.service
+%systemd_postun_with_restart pidash-speaker.path
+%systemd_postun pidash-speaker.service
 # On final removal rpm deletes the %%ghost drop-in 10-runtime-dir.conf itself; systemd then has
 # to reload.
 if [ $1 -eq 0 ]; then
@@ -553,6 +577,9 @@ if [ $1 -eq 0 ]; then
     # was made.
     setpriv --reuid=pidash --regid=pidash --init-groups \
         rm -f /home/pidash/.config/wireplumber/wireplumber.conf.d/50-pidash-headless.conf >/dev/null 2>&1 || :
+    # The user stays, because its data does, but nothing of it has to start at boot any more.
+    # Without a running logind only the marker can go.
+    loginctl disable-linger pidash >/dev/null 2>&1 || rm -f %{_localstatedir}/lib/systemd/linger/pidash || :
 fi
 
 %posttrans
@@ -609,12 +636,22 @@ if [ -e "$st/plugins-path-new" ]; then
     systemctl preset pidash-plugins.path >/dev/null 2>&1 || :
     systemctl start  pidash-plugins.path >/dev/null 2>&1 || :
 fi
+if [ -e "$st/speaker-path-new" ]; then
+    systemctl preset pidash-speaker.path >/dev/null 2>&1 || :
+    systemctl start  pidash-speaker.path >/dev/null 2>&1 || :
+fi
+# New images enable pidash-wifi themselves; a device made from an older one gets it here. Its sign
+# is that the other helper for the boot partition is enabled, which no preset does. The next
+# start is early enough. Without the marker, the choice of the admin stays.
+if [ -e "$st/wifi-new" ] && systemctl is-enabled --quiet pidash-boot-access.service 2>/dev/null; then
+    systemctl enable pidash-wifi.service >/dev/null 2>&1 || :
+fi
 # A running WirePlumber of the user pidash has not read the new setting yet (marker from %%pre).
 # The speakers are gone for a moment; the audio chain finds them again by itself.
 if [ -e "$st/headless-new" ] && [ -d /run/systemd/system ]; then
     timeout 20 systemctl --user -M pidash@ try-restart wireplumber.service >/dev/null 2>&1 || :
 fi
-rm -f "$st"/first-install "$st"/*.prev "$st"/snapserver.sum "$st"/bt-timer-new "$st"/update-path-new "$st"/plugins-path-new "$st"/headless-new 2>/dev/null || :
+rm -f "$st"/first-install "$st"/*.prev "$st"/snapserver.sum "$st"/bt-timer-new "$st"/update-path-new "$st"/plugins-path-new "$st"/speaker-path-new "$st"/wifi-new "$st"/headless-new 2>/dev/null || :
 
 %post screen
 %systemd_post pidash-screen.service pidash-screen-chrome.timer
@@ -689,6 +726,7 @@ fi
 %{_unitdir}/pidash.service
 %{_unitdir}/pidash-bt-autoconnect.service
 %{_unitdir}/pidash-bt-autoconnect.timer
+%{_libexecdir}/pidash/pidash-port.sh
 %{_libexecdir}/pidash/pidash-update.sh
 %{_unitdir}/pidash-update.path
 %{_unitdir}/pidash-update.service
@@ -701,8 +739,15 @@ fi
 %{_libexecdir}/pidash/pidash-plugins.sh
 %{_unitdir}/pidash-plugins.path
 %{_unitdir}/pidash-plugins.service
+%{_libexecdir}/pidash/pidash-speaker.sh
+%{_unitdir}/pidash-speaker.path
+%{_unitdir}/pidash-speaker.service
+%dir %attr(0755,root,root) %{_localstatedir}/lib/pidash-speaker
 %{_libexecdir}/pidash/pidash-boot-access.sh
 %{_unitdir}/pidash-boot-access.service
+%{_libexecdir}/pidash/pidash-wifi.sh
+%{_unitdir}/pidash-wifi.service
+%{_datadir}/pidash/wifi.txt
 %dir %attr(0755,root,root) %{_localstatedir}/lib/pidash-update
 %ifarch aarch64
 %dir %{_prefix}/lib/systemd/system.conf.d
@@ -756,8 +801,21 @@ fi
 %{_sysusersdir}/pidash-screen.conf
 %{_tmpfilesdir}/pidash-screen.conf
 %{_datadir}/pipewire/pipewire-pulse.conf.d/50-pidash-screen.conf
+%dir %{_userunitdir}/pipewire.socket.d
+%dir %{_userunitdir}/pipewire.service.d
+%dir %{_userunitdir}/pipewire-pulse.socket.d
+%dir %{_userunitdir}/pipewire-pulse.service.d
+%dir %{_userunitdir}/wireplumber.service.d
 %{_userunitdir}/*.d/50-pidash-screen.conf
+# Google Chrome does not come as a package, so nobody else owns its directories.
+%dir %{_sysconfdir}/opt/chrome
+%dir %{_sysconfdir}/opt/chrome/policies
+%dir %{_sysconfdir}/opt/chrome/policies/managed
 %config(noreplace) %{_sysconfdir}/opt/chrome/policies/managed/pidash.json
+# Chromium's own package does not list all of these.
+%dir %{_sysconfdir}/chromium
+%dir %{_sysconfdir}/chromium/policies
+%dir %{_sysconfdir}/chromium/policies/managed
 %config(noreplace) %{_sysconfdir}/chromium/policies/managed/pidash.json
 
 %files sounds
@@ -779,6 +837,7 @@ fi
 %{_unitdir}/pidash.service.d/30-ytdlp.conf
 
 %files ffmpeg
+%dir %{_licensedir}/pidash-ffmpeg
 %license %{_licensedir}/pidash-ffmpeg/LICENSE.txt
 %dir %{_libexecdir}/pidash
 %dir %{_libexecdir}/pidash/bin
@@ -791,6 +850,13 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Fri Dec 25 2026 PiDash maintainers <noreply@github.com> - 0.14.0-1
+- Italian, in the app, the setup and on the wall displays.
+- Bluetooth: connect a speaker in the browser instead of a terminal.
+- Wi-Fi without a cable, through the file wifi.txt on the card.
+- A forgotten password can be replaced with a code that only the device's own screen shows.
+- Call to prayer: nothing cuts it off any more, and prayer times are right in more places.
+
 * Fri Dec 25 2026 PiDash maintainers <noreply@github.com> - 0.13.4-1
 - Bluetooth: a speaker with a microphone no longer connects as a telephone headset, which was silent.
 - Radio: 74 Swiss stations, in groups that open one at a time.

@@ -3,6 +3,44 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.14.0
+
+### New
+
+- **Italian:** the app, the setup, the wall displays and the browser extension for YouTube also speak Italian.
+- **Bluetooth speaker:** connect it in the browser, in the setup or under Settings → Speakers. You no longer need a terminal for that.
+- **Wi-Fi without a cable:** on a device made from the image, write name and password of your Wi-Fi into the file `wifi.txt` on the small
+  drive of the card. This also works later, for a new router. If the new Wi-Fi does not work, PiDash returns to the one before. While
+  there is no network, the screen says why and what to do. Devices made from an older image get this with the update.
+- **Forgot your password?** The sign-in page lets you choose a new one with a code that only the screen connected to the device shows.
+  Paired screens, calendars and settings stay.
+- **Setup:** the screen connected to the device becomes a wall display by itself and takes over your language. Your place is found by postcode, in
+  several languages and with small spelling mistakes, and mistakes in a field are explained in plain words.
+
+### Changed
+
+- **Speaker switched off:** while your chosen Bluetooth speaker is off, music and the call to prayer also play on the TV or sound card of the
+  device, if it has one. As soon as the speaker is back, only the speaker plays.
+- **Call to prayer:** another prayer sound no longer cuts it off, and a restart or an update waits until the salawat after it is over. A test
+  sound is refused shortly before a call.
+- **Player:** a song that you tap plays before those waiting in the queue, and music goes on while its playlist is being updated.
+- **On the phone:** settings are larger and easier to tap. The app can be used with the keyboard alone, and a page that could not be loaded
+  says so and lets you try again instead of looking empty.
+
+### Corrected
+
+- **Prayer times:** corrected for places where the sun does not rise or set on some days, and for places far from the middle of
+  their time zone.
+- **Calendars:** events that last several days end on the right day, and more kinds of repeating events are shown.
+- **Sleep timer:** it survives a start at which the clock is not right yet, for example after a power cut.
+- **Volume:** fast taps all count.
+- **Radio:** the title of a song disappears when the song is over, and a saved station stays when it leaves the list.
+- **Sunrise TV:** the program stays complete after a restart and on the days when the clocks change.
+- **Displays:** they always come back on after PiDash has restarted them to repair the picture.
+- **Backup:** a backup without calendars is restored completely.
+- **Security:** the log warns about a `PIDASH_API_TOKEN` that is short enough to be guessed, and `sudo pidash …` no longer works on the data
+  as root.
+
 ## 0.13.4
 
 - **Bluetooth:** a speaker with a microphone could connect as a telephone headset; music and the call to prayer were then silent. PiDash now connects speakers for music only. On a device that is already running this applies after a restart.

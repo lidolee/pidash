@@ -21,7 +21,7 @@ pub(super) type Notifier = Arc<dyn Fn(&'static str) + Send + Sync>;
 #[derive(Clone)]
 pub(super) struct SyncCtx {
     pub(super) db: Db,
-    plan: Arc<RwLock<AmbientPlan>>,
+    pub(super) plan: Arc<RwLock<AmbientPlan>>,
     notify: Notifier,
     pub(super) media: PathBuf,
     pub(super) tools: Tools,
@@ -122,13 +122,10 @@ impl SyncCtx {
         (self.notify)(reason);
     }
 
-    /// Rebuilds the plan if `id` is the active source (appends without interruption, see
-    /// `audio::classify_plan_change`).
-    pub(super) fn rebuild_if_active(&self, id: &PlaylistId) -> db::DbResult<()> {
-        if db::try_kv_get(&self.db, db::AMBIENT_SOURCE)?.as_deref() == Some(id.as_str()) {
-            audio::try_rebuild_plan(&self.db, &self.plan)?;
-        }
-        Ok(())
+    /// After a change of `id`: rebuilds the plan if its songs can be playing (appends without
+    /// interruption, see `audio::classify_plan_change`).
+    pub(super) fn rebuild_if_playing(&self, id: &PlaylistId) -> db::DbResult<()> {
+        audio::try_rebuild_plan_for(&self.db, &self.plan, id)
     }
 
     /// Sets and reports the status. A DB error is only logged: the status is for display, the

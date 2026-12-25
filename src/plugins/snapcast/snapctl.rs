@@ -18,9 +18,9 @@ use crate::AppState;
 
 const ADDR: &str = "127.0.0.1:1705";
 const BT_ID: &str = "geb-bt";
-/// How soon the level that is owed to `geb-bt` is tried again after a call to prayer stood in
-/// its way.
-const AFTER_CALL: Duration = Duration::from_secs(1);
+/// How soon the level that is owed to `geb-bt` is tried again after a call to prayer stood in its
+/// way or snapserver did not take it.
+const AGAIN: Duration = Duration::from_secs(1);
 
 /// Limit for the TCP connect to the local snapserver. 1 s is orders of magnitude more than
 /// 127.0.0.1 needs; it only catches a connect that hangs (e.g. the server is restarting and the
@@ -258,13 +258,46 @@ pub async fn volume(id: &str) -> Option<(u8, bool)> {
 }
 
 pub async fn set_volume(id: &str, percent: u8, muted: bool) -> bool {
-    rpc(
-        "Client.SetVolume",
-        Some(json!({ "id": id, "volume": { "muted": muted, "percent": percent.min(100) } })),
-    )
-    .await
-    .map(|v| v.get("result").is_some())
-    .unwrap_or(false)
+    set_volume_through(rpc, id, percent, muted).await
+}
+
+/// [`set_volume`] with the way to snapserver (seam for tests). A client is also silent while its
+/// group is muted, so whoever unmutes the client unmutes the group. The other clients of the group
+/// stay as silent as they were: each is muted by itself instead.
+async fn set_volume_through<F: Future<Output = Option<Value>>>(
+    call: impl Fn(&'static str, Option<Value>) -> F,
+    id: &str,
+    percent: u8,
+    muted: bool,
+) -> bool {
+    let order = |method, params| {
+        let answer = call(method, Some(params));
+        async { answer.await.is_some_and(|v| v.get("result").is_some()) }
+    };
+    let volume = |id: &str, percent: u8, muted: bool| {
+        let volume = json!({ "muted": muted, "percent": percent.min(100) });
+        order("Client.SetVolume", json!({ "id": id, "volume": volume }))
+    };
+    let done = volume(id, percent, muted).await;
+    if !done || muted {
+        return done;
+    }
+    let Some(status) = call("Server.GetStatus", None).await else {
+        return false;
+    };
+    let Some((group, _)) = find(&status, id).filter(|(group, _)| is_muted(group)) else {
+        return true;
+    };
+    // First of all: a call to prayer may be waiting for it.
+    let audible = order("Group.SetMute", json!({ "id": group["id"], "mute": false })).await;
+    if audible {
+        for other in clients_of(group).filter(|c| c["id"] != id) {
+            if let (Some(id), Some((percent, false))) = (other["id"].as_str(), own_volume(other)) {
+                volume(id, percent, true).await;
+            }
+        }
+    }
+    audible
 }
 
 // ------------------------------ Sync calibration --------------------------------
@@ -372,25 +405,39 @@ pub async fn set_latency(id: &str, ms: i32) -> Result<(), SetLatencyErr> {
     }
 }
 
-/// Extracts a client's volume from a `Server.GetStatus` response.
+/// The group of a client and the client itself in a `Server.GetStatus` response.
+fn find<'a>(v: &'a Value, id: &str) -> Option<(&'a Value, &'a Value)> {
+    let mut groups = v["result"]["server"]["groups"].as_array()?.iter();
+    groups.find_map(|g| Some((g, clients_of(g).find(|c| c["id"] == id)?)))
+}
+
+fn clients_of(group: &Value) -> impl Iterator<Item = &Value> {
+    group["clients"].as_array().into_iter().flatten()
+}
+
+fn is_muted(group: &Value) -> bool {
+    group["muted"] == true
+}
+
+/// What a client itself is set to, whatever its group is.
+fn own_volume(client: &Value) -> Option<(u8, bool)> {
+    let volume = &client["config"]["volume"];
+    let percent = volume["percent"].as_i64()?.clamp(0, 100) as u8;
+    Some((percent, volume["muted"] == true))
+}
+
+/// Extracts a client's volume from a `Server.GetStatus` response. Muted with its group is muted.
 fn volume_from_status(v: &Value, id: &str) -> Option<(u8, bool)> {
-    for g in v["result"]["server"]["groups"].as_array()? {
-        for c in g["clients"].as_array()? {
-            if c["id"] == id {
-                let p = c["config"]["volume"]["percent"].as_i64()?.clamp(0, 100) as u8;
-                let m = c["config"]["volume"]["muted"].as_bool().unwrap_or(false);
-                return Some((p, m));
-            }
-        }
-    }
-    None
+    let (group, client) = find(v, id)?;
+    let (percent, muted) = own_volume(client)?;
+    Some((percent, muted || is_muted(group)))
 }
 
 /// Runs forever: keeps a connection to snapserver open, fetches the current Bluetooth volume on
-/// (re)connecting and then listens for `Client.OnVolumeChanged` pushes. Every change, no matter
-/// from where (app, Stream Deck, Snapcast app), goes straight into `AppState` and is pushed to the
-/// open settings pages. If the connection drops, `bt_ok=false` is reported and it reconnects after
-/// a short pause.
+/// (re)connecting and then listens for `Client.OnVolumeChanged` and `Group.OnMute` pushes. Every
+/// change, no matter from where (app, Stream Deck, Snapcast app), goes straight into `AppState` and
+/// is pushed to the open settings pages. If the connection drops, `bt_ok=false` is reported and it
+/// reconnects after a short pause.
 ///
 /// `chain` holds the level `geb-bt` still has to get from the output that was in use before.
 pub async fn watch(state: Arc<AppState>, chain: &Chain) {
@@ -407,8 +454,8 @@ pub async fn watch(state: Arc<AppState>, chain: &Chain) {
 }
 
 /// Gives `geb-bt` the level that is still owed, through `set`. snapserver also takes it for a
-/// client it knows but that is not connected; for one it has never seen this fails and is tried
-/// again when the client connects. `true`: a call to prayer stood in the way, try again soon.
+/// client it knows but that is not connected. `true`: still owed, because a call to prayer stood
+/// in the way or snapserver did not take it.
 async fn take_over<F: Future<Output = bool>>(
     state: &AppState,
     chain: &Chain,
@@ -421,28 +468,28 @@ async fn take_over<F: Future<Output = bool>>(
     };
     // Not a change by the user: it does not belong in the history.
     duck::note(level.percent, level.muted);
-    if set(level).await {
+    let done = set(level).await;
+    if done {
         chain.taken_over(&state.db);
         tracing::info!(
             ?level,
             "snapcast: continuing at the loudness of the local speaker"
         );
     }
-    false
+    !done
 }
 
 async fn watch_once(state: &Arc<AppState>, chain: &Chain) -> std::io::Result<()> {
     // Only the initial connect has a timeout. The event stream read in `follow` blocks
     // DELIBERATELY without one: hours can pass between two volume changes, and a read timeout
-    // would break live updates. That is also why the watcher does NOT use `linesock::exchange`
-    // but its own `BufReader::lines()`.
+    // would break live updates.
     let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(ADDR))
         .await
         .map_err(|_| {
             std::io::Error::new(std::io::ErrorKind::TimedOut, "snapserver connect timeout")
         })??;
     let set = |l: Level| bt_set(l.percent, l.muted);
-    follow(state, chain, stream, AFTER_CALL, set).await
+    follow(state, chain, stream, AGAIN, set).await
 }
 
 /// What `geb-bt` is told to have now.
@@ -452,8 +499,7 @@ fn seen(state: &AppState, chain: &Chain, percent: u8, muted: bool) {
 }
 
 /// The event stream of snapserver on `stream`, until it ends. `set` gives `geb-bt` a level, on a
-/// connection of its own. `retry`: how soon the level that is owed is tried again after a call to
-/// prayer stood in its way.
+/// connection of its own. `retry`: how soon the level that is owed is tried again.
 async fn follow<F: Future<Output = bool>>(
     state: &Arc<AppState>,
     chain: &Chain,
@@ -472,13 +518,16 @@ async fn follow<F: Future<Output = bool>>(
     wr.write_all(req.as_bytes()).await?;
     let mut waiting = take_over(state, chain, &set).await;
     let mut again = tokio::time::Instant::now() + retry;
+    // For a client that snapserver has never seen, trying again is in vain until it connects.
+    let mut known = false;
+    let mut group_muted = false;
 
     let mut lines = BufReader::new(rd).lines();
     loop {
         // `next_line` is cancel safe: a line that is half read stays in the buffer.
         let line = tokio::select! {
             line = lines.next_line() => line?,
-            _ = tokio::time::sleep_until(again), if waiting => {
+            _ = tokio::time::sleep_until(again), if waiting && known => {
                 waiting = take_over(state, chain, &set).await;
                 again = tokio::time::Instant::now() + retry;
                 continue;
@@ -494,15 +543,30 @@ async fn follow<F: Future<Output = bool>>(
         };
         if let Some((p, m)) = volume_from_status(&v, BT_ID) {
             // Response to our Server.GetStatus.
+            known = true;
+            group_muted = find(&v, BT_ID).is_some_and(|(group, _)| is_muted(group));
             seen(state, chain, p, m);
+        } else if v["method"] == "Group.OnMute" {
+            // It names only the group, so ask again who is in it.
+            wr.write_all(req.as_bytes()).await?;
         } else if v["method"] == "Client.OnVolumeChanged" && v["params"]["id"] == BT_ID {
             let p = v["params"]["volume"]["percent"]
                 .as_i64()
                 .unwrap_or(0)
                 .clamp(0, 100) as u8;
             let m = v["params"]["volume"]["muted"].as_bool().unwrap_or(false);
+            if group_muted && !m && duck::caused(p, m) {
+                // Ours, and the group is unmuted right after it ([`set_volume`]).
+                continue;
+            }
+            let m = m || group_muted;
+            if chain.take_over.lock().is_some() && !duck::caused(p, m) {
+                // Someone has chosen a level: that one holds, nothing is owed any more.
+                chain.taken_over(&state.db);
+            }
             seen(state, chain, p, m);
         } else if v["method"] == "Client.OnConnect" && v["params"]["id"] == BT_ID {
+            known = true;
             waiting = take_over(state, chain, &set).await;
             again = tokio::time::Instant::now() + retry;
         }
@@ -513,8 +577,9 @@ async fn follow<F: Future<Output = bool>>(
 #[cfg(test)]
 mod tests {
     use super::{
-        after_failure, is_response_for, parse_clients, read_until_id, AfterFailure, Breaker,
-        ClientSync, BREAKER_OPEN, CONNECT_TIMEOUT, RPC_IO_TIMEOUT,
+        after_failure, is_response_for, parse_clients, read_until_id, set_volume_through,
+        volume_from_status, AfterFailure, Breaker, ClientSync, BREAKER_OPEN, CONNECT_TIMEOUT,
+        RPC_IO_TIMEOUT,
     };
     use serde_json::json;
     use std::time::{Duration, Instant};
@@ -640,9 +705,88 @@ mod tests {
         assert!(parse_clients(&v).is_empty());
     }
 
+    /// A `Server.GetStatus` response: `geb-bt` in one group with the kitchen and the hall.
+    fn one_group(group_muted: bool, bt: (u8, bool)) -> serde_json::Value {
+        let client = |id: &str, (percent, muted): (u8, bool)| {
+            json!({"id": id, "connected": true,
+                   "config": {"volume": {"percent": percent, "muted": muted}}})
+        };
+        let clients = [
+            client("geb-bt", bt),
+            client("kitchen", (40, false)),
+            client("hall", (50, true)),
+        ];
+        let groups = json!([
+            {"id": "other", "muted": true, "clients": [client("attic", (60, false))]},
+            {"id": "ours", "muted": group_muted, "clients": clients},
+        ]);
+        json!({"result": {"server": {"groups": groups}}})
+    }
+
+    #[test]
+    fn a_client_is_muted_with_its_group() {
+        let read = |group, bt| volume_from_status(&one_group(group, bt), "geb-bt");
+        assert_eq!(read(false, (35, false)), Some((35, false)));
+        assert_eq!(read(false, (35, true)), Some((35, true)));
+        assert_eq!(read(true, (35, false)), Some((35, true)));
+        let status = one_group(false, (35, false));
+        assert_eq!(volume_from_status(&status, "attic"), Some((60, true)));
+        assert_eq!(volume_from_status(&status, "nobody"), None);
+        // Without the field, as snapserver never sends it.
+        let bare = json!({"result": {"server": {"groups": [{"clients": [
+            {"id": "geb-bt", "config": {"volume": {"percent": 35}}}]}]}}});
+        assert_eq!(volume_from_status(&bare, "geb-bt"), Some((35, false)));
+    }
+
+    /// A call to prayer must be heard although somebody has muted the group, but not in the rooms
+    /// that were silent before.
+    #[tokio::test]
+    async fn unmuting_a_client_unmutes_its_group_and_nobody_else() {
+        // Sets `geb-bt` to 70 %; `fails`: this method has no answer.
+        let set = |group_muted, muted, fails: &'static str| async move {
+            let sent = parking_lot::Mutex::new(Vec::new());
+            let call = |method: &'static str, params: Option<serde_json::Value>| {
+                sent.lock()
+                    .push(format!("{method} {}", params.unwrap_or_default()));
+                std::future::ready((method != fails).then(|| match method {
+                    "Server.GetStatus" => one_group(group_muted, (70, muted)),
+                    _ => json!({"result": {}}),
+                }))
+            };
+            let done = set_volume_through(call, "geb-bt", 70, muted).await;
+            (done, sent.into_inner())
+        };
+        let volume = |id: &str, percent: u8, muted: bool| {
+            let volume = json!({"muted": muted, "percent": percent});
+            format!("Client.SetVolume {}", json!({"id": id, "volume": volume}))
+        };
+        let status = "Server.GetStatus null".to_string();
+        let unmute = format!("Group.SetMute {}", json!({"id": "ours", "mute": false}));
+        let ours = volume("geb-bt", 70, false);
+
+        let all = vec![
+            ours.clone(),
+            status.clone(),
+            unmute.clone(),
+            volume("kitchen", 40, true),
+        ];
+        assert_eq!(set(true, false, "").await, (true, all));
+        let plain = vec![ours.clone(), status.clone()];
+        assert_eq!(set(false, false, "").await, (true, plain.clone()));
+        let silent = vec![volume("geb-bt", 70, true)];
+        assert_eq!(set(true, true, "").await, (true, silent));
+        // Not done as long as it may be silent: whoever asked tries again.
+        let failed = set(true, false, "Client.SetVolume").await;
+        assert_eq!(failed, (false, vec![ours.clone()]));
+        assert_eq!(set(true, false, "Server.GetStatus").await, (false, plain));
+        let failed = set(true, false, "Group.SetMute").await;
+        assert_eq!(failed, (false, vec![ours, status, unmute]));
+    }
+
     // ---- The watcher on a snapserver of the test ----
 
     use super::super::Chain;
+    use super::duck;
     use crate::db;
     use crate::output::Level;
     use crate::test_support::TestApp;
@@ -653,10 +797,11 @@ mod tests {
         Level { percent, muted }
     }
 
-    /// snapserver as the watcher sees it: lines go out through `to`, and `set` is every level
-    /// that `geb-bt` was given.
+    /// snapserver as the watcher sees it: lines go out through `to`, what it asks comes in
+    /// through `from`, and `set` is every level that `geb-bt` was given.
     struct Server {
-        to: tokio::net::TcpStream,
+        to: tokio::net::tcp::OwnedWriteHalf,
+        from: tokio::io::BufReader<tokio::net::tcp::OwnedReadHalf>,
         set: Arc<parking_lot::Mutex<Vec<Level>>>,
         chain: Arc<Chain>,
         watcher: tokio::task::JoinHandle<()>,
@@ -671,6 +816,11 @@ mod tests {
     impl Server {
         /// `owed`: what `geb-bt` still has to get from the local speaker.
         async fn watched_by(app: &TestApp, owed: Option<Level>) -> Self {
+            Self::refusing(app, owed, 0).await
+        }
+
+        /// The first `refusals` orders fail.
+        async fn refusing(app: &TestApp, owed: Option<Level>, refusals: usize) -> Self {
             let chain = Arc::new(Chain {
                 buffer_ms: 1000,
                 direct: false,
@@ -678,23 +828,34 @@ mod tests {
             });
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let stream = tokio::net::TcpStream::connect(listener.local_addr().unwrap());
-            let (stream, to) = (stream.await.unwrap(), listener.accept().await.unwrap().0);
+            let (stream, own) = (stream.await.unwrap(), listener.accept().await.unwrap().0);
+            let (from, to) = own.into_split();
             let set = Arc::new(parking_lot::Mutex::new(Vec::new()));
             let (state, held, noted) = (app.state.clone(), chain.clone(), set.clone());
             let watcher = tokio::spawn(async move {
                 let set = |level: Level| {
                     noted.lock().push(level);
-                    std::future::ready(true)
+                    std::future::ready(noted.lock().len() > refusals)
                 };
                 let retry = Duration::from_millis(30);
                 let _ = super::follow(&state, &held, stream, retry, set).await;
             });
             Self {
                 to,
+                from: tokio::io::BufReader::new(from),
                 set,
                 chain,
                 watcher,
             }
+        }
+
+        /// The next request of the watcher.
+        async fn asked(&mut self) -> String {
+            let mut line = String::new();
+            let read = tokio::io::AsyncBufReadExt::read_line(&mut self.from, &mut line);
+            let limit = Duration::from_secs(10);
+            tokio::time::timeout(limit, read).await.unwrap().unwrap();
+            line
         }
 
         async fn says(&mut self, line: serde_json::Value) {
@@ -727,6 +888,35 @@ mod tests {
             self.says(json!({"jsonrpc": "2.0", "method": "Client.OnConnect", "params": params}))
                 .await;
         }
+    }
+
+    /// Muted in the Snapcast app: the pages show it, also after the next change of the level.
+    #[tokio::test]
+    async fn the_mute_of_the_group_is_shown() {
+        let app = TestApp::new();
+        let mut server = Server::watched_by(&app, None).await;
+        server.says(one_group(false, (35, false))).await;
+        until("audible", || shown(&app) == (35, false)).await;
+        assert!(server.asked().await.contains("Server.GetStatus"));
+        let mute = json!({"id": "ours", "mute": true});
+        server
+            .says(json!({"jsonrpc": "2.0", "method": "Group.OnMute", "params": mute}))
+            .await;
+        let again = server.asked().await;
+        assert!(again.contains("Server.GetStatus"), "{again}");
+        server.says(one_group(true, (35, false))).await;
+        until("muted", || shown(&app) == (35, true)).await;
+        server.changed(20, false).await;
+        until("still muted", || shown(&app) == (20, true)).await;
+        let kept = || db::kv_get(&app.state.db, "local_level");
+        until("kept", || kept().as_deref() == Some("32 1")).await;
+        // The level of a call to prayer: its group follows, and only then is it reported.
+        db::kv_set(&app.state.db, "btduck_active", "1");
+        duck::note(70, false);
+        server.changed(70, false).await;
+        server.says(one_group(false, (70, false))).await;
+        until("the call", || shown(&app) == (70, false)).await;
+        assert_eq!(kept().as_deref(), Some("32 1"), "not the user's level");
     }
 
     async fn until(what: &str, done: impl Fn() -> bool) {
@@ -782,6 +972,37 @@ mod tests {
         let server = Server::watched_by(&app, Some(l(30, true))).await;
         until("handed over", || !server.set.lock().is_empty()).await;
         assert_eq!(*server.set.lock(), [l(30, true)]);
+    }
+
+    /// snapserver is not ready yet when the watcher comes: the level is tried again, without
+    /// waiting for the speaker to connect once more. A client that it has never seen has to
+    /// connect first.
+    #[tokio::test]
+    async fn the_level_that_is_owed_is_tried_again_after_a_failure() {
+        let app = TestApp::new();
+        let mut server = Server::refusing(&app, Some(l(30, true)), 2).await;
+        until("first attempt", || server.set.lock().len() == 1).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(server.set.lock().len(), 1, "no such client yet");
+        server.status(100, false).await;
+        until("taken over", || server.chain.take_over.lock().is_none()).await;
+        assert_eq!(server.set.lock().len(), 3);
+    }
+
+    /// The user chooses a level before `geb-bt` got the one that is owed: theirs holds, also after
+    /// the next call to prayer, and it is the one kept for the local speaker.
+    #[tokio::test]
+    async fn a_level_chosen_by_hand_replaces_the_one_that_is_owed() {
+        let app = TestApp::new();
+        let mut server = Server::refusing(&app, Some(l(30, true)), usize::MAX).await;
+        server.status(100, false).await;
+        server.changed(20, false).await;
+        until("nothing owed", || server.chain.take_over.lock().is_none()).await;
+        until("kept", || {
+            db::kv_get(&app.state.db, "local_level").as_deref() == Some("32 0")
+        })
+        .await;
+        assert_eq!(shown(&app), (20, false));
     }
 
     /// Every level of `geb-bt` that is the user's is kept for the local speaker, in its scale:

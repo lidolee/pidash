@@ -215,9 +215,10 @@ impl MediaSource for Tv {
     }
 
     /// A station with its own stream keeps running like radio; a video from YouTube is not
-    /// resolved without a click.
-    fn resumes(&self, id: &str) -> bool {
-        station(id).is_some()
+    /// resolved without a click. A saved station stays one after it has left the directory.
+    fn resumes(&self, db: &db::Db, id: &str) -> bool {
+        let saved = channel(db, id).ok().flatten();
+        saved.is_some_and(|ch| is_station(&ch.id, &ch.url))
     }
 
     fn selected(&self, id: Option<&str>) {

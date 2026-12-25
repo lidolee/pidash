@@ -1,7 +1,8 @@
 # Example configuration for PiDash, shipped as /usr/share/pidash/pidash.toml.example. The
 # LIVE file is /var/lib/pidash/pidash.toml (pidash:pidash 0640), in the state directory of the
 # service, because the settings page rewrites it as the user pidash (PIDASH_CONFIG in the
-# system unit). If the file is missing or broken, PiDash starts with built-in defaults.
+# system unit). If the file is missing or broken, PiDash restores its last good copy
+# (pidash.toml.good next to it) and uses built-in defaults only without one.
 # To create it:
 #   install -o pidash -g pidash -m 0640 /usr/share/pidash/pidash.toml.example \
 #       /var/lib/pidash/pidash.toml

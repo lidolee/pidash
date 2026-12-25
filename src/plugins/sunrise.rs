@@ -77,6 +77,7 @@ struct Inner {
     /// 0–100, `None` = full.
     volume: Option<u8>,
     resume: Option<Resume>,
+    recording: Option<Recording>,
     saved: Option<Saved>,
 }
 
@@ -90,6 +91,16 @@ struct Saved {
     volume: Option<u8>,
     /// Page and position while the call to prayer interrupts.
     resume: Option<(String, Option<f64>)>,
+    #[serde(default)]
+    recording: Option<Recording>,
+}
+
+/// The programme whose recording is on. Its start says where in the guide it is found again: after
+/// a restart that part is not loaded.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Recording {
+    event: String,
+    start: i64,
 }
 
 fn boot_id() -> String {
@@ -385,6 +396,7 @@ impl Sunrise {
                 shared: g.shared.clone(),
                 volume: g.volume,
                 resume: g.resume.as_ref().map(|r| (r.path.clone(), r.pos)),
+                recording: g.recording.clone(),
             };
             if g.saved.as_ref() == Some(&now) {
                 return;
@@ -408,6 +420,7 @@ impl Sunrise {
             g.open = s.open;
             g.since = s.open.map(|_| Instant::now());
             g.shared = s.shared;
+            g.recording = s.recording;
             g.resume = s.resume.map(|(path, pos)| Resume {
                 path,
                 pos,
@@ -514,6 +527,9 @@ async fn run(state: Ctx) {
             guide = tokio::spawn(async move {
                 let now = Utc::now().timestamp();
                 state.sunrise.guide.ensure(now, now).await;
+                if let Some(start) = state.sunrise.recording_to_load() {
+                    state.sunrise.guide.ensure(start, now).await;
+                }
                 remote::advance(&state).await;
             });
         }

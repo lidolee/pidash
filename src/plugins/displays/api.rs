@@ -189,6 +189,24 @@ async fn api_display_action(
     if command == Command::Power(false) {
         state.displays.cancel(&id);
     }
+    // In a task of its own: whoever closes the page during a slow source change still gets the log
+    // entry and the recovery.
+    let run = run_action(state, cfg, command, b, declared_actor(&ap));
+    let done = tokio::spawn(run).await;
+    done.map_err(|e| AppError::Internal(format!("display task: {e}")))?
+        .map(Json)
+}
+
+/// Sends the command and does everything that follows from it.
+async fn run_action(
+    state: Ctx,
+    cfg: DisplayConfig,
+    command: Command,
+    asked: ActionReq,
+    actor: &'static str,
+) -> Result<ActionDto, AppError> {
+    let ActionReq { action, value } = asked;
+    let id = &cfg.id;
     let t = cfg.target();
     let res = tokio::task::spawn_blocking(move || mdc::apply(&t, command))
         .await
@@ -196,10 +214,10 @@ async fn api_display_action(
     let result = match &res {
         Ok(_) => "ok",
         Err(MdcError::Nak { .. }) => "nak",
-        Err(MdcError::Io(_) | MdcError::Timeout(_)) => "unreachable",
+        Err(MdcError::NoConnection(_) | MdcError::Io(_) | MdcError::Timeout(_)) => "unreachable",
         Err(MdcError::Protocol(_) | MdcError::Secured) => "bad reply",
     };
-    let mut detail = format!("{id} {}", b.value);
+    let mut detail = format!("{id} {value}");
     if let Ok(mdc::Outcome {
         es_overridden: Some(prev),
         ..
@@ -214,36 +232,38 @@ async fn api_display_action(
     }
     db::log_event(
         &state.db,
-        declared_actor(&ap),
+        actor,
         "display",
-        &b.action,
+        &action,
         Some(&detail),
         Some(result),
         "intern",
     );
-    // After every source change, watch the signal in the background (see
-    // [`recovery`]); this replaces a recovery already running for the display.
-    if res.is_ok() && matches!(command, Command::Power(_)) {
-        state.displays.clear_alert(&id);
-    }
-    if res.is_ok() && matches!(command, Command::Source(_)) {
-        recovery::start(
+    let outcome = res.map_err(|e| {
+        let text = format!("{}: {e}", cfg.name);
+        match e {
+            MdcError::Nak { .. } => AppError::BadRequest(text),
+            _ => AppError::Unavailable(text),
+        }
+    })?;
+    match command {
+        Command::Power(_) => state.displays.clear_alert(id),
+        // After every source change, watch the signal in the background (see [`recovery`]); this
+        // replaces a recovery already running for the display.
+        Command::Source(_) => recovery::start(
             state.displays.clone(),
             state.db.clone(),
             id.clone(),
             cfg.target(),
-        );
+        ),
+        _ => {}
     }
-    match res {
-        Ok(o) => Ok(Json(ActionDto {
-            action: b.action,
-            id,
-            value: b.value,
-            energy_saving: o.energy_saving.and_then(mdc::es_name),
-        })),
-        Err(e @ MdcError::Nak { .. }) => Err(AppError::BadRequest(format!("{}: {e}", cfg.name))),
-        Err(e) => Err(AppError::Unavailable(format!("{}: {e}", cfg.name))),
-    }
+    Ok(ActionDto {
+        action,
+        id: cfg.id,
+        value,
+        energy_saving: outcome.energy_saving.and_then(mdc::es_name),
+    })
 }
 
 /// `PUT /api/v1/displays` `[{id,name,host,port?,display_id?}]`: replaces the list.

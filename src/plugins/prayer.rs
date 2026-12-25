@@ -11,7 +11,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
 use parking_lot::Mutex;
 
-use super::{Plugin, Task};
+use super::{Backup, Plugin, Task};
 use crate::announce::{Announcement, Sound};
 use crate::audio::Record;
 use crate::config::Settings;
@@ -22,6 +22,7 @@ mod api;
 mod friday;
 mod problems;
 mod schedule;
+mod solar;
 mod times;
 
 #[cfg(test)]
@@ -42,7 +43,7 @@ impl Plugin for Prayer {
         *self.last.lock() = problems::stored(&state.db);
     }
 
-    fn routes(self: Arc<Self>, _state: &Arc<AppState>) -> Router<Arc<AppState>> {
+    fn routes(self: Arc<Self>, _: &Arc<AppState>) -> Router<Arc<AppState>> {
         api::router()
     }
 
@@ -51,6 +52,14 @@ impl Plugin for Prayer {
         vec![Task::new("friday-playlist", move || {
             friday::run(state.clone())
         })]
+    }
+
+    /// How the last call to prayer went on this device says nothing about another day or device.
+    fn backup(&self) -> Backup {
+        Backup {
+            private: vec![problems::KV_LAST],
+            ..Backup::default()
+        }
     }
 
     fn sounds(&self) -> &'static [Sound] {
@@ -133,5 +142,19 @@ mod tests {
         assert!(time.get("timezone").is_none());
         let (status, _) = request(&off.router, Method::POST, "/api/stop", None).await;
         assert_eq!(status, StatusCode::OK, "the player stops with it too");
+    }
+
+    /// Between a call and the salawat nothing plays, but a restart has to wait.
+    #[tokio::test]
+    async fn a_restart_waits_for_the_salawat_too() {
+        let app = TestApp::new();
+        app.state.settings.write().latitude = 0.0;
+        app.state.settings.write().longitude = 0.0;
+        let plugins = &app.state.plugins;
+        assert_eq!(plugins.busy_until(&app.state, 0), None);
+        app.state.now_playing.write().event_next = Some(announce::SALAWAT.into());
+        assert!(plugins.busy_until(&app.state, 0).is_some());
+        app.state.now_playing.write().event_next = None;
+        assert_eq!(plugins.busy_until(&app.state, 0), None);
     }
 }

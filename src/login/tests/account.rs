@@ -110,15 +110,15 @@ async fn setup_code_cannot_be_guessed() {
     let code = g.setup_code().unwrap().unwrap();
     for from in 7..20 {
         for _ in 0..tries::PER_IP {
-            let r = g.create(ip(from), "x", WHO, "A");
+            let r = g.create(ip(from), "x", WHO, "A", "en");
             assert!(matches!(r, Err(Denied::Wrong)));
         }
-        let r = g.create(ip(from), &code, WHO, "A");
+        let r = g.create(ip(from), &code, WHO, "A", "en");
         assert!(matches!(r, Err(Denied::Later)), "the address is locked out");
     }
     // The owner still gets in, with the same code.
     assert_eq!(g.setup_code().unwrap().unwrap(), code);
-    assert!(g.create(ip(20), &code, WHO, "A").is_ok());
+    assert!(g.create(ip(20), &code, WHO, "A", "en").is_ok());
 }
 
 /// Two at once with the same code: one wins.
@@ -129,7 +129,7 @@ fn concurrent_setup_creates_only_one_account() {
     let ok: usize = std::thread::scope(|s| {
         let one = |n: u8| {
             let (g, code) = (&g, &code);
-            s.spawn(move || g.create(ip(n), code, WHO, "A").is_ok())
+            s.spawn(move || g.create(ip(n), code, WHO, "A", "en").is_ok())
         };
         let all: Vec<_> = (1..9).map(one).collect();
         all.into_iter()

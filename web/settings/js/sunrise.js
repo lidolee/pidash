@@ -106,10 +106,13 @@ export async function loadChannels(){
 }
 export const channelsOpen = () => open;
 
+/** An answer still on its way would open the guide again. */
+function closeGuide(){ guide = null; api.cancel("sunrise-guide"); }
+
 /** New state (lists.sunrise). */
 export function onSunrise(){
   if (!sunriseKnown()) return;
-  if (!sunriseOpen()) guide = null;
+  if (!sunriseOpen()) closeGuide();
   else if (guide && s.playing.channel !== guideFor) loadGuide();
   // The first screen brings the channel list with it.
   if (open && all && !all.length && s.screens && !had) setTimeout(loadChannels, 8000);
@@ -120,9 +123,9 @@ export function onSunrise(){
 const midnight = back => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return Math.floor(d / 1000); };
 async function loadGuide(){
   const ch = s.playing.channel;
-  if (!ch){ guide = null; return; }
+  if (!ch){ closeGuide(); return; }
   guideFor = ch; guide = "loading"; renderSunrise();
-  try { guide = (await api.getLatest("sunrise-guide", URL + "/programme?channel=" + encodeURIComponent(ch) + "&from=" + midnight(day))).reverse(); }
+  try { guide = (await api.getLatest("sunrise-guide", URL + "/programme?channel=" + encodeURIComponent(ch) + "&from=" + midnight(day) + "&to=" + midnight(day - 1))).reverse(); }
   catch(e){ if (e.aborted) return; guide = "failed"; }
   renderSunrise();
 }
@@ -139,7 +142,7 @@ export function handleSunriseClick(e){
     const channel = at("[data-sr-channel]").dataset.srChannel, name = (all.find(c => c.id === channel) || {}).name;
     send("/play", { channel }, { open: s.open ?? 1, pos: null, failed: false, paused: false, playing: { channel, name } });
   }
-  else if (at("[data-sr-guide]")){ if (guide){ guide = null; renderSunrise(); } else { day = 0; loadGuide(); } }
+  else if (at("[data-sr-guide]")){ if (guide){ closeGuide(); renderSunrise(); } else { day = 0; loadGuide(); } }
   else if (at("[data-sr-channels]")){ open = !open; if (open) loadChannels(); renderChannels(); }
   else return false;
   return true;

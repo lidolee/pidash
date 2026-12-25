@@ -1,6 +1,8 @@
 //! `/api/v1/login…`: first account, sign-in, password, signed-in browsers, screens and API keys
 //! (these only to list and remove). Rules and storage: [`crate::login`].
 
+mod forgot;
+
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +31,8 @@ pub(crate) fn router<S>(gate: Arc<Gate>) -> axum::Router<S> {
         .route("/api/v1/login/setup", post(setup))
         .route("/api/v1/login/setup-code", get(setup_code))
         .route("/api/v1/login/password", post(change_password))
+        .route("/api/v1/login/forgot", get(forgot::code).post(forgot::ask))
+        .route("/api/v1/login/reset", post(forgot::reset))
         .route("/api/v1/login/confirm", post(confirm))
         .route("/api/v1/login/logout", post(logout))
         .route("/api/v1/login/clients", get(clients))
@@ -46,6 +50,8 @@ fn too_many() -> Response {
         "Too many attempts. Wait 15 minutes and try again.",
     )
 }
+
+const WRONG_CODE: &str = "This code is wrong or no longer valid. Look at the device again.";
 
 /// The exact reason is only in the log: anyone in the home network can see this response.
 const LOCKED: &str = "PiDash cannot read its account, so it stays locked. If this does not go \
@@ -156,13 +162,12 @@ async fn setup(
     JsonBody(q): JsonBody<SetupReq>,
 ) -> Result<Response, AppError> {
     let (ip, name) = (request::client_ip(peer.ip()), login::browser_name(&h));
+    // The same choice as for the page the account is created on.
+    let lang = i18n::language("", &h);
     let got = blocking(g, move |g| {
-        g.create(ip, &q.code, (&q.username, &q.password), &name)
+        g.create(ip, &q.code, (&q.username, &q.password), &name, lang)
     });
-    session(
-        got.await,
-        "This code is wrong or no longer valid. Look at the device again.",
-    )
+    session(got.await, WRONG_CODE)
 }
 
 #[derive(Serialize)]
@@ -171,6 +176,8 @@ struct SetupCodeDto {
     /// Opens the page with the code filled in; missing without an address in the home network.
     url: Option<String>,
     qr: Option<qr::Drawing>,
+    /// Without a network no phone gets here: the screen says what to do instead.
+    offline: Option<crate::offline::Offline>,
 }
 
 /// The code comes after `#`, so the browser does not send it and it ends up in no log. The
@@ -203,8 +210,13 @@ async fn setup_code(
     let port = crate::env_config::global().port();
     let address = crate::network::own_address().await;
     let url = address.map(|a| setup_url(a, port, &code));
-    let qr = url.as_deref().and_then(qr::drawing);
-    Ok(with_cookies(Json(SetupCodeDto { code, url, qr }), None))
+    let answer = SetupCodeDto {
+        qr: url.as_deref().and_then(qr::drawing),
+        offline: address.map_or_else(crate::offline::now, |_| None),
+        code,
+        url,
+    };
+    Ok(with_cookies(Json(answer), None))
 }
 
 /// The owner's session; the guard lets nothing else through.
@@ -330,8 +342,12 @@ struct CodeDto {
 async fn new_screen(
     State(g): State<Arc<Gate>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
 ) -> Result<Response, AppError> {
     let (code, ttl, cookie) = g.screen_begin(request::client_ip(peer.ip()))?;
+    if request::own_screen(peer.ip(), &h) {
+        g.pair_own_screen(&code);
+    }
     let expires = db::now() + ttl.as_secs() as i64;
     Ok(with_cookies(Json(CodeDto { code, expires }), cookie))
 }

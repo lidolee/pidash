@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ozNml6l1ApRbFpdZmG3EwdZQ4JQIowyJgi1lwTX1914='; style-src 'sha256-Rk1M255GDTbPH5udvt4cLpb9+F2CXxgG6U5xVL29q4E='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ZIt9UScPq8weWa+qqslB1Rg5Kg+SbaLfQyKZAuDFMUg='; style-src 'sha256-Rk1M255GDTbPH5udvt4cLpb9+F2CXxgG6U5xVL29q4E='; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="pidash-relay" content="locate">
@@ -24,7 +24,7 @@
   <p id="text" role="status">…</p>
   <p id="where" hidden></p>
   <button type="button" id="go" hidden></button>
-  <noscript>This page needs JavaScript. · Diese Seite braucht JavaScript.</noscript>
+  <noscript>This page needs JavaScript. · Diese Seite braucht JavaScript. · Questa pagina ha bisogno di JavaScript.</noscript>
 </main>
 <script>
 /* The way between PiDash on the home network and Google. Runs in the browser only: this page
@@ -78,8 +78,23 @@
       locating: "Dein Standort wird bestimmt …",
       openPlace: "Öffne PiDash und gib deinen Ort dort ein.",
     },
+    it: {
+      wait: "Un momento…",
+      again: "Apri PiDash e collega di nuovo Google.",
+      button: "Continua con PiDash su ",
+      ask: "È il tuo PiDash? Continua solo se l’hai appena aperto con questo indirizzo.",
+      far: "Questo link non porta a un PiDash nella tua rete di casa.",
+      tab: "Non è stato avviato in questa scheda.",
+      about: "Questa pagina collega a Google il PiDash della tua rete di casa.",
+      blocked: "Il tuo browser blocca qualcosa che serve a questa pagina.",
+      askPlace: "Inviare la tua posizione a questo PiDash? La usa per calcolare gli orari di preghiera. Continua solo se hai appena aperto PiDash con questo indirizzo.",
+      send: "Invia la posizione a ",
+      locating: "Ricerca della tua posizione…",
+      openPlace: "Apri PiDash e inserisci lì la tua località.",
+    },
   };
-  const lang = /^de\b/i.test(navigator.language) ? "de" : "en", t = TEXT[lang];
+  const wanted = navigator.language.split("-")[0].toLowerCase();
+  const lang = Object.hasOwn(TEXT, wanted) ? wanted : "en", t = TEXT[lang];
   document.documentElement.lang = lang;
   say(t.wait);
 

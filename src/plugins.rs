@@ -97,8 +97,8 @@ fn guarded<T>(
 ) -> T {
     static LOGGED: parking_lot::Mutex<BTreeSet<(&str, &str)>> =
         parking_lot::Mutex::new(BTreeSet::new());
-    let run = std::panic::AssertUnwindSafe(|| run(p));
-    std::panic::catch_unwind(run).unwrap_or_else(|_| {
+    let known = LOGGED.lock().contains(&(p.id(), hook));
+    crate::panics::catch(known, || run(p)).unwrap_or_else(|| {
         if LOGGED.lock().insert((p.id(), hook)) {
             tracing::error!(plugin = p.id(), "{hook} panicked");
         }
@@ -446,6 +446,12 @@ impl Plugins {
         busy.next()
     }
 
+    /// Does a plugin play on this Bluetooth speaker?
+    pub(crate) fn use_speaker(&self, state: &AppState, address: &str) -> bool {
+        let mut answers = self.ask("uses_speaker", |p| Some(p.uses_speaker(state, address)));
+        answers.any(|yes| yes)
+    }
+
     /// The feeds of all sources with sound of their own.
     pub(crate) fn feeds(&self) -> Feeds {
         let sources = self.ask("media_source", |p| p.media_source());
@@ -540,8 +546,7 @@ pub(crate) fn forget_owner_offline(db: &Path) -> std::io::Result<()> {
 /// Every plugin gets its turn, even if one before it fails; returns the first error.
 fn forget_owner(all: &[Arc<dyn Plugin>], at: Forget) -> std::io::Result<()> {
     let one = |p: &Arc<dyn Plugin>| {
-        let run = std::panic::AssertUnwindSafe(|| p.clone().forget_owner(at));
-        std::panic::catch_unwind(run).unwrap_or_else(|_| {
+        crate::panics::catch(false, || p.clone().forget_owner(at)).unwrap_or_else(|| {
             let text = format!("the personal files of {} could not be deleted", p.id());
             Err(std::io::Error::other(text))
         })
@@ -617,7 +622,7 @@ mod tests {
     #[test]
     fn the_backup_knows_the_tables_and_private_keys_of_all_plugins() {
         let b = backup();
-        let (tables, private) = (&["livetv_channels"][..], &["google"][..]);
+        let (tables, private) = (&["livetv_channels"][..], &["google", "adhan_last"][..]);
         assert_eq!((&b.tables[..], &b.private[..]), (tables, private));
         // They become part of SQL.
         let plain = |c: u8| c.is_ascii_alphanumeric() || b"-_".contains(&c);
@@ -916,6 +921,9 @@ mod tests {
         fn busy_until(&self, _: &AppState, _: DateTime<Utc>, _: i64) -> Option<String> {
             panic!("simulated")
         }
+        fn uses_speaker(&self, _: &AppState, _: &str) -> bool {
+            panic!("simulated")
+        }
         fn unavailable(&self, _: &Tools) -> bool {
             panic!("simulated")
         }
@@ -1187,6 +1195,7 @@ mod tests {
         let day = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
         assert!(p.time_of(&settings, day, "x").is_some());
         assert_eq!(p.busy_until(state, 0).as_deref(), Some("fine is busy"));
+        assert!(!p.use_speaker(state, "AA:BB:CC:DD:EE:FF"));
         assert!(p.feeds().is_empty() && p.media_source("x:1").is_none());
         assert!(p.output().is_none());
         assert!(matches!(

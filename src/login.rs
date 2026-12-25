@@ -17,8 +17,9 @@
 //!   account: if the account is lost in any other way, PiDash stays locked ([`State::Locked`]).
 //!
 //! The way of a request: [`crate::web::csrf_guard`] asks [`check`], which finds out who is asking
-//! ([`credentials`]) and looks up what they may do ([`rules`]). The ways to get access: [`setup`] and
-//! [`password`] for the owner, [`screens`] for a wall display, [`cli`] for a key. [`stored`] keeps the
+//! ([`credentials`]) and looks up what they may do ([`rules`]). The ways to get access: [`setup`],
+//! [`password`] and [`forgot`] for the owner, [`screens`] and [`own_screen`] for a wall display, [`cli`]
+//! for a key. [`stored`] keeps the
 //! result, [`clients`] is the list of it. This file only holds the [`Gate`] they all work on.
 
 mod account;
@@ -29,11 +30,15 @@ mod cookies;
 mod credentials;
 mod extensions;
 pub(crate) mod flow;
+mod forgot;
+mod own_screen;
 mod password;
 mod rules;
+mod run_as;
 mod screens;
 mod secret;
 mod setup;
+mod shown_code;
 mod stored;
 mod tries;
 
@@ -54,6 +59,8 @@ pub(crate) use cookies::{has_screen_cookie, no_session, session_cookie, with_coo
 pub(crate) use credentials::{Caller, Pass};
 pub use extensions::Extensions;
 use flow::Flows;
+use forgot::Forgot;
+use own_screen::OwnScreen;
 pub(crate) use password::Denied;
 #[cfg(test)]
 pub(crate) use rules::who_may;
@@ -109,12 +116,18 @@ pub(crate) struct Gate {
     code_tries: Mutex<Tries>,
     screens: Mutex<Screens>,
     setup: Mutex<Setup>,
+    forgot: Mutex<Forgot>,
+    own_screen: Mutex<OwnScreen>,
     /// At most two passwords are hashed at once: memory and CPU belong to the wall display.
     pub hashing: Arc<Semaphore>,
     /// When the password was last entered in a session. In memory only: after a restart no session
     /// is fresh.
     signed_in: Mutex<HashMap<u32, Instant>>,
+    /// The session that created the account, and when ([`Gate::is_setting_up`]).
+    founder: Mutex<Option<(u32, Instant)>>,
     forget: Forget,
+    /// Told the language in which the first account was created ([`crate::wall_language`]).
+    wall_language: Box<dyn Fn(&str) + Send + Sync>,
     /// Shared with the list of problems.
     extensions: Arc<Extensions>,
 }
@@ -129,8 +142,10 @@ impl Gate {
         let (policy, google) = (state.infra.policy.clone(), state.infra.google.clone());
         let s = state.clone();
         let forget = Box::new(move || Ok(s.plugins.forget_owner(&s)?));
+        let s = state.clone();
         Gate {
             extensions: state.infra.extensions.clone(),
+            wall_language: Box::new(move |lang| crate::wall_language::adopt(&s, lang)),
             ..Self::new(state.db.clone(), policy, google, forget)
         }
     }
@@ -164,9 +179,13 @@ impl Gate {
             code_tries: Mutex::default(),
             screens: Mutex::default(),
             setup: Mutex::default(),
+            forgot: Mutex::default(),
+            own_screen: Mutex::default(),
             hashing: Arc::new(Semaphore::new(2)),
             signed_in: Mutex::default(),
+            founder: Mutex::default(),
             forget,
+            wall_language: Box::new(|_| ()),
             extensions: Arc::default(),
         }
     }

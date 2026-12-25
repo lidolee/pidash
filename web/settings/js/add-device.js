@@ -5,7 +5,7 @@ import { T } from "./i18n.js";
 import { esc } from "./dom.js";
 import { api } from "./api.js";
 import { LI } from "./icons.js";
-import { openFrame } from "./modal.js";
+import { openSteps, row, text, wait } from "./step-dialog.js";
 import { displayEntry, has, loadDevices } from "./devices-state.js";
 import { ADDABLE, isOff } from "./plugins.js";
 
@@ -18,34 +18,14 @@ export const CHOICES = [["ikea", LI.home], ["hue", LI.home], ["display", LI.tv],
 /** `only`: start with this device right away and close afterwards (setup wizard). */
 export function addDevice(only){
   const t = T.add;
-  let step = 0, timer = null, pairing = false;   // step: late responses of an old step expire
+  let pairing = false;
   const stop = () => {
-    step++; clearTimeout(timer);
     if (pairing) api.del(PAIRING).catch(() => {});   // otherwise it ends by itself after 60 s
     pairing = false;
   };
-  const { box, close } = openFrame("", stop);
-  const $ = q => box.querySelector(q);
-
-  /** One step: title, content, buttons [text, action, class]. Returns whether it is still current. */
-  function show(title, body, buttons){
-    clearTimeout(timer);
-    const mine = ++step;
-    box.innerHTML = '<h3 class="pl-modal__title" id="pl-modal-t" tabindex="-1">'+esc(title)+'</h3><div class="add">'+body+'</div>'+
-      '<div class="pl-modal__err" role="alert"></div><div class="pl-modal__actions">'+
-      buttons.map(([label, , cls = ""], i) => '<button type="button" class="btn '+cls+'" data-step="'+i+'">'+esc(label)+'</button>').join("")+'</div>';
-    buttons.forEach(([, fn], i) => $('[data-step="'+i+'"]').addEventListener("click", fn));
-    for (const el of box.querySelectorAll("input")) el.addEventListener("keydown", e => { if (e.key === "Enter") $(".btn--primary").click(); });
-    ($("input") || $("#pl-modal-t")).focus();
-    return () => mine === step;
-  }
-  const text = s => '<p class="pl-modal__text">'+esc(s)+'</p>';
-  const wait = s => '<p class="add__wait" role="status"><span class="add__spin" aria-hidden="true"></span><span>'+esc(s)+'</span></p>';
-  const fail = e => { $(".pl-modal__err").textContent = e.message || String(e); };
+  const { box, $, close, show, current, later, fail, run } = openSteps(stop);
   const cancel = [T.cancel, () => close()];
   const back = [t.back, () => { if (only) return close(); stop(); choose(); }];
-  const row = (attr, icon, name, meta, end = "") => '<button type="button" class="trk add__pick" '+attr+'><span class="list__icon">'+icon+'</span>'+
-    '<span class="trk__body"><span class="trk__title">'+esc(name)+'</span><span class="trk__meta">'+esc(meta)+'</span></span>'+end+'</button>';
 
   function choose(){
     show(t.open, '<div class="list add__list">'+CHOICES.map(([id, icon]) =>
@@ -64,10 +44,10 @@ export function addDevice(only){
     watch(id, "searching", address);
   }
   async function watch(id, shown, typed){
-    const mine = step;
+    const now = current();
     let p = null;
     try { p = await api.get(PAIRING); } catch(_e){ /* next attempt */ }
-    if (mine !== step) return;
+    if (!now()) return;
     if (p && p.state === "press"){
       if (shown !== "press"){
         show(t.press[id], '<ol class="steps"><li>'+t.pressSteps[id].map(esc).join("</li><li>")+'</li></ol>'+wait(t.waiting)+
@@ -81,7 +61,7 @@ export function addDevice(only){
       else hubFailed(id, p.error, typed);
       return;
     }
-    timer = setTimeout(() => watch(id, shown, typed), POLL_MS);
+    later(() => watch(id, shown, typed), POLL_MS);
   }
   /** `typed`: the address entered by hand; it stays in its field to be corrected or used again. */
   function hubFailed(id, error, typed, message){
@@ -95,10 +75,8 @@ export function addDevice(only){
 
   /* ---- Sunrise TV ---- */
   function sunrise(){
-    show(t.names.sunrise, text(t.sunriseText)+'<ol class="steps"><li>'+t.sunriseSteps.map(esc).join("</li><li>")+'</li></ol>', [back, [t.turnOn, async e => {
-      e.target.disabled = true;
-      try { await api.post(URL + "/sunrise?actor=manual", {}); } catch(x){ e.target.disabled = false; return fail(x); }
-      done(t.sunriseOn, t.doneText.sunrise);
+    show(t.names.sunrise, text(t.sunriseText)+'<ol class="steps"><li>'+t.sunriseSteps.map(esc).join("</li><li>")+'</li></ol>', [back, [t.turnOn, async () => {
+      if (await run(() => api.post(URL + "/sunrise?actor=manual", {}))) done(t.sunriseOn, t.doneText.sunrise);
     }, "btn--primary"]]);
   }
 
@@ -128,14 +106,13 @@ export function addDevice(only){
     show(t.nameTitle, text(t.connectedTo({ model: d.model || t.names.display, host: d.host }))+
       '<label class="gh-field-label" for="add-name">'+esc(t.name)+'</label><input class="gh-input pl-modal__input" id="add-name" maxlength="80" autocomplete="off" value="'+esc(d.model || "")+'">'+
       '<label class="gh-field-label" for="add-room">'+esc(t.room)+'</label><input class="gh-input pl-modal__input" id="add-room" maxlength="80" autocomplete="off" list="add-rooms" placeholder="'+esc(t.roomExample)+'">'+
-      '<datalist id="add-rooms">'+rooms.map(r => '<option value="'+esc(r)+'">').join("")+'</datalist>', [back, [t.addIt, async e => {
+      '<datalist id="add-rooms">'+rooms.map(r => '<option value="'+esc(r)+'">').join("")+'</datalist>', [back, [t.addIt, async () => {
       const name = $("#add-name").value.trim(), room = $("#add-room").value.trim();
       if (!name){ $("#add-name").focus(); return fail({ message: T.nameRequired }); }
-      e.target.disabled = true;
       let id = "d1";
       for (let i = 1; known.some(k => k.id === id); i++) id = "d" + (i + 1);
-      try { await api.put(DISPLAYS + "?actor=manual", [...known.map(displayEntry), { id, name, room, host: d.host }]); } catch(x){ e.target.disabled = false; return fail(x); }
-      done(t.doneTitle(name), t.doneText.display);
+      const list = [...known.map(displayEntry), { id, name, room, host: d.host }];
+      if (await run(() => api.put(DISPLAYS + "?actor=manual", list))) done(t.doneTitle(name), t.doneText.display);
     }, "btn--primary"]]);
   }
 

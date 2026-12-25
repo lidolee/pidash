@@ -25,6 +25,10 @@ async function list(){
   $("screens-paired").innerHTML = names.map(n => '<div class="start__row"><span class="list__icon">'+LI.tv+'</span><span class="start__what" dir="auto">'+esc(n)+
     '<small>'+esc(S.paired)+'</small></span></div>').join("");
   $("screens-paired").hidden = !names.length;
+  // One is paired already, usually the one on the device itself: this is about another one.
+  $("screens-title").textContent = names.length ? S.titleMore : S.title;
+  $("screens-lead").hidden = !!names.length;
+  $("screens-another").hidden = !names.length;
   // One primary button: first "pair", then "Next".
   $("screen-pair").classList.toggle("btn--primary", !names.length);
   $("screen-pair").textContent = names.length ? S.more : T.prof.pairScreen;

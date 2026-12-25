@@ -1,5 +1,7 @@
 //! Control commands: validate, translate into MDC bytes and run.
 
+use std::time::Duration;
+
 use super::session::{target_lock, Session, Target, Timeouts};
 use super::{cmd, es_name, MdcError, ES_DEFAULT_LEVEL, SOURCES};
 
@@ -137,17 +139,9 @@ pub fn apply_with(t: &Target, c: Command, to: &Timeouts) -> Result<Outcome, MdcE
             s.set_read_timeout(to.source_set)?;
             match s.call(command, &[data]) {
                 Ok(_) => {}
-                Err(MdcError::Timeout(m)) => {
+                Err(MdcError::Timeout(late)) => {
                     drop(s);
-                    let mut s2 = Session::connect(t, to.io)?;
-                    let now = s2.call(cmd::INPUT_SOURCE, &[])?.data.first().copied();
-                    if now != Some(code) {
-                        return Err(MdcError::Timeout(format!(
-                            "{m}; source reads back as {}",
-                            now.map(|c| format!("0x{c:02X}"))
-                                .unwrap_or_else(|| "nothing".into())
-                        )));
-                    }
+                    confirm_source(t, code, to.io, late)?;
                 }
                 Err(e) => return Err(e),
             }
@@ -163,10 +157,26 @@ pub fn apply_with(t: &Target, c: Command, to: &Timeouts) -> Result<Outcome, MdcE
     Ok(out)
 }
 
+/// Reads the source back after a change whose answer did not come (`late`). The command is already
+/// out: if reading back fails too, its result is unknown, which is not the same as not sent.
+fn confirm_source(t: &Target, code: u8, io: Duration, late: String) -> Result<(), MdcError> {
+    let read = Session::connect(t, io).and_then(|mut s| s.call(cmd::INPUT_SOURCE, &[]));
+    let Ok(answer) = read else {
+        return Err(MdcError::Timeout(late));
+    };
+    let now = answer.data.first().copied();
+    if now == Some(code) {
+        return Ok(());
+    }
+    let now = now.map_or_else(|| "nothing".into(), |c| format!("0x{c:02X}"));
+    Err(MdcError::Timeout(format!(
+        "{late}; source reads back as {now}"
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
-    use std::time::Duration;
 
     use parking_lot::Mutex;
     use serde_json::json;
@@ -228,8 +238,8 @@ mod tests {
     }
 
     /// Fake for the slow source change: the 1st connection never answers the SET (read
-    /// timeout), the 2nd answers GET INPUT_SOURCE with `now`.
-    fn slow_source_fake(now: u8) -> (u16, std::sync::Arc<Mutex<Vec<Vec<u8>>>>) {
+    /// timeout), the 2nd answers GET INPUT_SOURCE with `ack` (`A` or `N`) and `now`.
+    fn slow_source_fake(ack: u8, now: u8) -> (u16, std::sync::Arc<Mutex<Vec<Vec<u8>>>>) {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let frames: std::sync::Arc<Mutex<Vec<Vec<u8>>>> = Default::default();
@@ -253,7 +263,7 @@ mod tests {
             let (mut b, _) = l.accept().unwrap();
             if let Some(f) = read_frame(&mut b) {
                 rec.lock().push(f);
-                let mut r = vec![0xAA, 0xFF, 0x00, 0x03, b'A', cmd::INPUT_SOURCE, now];
+                let mut r = vec![0xAA, 0xFF, 0x00, 0x03, ack, cmd::INPUT_SOURCE, now];
                 r.push(checksum(&r[1..]));
                 let _ = b.write_all(&r);
             }
@@ -271,7 +281,7 @@ mod tests {
 
     #[test]
     fn slow_source_switch_is_confirmed_by_readback() {
-        let (port, frames) = slow_source_fake(0x21);
+        let (port, frames) = slow_source_fake(b'A', 0x21);
         let out = apply_with(&local(port), Command::Source(0x21), &short_timeouts());
         assert_eq!(out, Ok(Outcome::default()));
         assert_eq!(
@@ -285,8 +295,32 @@ mod tests {
 
     #[test]
     fn slow_source_switch_with_wrong_readback_is_a_timeout() {
-        let (port, _) = slow_source_fake(0x25);
+        let (port, _) = slow_source_fake(b'A', 0x25);
         let out = apply_with(&local(port), Command::Source(0x21), &short_timeouts());
         assert!(matches!(out, Err(MdcError::Timeout(_))), "{out:?}");
+    }
+
+    /// The display got the command, so it may have switched, whatever becomes of the read-back.
+    #[test]
+    fn slow_source_switch_without_readback_may_have_worked() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let display = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            drop(l);
+            let mut got = Vec::new();
+            s.read_to_end(&mut got).unwrap();
+            got
+        });
+        let gone = apply_with(&local(port), Command::Source(0x21), &short_timeouts());
+        assert_eq!(gone, Err(MdcError::Timeout("no answer".into())));
+        assert_eq!(
+            display.join().unwrap(),
+            [0xAA, 0x14, 0x00, 0x01, 0x21, 0x36]
+        );
+
+        let (port, _) = slow_source_fake(b'N', 0x00);
+        let refused = apply_with(&local(port), Command::Source(0x21), &short_timeouts());
+        assert_eq!(refused, Err(MdcError::Timeout("no answer".into())));
     }
 }

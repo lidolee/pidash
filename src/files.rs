@@ -7,7 +7,9 @@ use std::path::Path;
 /// temporary file next to it, fsync, `rename`, fsync of the directory. An existing file keeps
 /// its permissions; new files get `mode`. If the content is already there, nothing is written.
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    // One write at a time: two for the same file would share the temporary one.
+    static WRITING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _turn = WRITING.lock();
     if std::fs::read(path).is_ok_and(|old| old == bytes) {
         return Ok(());
     }
@@ -17,23 +19,31 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()>
     }
     let tmp = sibling(path, ".tmp");
     let _ = std::fs::remove_file(&tmp);
+    let done = write_beside(&tmp, path, bytes, mode).and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done?;
+    if let Some(dir) = dir {
+        sync_dir(dir);
+    }
+    Ok(())
+}
+
+/// Writes `bytes` to the new file `tmp`, with the permissions of `path` if that exists.
+fn write_beside(tmp: &Path, path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(mode)
-        .open(&tmp)?;
+        .open(tmp)?;
     f.write_all(bytes)?;
     if let Ok(old) = std::fs::metadata(path) {
         // FAT (boot partition) has no permissions: this fails there without consequences.
         let _ = f.set_permissions(std::fs::Permissions::from_mode(old.permissions().mode()));
     }
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, path)?;
-    if let Some(dir) = dir {
-        sync_dir(dir);
-    }
-    Ok(())
+    f.sync_all()
 }
 
 /// Creates an empty file that only the service may read.
@@ -67,6 +77,13 @@ pub fn sibling(path: &Path, suffix: &str) -> std::path::PathBuf {
     s.into()
 }
 
+/// The directory a file is in. `parent()` alone is empty for a bare file name, and no call finds
+/// a directory by that name.
+pub fn dir_of(file: &Path) -> &Path {
+    let dir = file.parent().filter(|d| !d.as_os_str().is_empty());
+    dir.unwrap_or(Path::new("."))
+}
+
 /// fsync of a directory, so that a `rename` in it survives a power loss. Best effort: some
 /// file systems do not support it.
 pub fn sync_dir(dir: &Path) {
@@ -78,6 +95,13 @@ pub fn sync_dir(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bare_file_name_is_in_the_current_directory() {
+        assert_eq!(dir_of(Path::new("broker.db")), Path::new("."));
+        assert_eq!(dir_of(Path::new("data/broker.db")), Path::new("data"));
+        assert_eq!(dir_of(Path::new("/broker.db")), Path::new("/"));
+    }
 
     #[test]
     fn write_atomic_keeps_permissions_and_leaves_nothing_behind() {
@@ -101,5 +125,25 @@ mod tests {
         write_atomic(&p, b"three", 0o600).unwrap();
         assert_ne!(inode(&p), before);
         drop(keep);
+    }
+
+    #[test]
+    fn writes_of_the_same_file_at_once_all_succeed() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("x.txt");
+        let text = |n: usize| n.to_string().repeat(50_000);
+        std::thread::scope(|s| {
+            for n in 0..8 {
+                let (p, text) = (&p, text(n));
+                s.spawn(move || write_atomic(p, text.as_bytes(), 0o600).unwrap());
+            }
+        });
+        let left = std::fs::read_to_string(&p).unwrap();
+        assert!((0..8).any(|n| left == text(n)), "one of them, whole");
+        // What cannot be put in place leaves nothing behind.
+        let taken = dir.path().join("folder");
+        std::fs::create_dir_all(taken.join("full")).unwrap();
+        write_atomic(&taken, b"x", 0o600).unwrap_err();
+        assert!(!sibling(&taken, ".tmp").exists());
     }
 }

@@ -1,12 +1,12 @@
 // The row of tabs (tabs.js) on its own, and on the pages that use it: Devices and Player.
 import { Doc, loadApp } from "./dom.ts";
-import { eq, flush, setGlobals } from "./fakes.ts";
+import { eq, setGlobals, settle } from "./fakes.ts";
 
 const doc = new Doc();
 const loc = { pathname: "/devices", hash: "" };
 const listeners: Record<string, (() => void)[]> = {};
 const answers: Record<string, unknown> = {};
-let gets: string[] = [];
+let gets: string[] = [], held: Promise<unknown> | null = null;   // held: the lamps answer after it
 setGlobals({
   document: doc,
   location: loc,
@@ -19,15 +19,15 @@ setGlobals({
   clearTimeout() {},
   setInterval: () => 0,
   clearInterval() {},
-  fetch: (url: string) => {
+  fetch: async (url: string) => {
     gets.push(url.split("?")[0]);
-    return Promise.resolve(new Response(JSON.stringify(answers[url.split("?")[0]] ?? [])));
+    if (held && url.includes("/lights/")) await held;
+    return new Response(JSON.stringify(answers[url.split("?")[0]] ?? []));
   },
 });
 loadApp(doc, "/devices");
 const JS = "../../web/settings/js/";
 const { createTabs, tabInAddress } = await import(JS + "tabs.js");
-const settle = async () => { for (let i = 0; i < 8; i++) await flush(); };
 const all = (s: string) => doc.querySelectorAll(s);
 const chosen = (bar: string) => all(bar + " [data-tab]").filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.dataset.tab);
 const $ = (id: string) => doc.getElementById(id)!;
@@ -119,6 +119,20 @@ Deno.test("devices page: a tab per kind there is, and only the visible one asks 
   page.show();
   await settle();
   eq([chosen("#device-tabs"), $("displays-box").hidden], [["displays"], false], "the old address of the section");
+});
+
+Deno.test("devices page: a tab tapped while a device still answers stays chosen", async () => {
+  const page = await import(JS + "pages/devices.js");
+  let arrive = () => {};
+  held = new Promise<void>((r) => arrive = r);
+  Object.assign(loc, { pathname: "/devices", hash: "#desk" });
+  page.show();
+  await settle();
+  all("#device-tabs [data-tab=displays]")[0].click();
+  arrive();
+  await settle();
+  held = null;
+  eq([chosen("#device-tabs"), $("displays-box").hidden, loc.hash], [["displays"], false, "#displays"]);
 });
 
 Deno.test("player page: playlists first, and the old address of Live TV opens its tab", async () => {

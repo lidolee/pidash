@@ -57,9 +57,8 @@ export async function setAmbient(patch, what){
   return r.ok;
 }
 
-// Optimistic changes drop running poll requests that would bring back the old state (sequence
-// guard in api.getLatest).
-export function cancelPolls(){ api.cancel("nowplaying"); api.cancel("ambient"); api.cancel("playlists"); }
+/** Requests whose late answer would bring back the state from before a command (optimistic.js). */
+export const PLAYER_POLLS = ["nowplaying", "ambient", "playlists"];
 // Reflect the shuffle and loop state onto the transport buttons.
 export function syncToggles(){
   // Shuffle and repeat make no sense for a station: disable them.

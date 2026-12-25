@@ -17,7 +17,7 @@ use url::Url;
 use super::accounts::{Access, Grant, Provider};
 use super::feeds::{changed, Known, Listed, Round};
 use super::fetch::{self, Error, Reply};
-use super::google::api::{clean, day_start, is_color, sane, short_uid};
+use super::google::api::{clean, day_start, days_later, is_color, sane, short_uid};
 use super::zones::zone;
 use super::{Ctx, Ev, BUSY, KEEP};
 use axum::http::StatusCode;
@@ -570,13 +570,16 @@ fn event(i: Item, tz: Tz) -> Option<Ev> {
     };
     let start = at(i.start?)?;
     let end = i.end.and_then(at).unwrap_or(start);
-    let least = TimeDelta::days(i64::from(i.is_all_day));
+    let least = match i.is_all_day {
+        true => days_later(start, 1, tz)?,
+        false => start,
+    };
     let private = matches!(i.sensitivity.as_deref(), Some("private" | "confidential"));
     let title = i.subject.map(|s| clean(&s)).filter(|s| !s.is_empty());
     let untitled = if private { BUSY } else { "(no title)" };
     Some(Ev {
         start,
-        end: end.max(start + least),
+        end: end.max(least),
         summary: title.unwrap_or_else(|| untitled.into()),
         all_day: i.is_all_day,
         uid: short_uid(&i.i_cal_u_id.unwrap_or_default()),

@@ -62,7 +62,7 @@ if rpm -q pidash-youtube || rpm -q pidash-ytdlp; then exit 1; fi
 ff="$(sed -n 's/^Environment=PIDASH_FFMPEG=//p' /usr/lib/systemd/system/pidash.service)/ffmpeg"
 "$ff" -hide_banner -version | head -1
 "$ff" -v error -f lavfi -i "sine=frequency=440:duration=1" -c:a libmp3lame /tmp/radio.mp3
-test "$("$ff" -v error -i /tmp/radio.mp3 -f f32le -ar 48000 -ac 2 - | wc -c)" -gt 300000 && echo "decodes mp3 without pidash-ytdlp"
+test "$("$ff" -v error -i /tmp/radio.mp3 -f f32le -ar 48000 -ac 2 - | wc -c)" -gt 300000; echo "decodes mp3 without pidash-ytdlp"
 rm /tmp/radio.mp3
 cat /etc/yum.repos.d/pidash.repo; dnf -q repolist --enabled | grep '^pidash '
 # pidash-screen needs cage and chromium from EPEL (and EPEL needs CRB).
@@ -70,7 +70,7 @@ bash /work/.github/scripts/dnf.sh -y install epel-release >/dev/null
 bash /work/.github/scripts/dnf.sh -y --enablerepo=crb install $(find /root/rpmbuild/RPMS -name "*.rpm") >/dev/null
 echo "installed pidash binary:"; command -v pidash; ls -l /usr/bin/pidash; file /usr/bin/pidash
 echo "appliance user:"; id pidash
-echo "system unit:"; test -f /usr/lib/systemd/system/pidash.service && echo OK
+echo "system unit:"; test -f /usr/lib/systemd/system/pidash.service; echo OK
 echo "user units:"; ls -1 /usr/lib/systemd/user/ | grep -E "geb-|dirigera"
 echo "tmpfiles:"; cat /usr/lib/tmpfiles.d/pidash-snapaudio.conf
 echo "config:"; ls -l /usr/share/pidash/pidash.toml.example /etc/pidash/audio.conf; test ! -e /etc/pidash/pidash.toml || ls -l /etc/pidash/pidash.toml
@@ -99,21 +99,43 @@ echo "$(cat yt-dlp.sha256)  /usr/libexec/pidash/bin/yt-dlp" | sha256sum -c -
 echo "  real mp3 conversion (lavfi sine -> libmp3lame, checked with ffprobe):"
 /usr/libexec/pidash/bin/ffmpeg -hide_banner -nostdin -f lavfi -i "sine=frequency=440:duration=1" -c:a libmp3lame -q:a 5 /tmp/pidash-ff-test.mp3
 codec=$(/usr/libexec/pidash/bin/ffprobe -hide_banner -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 /tmp/pidash-ff-test.mp3)
-test "$codec" = "mp3" && echo "    -> valid mp3 (ffprobe: codec=$codec)"
+test "$codec" = "mp3"; echo "    -> valid mp3 (ffprobe: codec=$codec)"
 rm -f /tmp/pidash-ff-test.mp3
 echo "Pi-specific file only on the Pi (watchdog):"
 if [ "$(uname -m)" = aarch64 ]; then test -f /usr/lib/systemd/system.conf.d/50-pidash-watchdog.conf
-else test ! -e /usr/lib/systemd/system.conf.d/50-pidash-watchdog.conf; fi && echo OK
+else test ! -e /usr/lib/systemd/system.conf.d/50-pidash-watchdog.conf; fi; echo OK
 echo "drop-in sets no values:"
 if grep -vE "^(#|$|\[Service\]$)" /etc/systemd/system/pidash.service.d/20-hosts.conf; then exit 1; fi
-echo "units:"; systemd-analyze verify --man=no /usr/lib/systemd/system/pidash{,-update,-plugins,-screen,-screen-chrome}.service
-echo "mDNS entry:"; python3 -c "import xml.dom.minidom as m; m.parse(\"/etc/avahi/services/pidash.service\")" && echo OK
+echo "units:"
+{
+  systemd-analyze verify --man=no /usr/lib/systemd/system/pidash*.{service,path,timer}
+  XDG_RUNTIME_DIR=/tmp systemd-analyze verify --man=no --user /usr/lib/systemd/user/{geb-,pidash-,dirigera-}*.service
+} 2>&1 | tee /tmp/units.log
+# systemd only warns about a line it does not know and ignores it, also one of the sandbox.
+if grep -E '/(pidash|geb-|dirigera-)[^ ]*:[0-9]+: ' /tmp/units.log; then exit 1; fi; echo OK
+echo "mDNS entry:"; python3 -c "import xml.dom.minidom as m; m.parse(\"/etc/avahi/services/pidash.service\")"; echo OK
 echo "pidash starts and responds:"
 PIDASH_DB=/tmp/pidash-start/broker.db PIDASH_CONFIG=/tmp/pidash-start/pidash.toml \
   bash -c 'mkdir -p /tmp/pidash-start; cd /tmp/pidash-start; exec pidash' >/tmp/pidash-start.log 2>&1 &
 for _ in $(seq 30); do curl -fsS http://127.0.0.1/healthz && break; sleep 1; done || true
 curl -fsS -o /dev/null http://127.0.0.1/healthz || { cat /tmp/pidash-start.log; exit 1; }
-kill %1
+kill %1; wait %1 || true
+echo "login-reset under sudo runs as the user pidash and follows no link that this user placed:"
+install -o pidash -g pidash -m 0600 /tmp/pidash-start/broker.db /var/lib/pidash/broker.db
+setpriv --reuid=pidash --regid=pidash --init-groups ln -s /etc/made-by-root /var/lib/pidash/forget-hubs
+# It reports an error, because the link cannot be the request to the helper.
+if (cd / && pidash login-reset); then exit 1; fi
+test ! -e /etc/made-by-root
+test -z "$(find /var/lib/pidash -user root)"; echo OK
+echo "every directory of the packages belongs to a package:"
+rpm -qa 'pidash*' | xargs rpm -ql | grep '^/' | while read -r f; do
+  while f="$(dirname "$f")"; [ "$f" != / ]; do echo "$f"; done
+done | sort -u | { while read -r d; do rpm -qf "$d" >/dev/null || echo "nobody owns $d"; done; } >/tmp/unowned
+cat /tmp/unowned; test ! -s /tmp/unowned; echo OK
+echo "after the removal the user manager of pidash no longer starts at boot:"
+test -e /var/lib/systemd/linger/pidash
+dnf -q -y remove pidash >/dev/null
+test ! -e /var/lib/systemd/linger/pidash; echo OK
 echo "::endgroup::"
 
 echo "::group::Collect artifacts"

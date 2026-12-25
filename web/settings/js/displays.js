@@ -18,6 +18,7 @@ import { displayEntry, loadDevices } from "./devices-state.js";
 import { openModal } from "./modal.js";
 import { listIcon } from "./icons.js";
 import { setListHtml } from "./limit.js";
+import { showThenSend } from "./optimistic.js";
 
 const MONITOR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21,16H3V4H21M21,2H3C1.89,2 1,2.89 1,4V16A2,2 0 0,0 3,18H10V20H8V22H16V20H14V18H21A2,2 0 0,0 23,16V4C23,2.89 22.1,2 21,2Z"/></svg>';
 const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"/></svg>';
@@ -71,7 +72,7 @@ function slider(d, action, label, val){
     '<label class="dev-sl__lbl" for="'+esc(id)+'">'+esc(label)+'</label>'+
     '<input type="range" class="st-range disp-range" id="'+esc(id)+'" min="0" max="100" step="1" value="'+v+'" style="--fill:'+v+'%"'+
       ' data-disp-id="'+esc(d.id)+'" data-disp-action="'+action+'"'+(Number.isFinite(val) ? '' : ' disabled')+'>'+
-    '<span class="dev-sl__val" data-disp-val="'+esc(id)+'">'+(Number.isFinite(val) ? v + "%" : "–")+'</span>'+
+    '<span class="dev-sl__val" data-disp-val="'+esc(id)+'">'+(Number.isFinite(val) ? T.percent(v) : "–")+'</span>'+
   '</div>';
 }
 function toggle(d, action, label, on, disabled){
@@ -183,7 +184,7 @@ function render(){
           ' aria-expanded="'+(!groupCollapsed)+'" aria-controls="disp-group-body" title="'+esc(T.disp.toggleGroup)+'">'+
           listIcon(MONITOR)+'<span class="list__name">'+esc(T.disp.group)+'</span>'+
           '<span class="list__badge">'+list.length+'</span>'+
-          '<span class="list__state pending">'+esc(T.dev.onCount(onCount))+'</span>'+
+          '<span class="list__state pending">'+esc(T.disp.onCount(onCount))+'</span>'+
         '</div>'+
         '<div class="tracks" id="disp-group-body"'+(groupCollapsed ? ' hidden' : '')+'>'+list.map(rowHtml).join("")+'</div>'+
       '</div>'
@@ -221,30 +222,25 @@ function startBoot(id){
   for (const ms of BOOT_RELOADS) setTimeout(() => { box()._html = null; loadDisplays(); }, ms);
 }
 
-/** Optimistic change of the local status. */
-function applyLocal(s, action, value){
-  if (action === "energy_saving"){
-    s.energy_saving = value ? (esOn(s) ? s.energy_saving : "medium") : "off";
-    return;
-  }
+/** The fields of the status a command changes. */
+function changeOf(s, action, value){
+  if (action === "energy_saving") return { energy_saving: value ? (esOn(s) ? s.energy_saving : "medium") : "off" };
   // Brightness and backlight override energy saving (the server switches it off).
-  if ((action === "brightness" || action === "backlight") && esOn(s)) s.energy_saving = "off";
-  s[action] = value;
+  const frees = (action === "brightness" || action === "backlight") && esOn(s);
+  return { [action]: value, ...frees ? { energy_saving: "off" } : {} };
 }
 
 async function send(id, action, value){
   const d = list.find(x => x.id === id);
   if (!d || !d.status) return;
   const s = d.status;
-  const before = { ...s };
-  applyLocal(s, action, value);
-  render();
-  const r = await api.mutate(T.what.display, "POST", "/api/v1/displays/"+encodeURIComponent(id)+"?actor=manual", { action, value });
-  api.cancel("displays");   // a request from before would bring back the old state
-  if (!r.ok){
-    for (const k of Object.keys(s)) delete s[k];
-    Object.assign(s, before);   // revert on error
-  } else {
+  let r;
+  await showThenSend([[s, changeOf(s, action, value)]], { paint: render, send: async () => {
+    r = await api.mutate(T.what.display, "POST", "/api/v1/displays/"+encodeURIComponent(id)+"?actor=manual", { action, value });
+    api.cancel("displays");   // a request from before would bring back the old state
+    return r.ok;
+  } });
+  if (r.ok){
     if (r.data && typeof r.data.energy_saving === "string") s.energy_saving = r.data.energy_saving;
     if (action === "power") d.alert = null;   // the server clears the notice too
     if (action === "power" && value === true) startBoot(id);
@@ -304,7 +300,7 @@ export function initDisplays(){
     const t = e.target;
     if (!t || !t.classList || !t.classList.contains("disp-range")) return;
     const lbl = document.querySelector('[data-disp-val="'+ytSel(t.id)+'"]');
-    if (lbl) lbl.textContent = Math.round(+t.value) + "%";
+    if (lbl) lbl.textContent = T.percent(Math.round(+t.value));
     fillRange(t);
   });
   document.addEventListener("keydown", (e)=>{

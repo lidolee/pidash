@@ -1,5 +1,7 @@
 //! Tracks: reads, upsert, favorites, order and atomic playlist sync.
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -200,7 +202,7 @@ pub fn try_favorite_tracks(db: &Db) -> DbResult<Vec<(String, Track)>> {
     let rows: Vec<(String, Track)> = stmt
         .query_map([], |r| Ok((r.get::<_, String>("pl")?, row_to_track(r)?)))?
         .collect::<Result<_, _>>()?;
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     Ok(rows
         .into_iter()
         .filter(|(_, t)| seen.insert(t.yt_id.clone()))
@@ -241,16 +243,6 @@ fn set_track_order_on(conn: &Connection, playlist_id: &str, order: &[String]) ->
     Ok(())
 }
 
-/// Highest explicitly set `position` of a collection, or `-1` if none is set. New tracks are
-/// appended at `max+1`.
-fn max_position_on(conn: &Connection, playlist_id: &str) -> DbResult<i64> {
-    conn.query_row(
-        "SELECT COALESCE(MAX(position), -1) FROM tracks WHERE playlist_id=?1",
-        params![playlist_id],
-        |r| r.get(0),
-    )
-}
-
 /// Sets only the title of a track, leaving file, duration and position alone: the placeholder
 /// starts with the quick flat-listing title, and oEmbed refines it after the download.
 pub fn try_set_track_title(db: &Db, playlist_id: &str, yt_id: &str, title: &str) -> DbResult<()> {
@@ -271,76 +263,86 @@ pub struct PlaceholderTrack {
     pub duration: Option<i64>,
 }
 
-/// Atomic sync step for playlist imports: delete old tracks if requested (`replace`), close
-/// gaps in the existing order (0..n-1), append all missing entries as placeholders (`file=''`)
-/// at the end, all in one transaction. If anything fails, the old state remains.
+/// Atomic sync step for playlist imports, all in one transaction: with `replace` drop the tracks
+/// that are not in `entries`, append the missing ones as placeholders (`file=''`), and write a
+/// dense order (0..n-1). `replace` takes the order from `entries`; otherwise the existing tracks
+/// keep theirs and the new ones follow at the end. If anything fails, the old state remains.
 ///
 /// Returns the yt_ids added by this run (in input order, without duplicates); only these need
 /// a download.
 ///
-/// Favorites survive a `replace`: rebuilding the collection from its URL does not lose the
-/// mark (tracks no longer in the URL disappear together with it).
+/// Tracks that stay keep their row, and with it file, favorite and history: what is playing goes
+/// on. With `replace` the failed ones among them get new attempts.
 pub fn sync_playlist_tracks(
     db: &Db,
     playlist_id: &str,
     replace: bool,
     entries: &[PlaceholderTrack],
 ) -> DbResult<Vec<String>> {
+    let mut seen = HashSet::new();
+    let entries: Vec<&PlaceholderTrack> = entries
+        .iter()
+        .filter(|e| seen.insert(e.yt_id.as_str()))
+        .collect();
     let mut conn = db.lock();
     let tx = conn.transaction()?;
-    let mut favorites: Vec<String> = Vec::new();
     if replace {
-        {
-            let mut stmt =
-                tx.prepare("SELECT yt_id FROM tracks WHERE playlist_id=?1 AND favorite<>0")?;
-            let rows = stmt.query_map(params![playlist_id], |r| r.get::<_, String>(0))?;
-            favorites = rows.collect::<Result<_, _>>()?;
-        }
-        tx.execute(
-            "DELETE FROM tracks WHERE playlist_id=?1",
-            params![playlist_id],
-        )?;
+        drop_tracks_except(&tx, playlist_id, &seen)?;
+        retry_failed_on(&tx, playlist_id)?;
     }
-    // Close gaps in the existing order so that new tracks always end up at the bottom (a
-    // finite `position` sorts before NULL).
     let existing: Vec<String> = tracks_for_on(&tx, playlist_id)?
         .into_iter()
         .map(|t| t.yt_id)
         .collect();
-    set_track_order_on(&tx, playlist_id, &existing)?;
-    let known: std::collections::HashSet<&str> = existing.iter().map(String::as_str).collect();
-    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    let mut next_pos = max_position_on(&tx, playlist_id)? + 1;
+    let known: HashSet<&str> = existing.iter().map(String::as_str).collect();
     let mut fresh = Vec::new();
-    for e in entries {
-        if known.contains(e.yt_id.as_str()) || !seen.insert(e.yt_id.as_str()) {
+    for e in &entries {
+        if known.contains(e.yt_id.as_str()) {
+            fill_gaps_on(&tx, playlist_id, e)?;
             continue;
         }
-        upsert_track_on(
-            &tx,
-            playlist_id,
-            &e.yt_id,
-            e.title.as_deref(),
-            "",
-            0,
-            e.duration,
-        )?;
-        tx.execute(
-            "UPDATE tracks SET position=?3 WHERE playlist_id=?1 AND yt_id=?2",
-            params![playlist_id, e.yt_id, next_pos],
-        )?;
-        next_pos += 1;
+        let title = e.title.as_deref();
+        upsert_track_on(&tx, playlist_id, &e.yt_id, title, "", 0, e.duration)?;
         fresh.push(e.yt_id.clone());
     }
-    if !favorites.is_empty() {
-        let mut stmt =
-            tx.prepare("UPDATE tracks SET favorite=1 WHERE playlist_id=?1 AND yt_id=?2")?;
-        for yt_id in &favorites {
-            stmt.execute(params![playlist_id, yt_id])?;
-        }
-    }
+    let order: Vec<String> = if replace {
+        entries.iter().map(|e| e.yt_id.clone()).collect()
+    } else {
+        existing.iter().chain(&fresh).cloned().collect()
+    };
+    set_track_order_on(&tx, playlist_id, &order)?;
     tx.commit()?;
     Ok(fresh)
+}
+
+fn drop_tracks_except(conn: &Connection, playlist_id: &str, keep: &HashSet<&str>) -> DbResult<()> {
+    let mut delete = conn.prepare("DELETE FROM tracks WHERE playlist_id=?1 AND yt_id=?2")?;
+    for t in tracks_for_on(conn, playlist_id)? {
+        if !keep.contains(t.yt_id.as_str()) {
+            delete.execute(params![playlist_id, t.yt_id])?;
+        }
+    }
+    Ok(())
+}
+
+fn retry_failed_on(conn: &Connection, playlist_id: &str) -> DbResult<()> {
+    conn.execute(
+        "UPDATE tracks SET dl_error=NULL, dl_attempts=0 \
+         WHERE playlist_id=?1 AND file='' AND (dl_error IS NOT NULL OR dl_attempts<>0)",
+        params![playlist_id],
+    )?;
+    Ok(())
+}
+
+/// Title and duration of the listing for a track that has none yet (from a text file).
+fn fill_gaps_on(conn: &Connection, playlist_id: &str, e: &PlaceholderTrack) -> DbResult<()> {
+    conn.execute(
+        "UPDATE tracks SET title=COALESCE(title,?3), duration=COALESCE(duration,?4) \
+         WHERE playlist_id=?1 AND yt_id=?2 \
+           AND (title IS NULL AND ?3 IS NOT NULL OR duration IS NULL AND ?4 IS NOT NULL)",
+        params![playlist_id, e.yt_id, e.title, e.duration],
+    )?;
+    Ok(())
 }
 
 /// Removes a single track from a collection. `Ok(true)` only if it existed.
@@ -363,7 +365,13 @@ mod tests {
         try_set_track_order(db, p, order).unwrap()
     }
     fn max_position(db: &Db, p: &str) -> i64 {
-        max_position_on(&db.lock(), p).unwrap()
+        db.lock()
+            .query_row(
+                "SELECT MAX(position) FROM tracks WHERE playlist_id=?1",
+                params![p],
+                |r| r.get(0),
+            )
+            .unwrap()
     }
     fn set_track_position(db: &Db, p: &str, yt: &str, pos: i64) {
         db.lock()
@@ -584,6 +592,45 @@ mod tests {
         assert_eq!(t[1].file, "a.mp3");
         assert_eq!(t[2].file, "");
         assert_eq!(t[2].title.as_deref(), Some("C"));
+    }
+
+    /// Songs that stay keep file, statistics and mark, so playback goes on; the order and the
+    /// missing titles come from the listing, and what had failed is tried again.
+    #[test]
+    fn replace_sync_keeps_the_rows_of_songs_that_stay() {
+        let db = mem();
+        insert_playlist(&db, "p", "P", "u");
+        upsert_track(&db, "p", "a", Some("Real A"), "a.mp3", 7, Some(9));
+        upsert_track(&db, "p", "b", None, "", 0, None);
+        upsert_track(&db, "p", "gone", None, "gone.mp3", 1, None);
+        for _ in 0..MAX_DOWNLOAD_ATTEMPTS {
+            crate::db::try_record_download_failure(&db, "b", "broken").unwrap();
+        }
+        db.lock()
+            .execute("UPDATE tracks SET last_played=42 WHERE yt_id='a'", [])
+            .unwrap();
+        let fresh = sync_playlist_tracks(&db, "p", true, &[ph("b"), ph("c"), ph("a")]).unwrap();
+        assert_eq!(fresh, ["c"], "only the new one needs a download");
+        let t = try_tracks_for(&db, "p").unwrap();
+        let ids: Vec<&str> = t.iter().map(|t| t.yt_id.as_str()).collect();
+        assert_eq!(ids, ["b", "c", "a"]);
+        let a = &t[2];
+        assert_eq!(
+            (a.file.as_str(), a.bytes, a.duration),
+            ("a.mp3", 7, Some(9))
+        );
+        assert_eq!(a.title.as_deref(), Some("Real A"));
+        assert_eq!(
+            (t[0].title.as_deref(), t[0].dl_error.as_deref()),
+            (Some("B"), None)
+        );
+        let last: i64 = db
+            .lock()
+            .query_row("SELECT last_played FROM tracks WHERE yt_id='a'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(last, 42);
     }
 
     #[test]
