@@ -90,14 +90,88 @@ export function toHash(loaded){
 }
 
 /** Section `id` is loading its first list; until then settings.css hides everything below it
- *  ([data-loading]), which would otherwise visibly slide down. After 1 s at the latest it appears
- *  anyway. Only the newest load of a section counts: a newer one aborts the one before (api.js,
- *  getLatest), which ends at once and with nothing on the page. */
-const newest = new Map();   // id -> the load that reveals it
-export function revealAfter(id, loaded){
+ *  ([data-loading]), which would otherwise visibly slide down. After 1 s it appears anyway: a list
+ *  that hangs must not keep the rest of the page away. So that a list which is merely late does
+ *  not push the rest down then, the section keeps the height it had on the last visit until the
+ *  list is there (keepSpace); `more` names further sections the same load fills. Where no height
+ *  is known (first visit, other window) there is no space to keep, and the rest waits for the
+ *  answer as long as the slowest one may take. Only the newest load of a section counts: a newer
+ *  one aborts the one before (api.js, getLatest), which ends at once and with nothing on the page. */
+const REVEAL_MS = 1000;
+/* The slowest answer: a lamp hub that does not react has failed after 4 s (1 s to connect, 3 s to
+   answer: src/lights.rs, src/linesock.rs). */
+const LATE_MS = 5000;
+/* No request is open for longer (api.js, ANSWER_MS): what has not arrived by then does not come. */
+const GONE_MS = 30000;
+const newest = new Map();       // id -> the load that reveals it
+const spaces = new WeakMap();   // section -> the space kept for its first load
+export function revealAfter(id, loaded, ...more){
   const el = $(id);
-  const done = () => { if (newest.get(id) === loaded) el.removeAttribute("data-loading"); };
+  if (el.hasAttribute("data-loading") && !spaces.has(el)) spaces.set(el, keepSpace(id, [el, ...more.map($).filter(Boolean)]));
+  const space = spaces.get(el);
+  const reveal = () => { if (newest.get(id) === loaded) el.removeAttribute("data-loading"); };
+  const done = () => { reveal(); if (space && newest.get(id) === loaded) space.loaded(); };
   newest.set(id, loaded);
-  setTimeout(done, 1000);
+  setTimeout(reveal, space && !space.known ? LATE_MS : REVEAL_MS);
   Promise.resolve(loaded).then(done, done);
+}
+
+/* The heights of the sections on the last visit, per first section of a load:
+   { id: [what they applied to, height, …] } in localStorage. */
+const HEIGHTS = "pd-heights";
+function heights(){
+  try { return JSON.parse(localStorage.getItem(HEIGHTS)) || {}; } catch(_e){ return {}; }
+}
+/** Gives `parts` the heights of the last visit ([data-held]: settings.css keeps an empty one in the
+ *  page) until the load has ended and the first of them, the list, has its content; then the
+ *  heights are remembered for the next visit. A load can end without content: a poll has aborted
+ *  the request of a hub that hangs and asks again, or the load failed and says so nowhere. The
+ *  space then waits for the next answer and is given up without one. */
+function keepSpace(id, parts){
+  const root = document.documentElement, list = parts[0];
+  const fits = [root.clientWidth, root.lang, root.dataset.off].join(" ");   // what a height depends on
+  const last = heights()[id];
+  const known = Array.isArray(last) && last[0] === fits;
+  const empty = parts.map(p => !p.childNodes.length);
+  parts.forEach((p, i) => {
+    p.setAttribute("data-held", p === list ? "list" : "");
+    if (known && last[i + 1] > 0) p.style.minHeight = last[i + 1] + "px";
+  });
+  let loaded = false, filled = !list.offsetWidth;   // a list this household does not have is never filled
+  let over = false;   // once: later loads find lists that someone has opened or expanded
+  const end = () => {
+    over = true;
+    watch.disconnect();
+    for (const p of parts){ p.removeAttribute("data-held"); p.style.minHeight = ""; }
+  };
+  const remember = () => {
+    if (over || !loaded || !filled) return;
+    end();
+    const now = parts.map((p, i) => space(p, empty[i]));
+    if (!now.some(h => h > 0)) return;   // someone has gone to another page meanwhile
+    try { localStorage.setItem(HEIGHTS, JSON.stringify({ ...heights(), [id]: [fits, ...now] })); }
+    catch(_e){ /* storage blocked: every visit is a first one */ }
+  };
+  const watch = new globalThis.MutationObserver(() => { filled = true; remember(); });
+  watch.observe(list, { childList: true, subtree: true, characterData: true });
+  return {
+    known,
+    loaded(){
+      if (loaded) return;
+      loaded = true;
+      remember();
+      if (!over) setTimeout(() => { if (!over) end(); }, GONE_MS);
+    },
+  };
+}
+/** The height `p` has to hold while it loads so that whatever follows stands where it stands now.
+ *  A section that was empty lets no margin through while it is held (settings.css); filled, the
+ *  margin above its title lies outside its box and counts too. */
+function space(p, wasEmpty){
+  const box = p.getBoundingClientRect();
+  if (!wasEmpty || !box.height) return box.height;
+  p.style.display = "flow-root";
+  const top = p.getBoundingClientRect().top;
+  p.style.display = "";
+  return box.bottom - top;
 }

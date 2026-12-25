@@ -204,13 +204,15 @@
   /* While the first list is loading, whatever it is about to push down stays hidden (nav.js,
      revealAfter); the space is already reserved. */
   html:not([data-shown]) #scroll,   /* HTML only half there: showPage (app.html) has not run yet */
-  #sunrise:empty ~ *,#livetv:has([data-wait]) ~ *,[data-loading] > .st-hint,[data-loading] > .st-details,[data-loading] ~ .st-section,[data-loading] ~ .btn,[data-loading] ~ .kpis,.st-section:has(#events:empty) ~ .st-section,
+  #sunrise:empty ~ *,#livetv:has([data-wait]) ~ *,:is([data-loading],[data-held=list]) > :is(.st-hint,.st-details),[data-loading] ~ .st-section,[data-loading] ~ .btn,[data-loading] ~ .kpis,.st-section:has(#events:empty) ~ .st-section,
   body:has(.st-page:not([hidden]) :is([data-loading],[data-wait],#events:empty,#sunrise:empty)) .gh-footer{visibility:hidden}
   [data-loading] ~ .home__side{visibility:hidden}
   .st-section:empty{display:none}
   /* A list that is still loading keeps its place, as a box of no height that no margin passes
-     through: otherwise the title below lends its margin to the page, which jumps up once the list is there. */
-  .st-section[data-loading]:empty{display:flow-root}
+     through: otherwise the title below lends its margin to the page, which jumps up once the list is there.
+     [data-held]: still loading, also after its time when the rest is revealed, with the height of the
+     last visit (nav.js, keepSpace); what stands below the list in its own section (=list) waits for it. */
+  .st-section:is([data-loading],[data-held]):empty{display:flow-root}
   .st-section{position:relative;margin:0 0 var(--sp-6)}   /* containing block for .sr-only: otherwise the scroll area of the body grows */
   .st-section__title{display:flex;align-items:center;gap:var(--sp-3);
     font-size:var(--fs-lg);font-weight:700;color:var(--fg-muted);margin:var(--sp-7) 0 var(--sp-5);scroll-margin-top:120px}
@@ -807,7 +809,7 @@
   .disp-err{color:var(--danger-fg)}
   .disp-warn{color:var(--attention-fg)}
   /* Font selection (appearance.js) */
-  #appearance-language:empty + .st-section > .st-section__title:first-child{margin-top:0}
+  #appearance-language:empty:not([data-held]) + .st-section > .st-section__title:first-child{margin-top:0}
   .font-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:var(--sp-3)}
   .font-card{display:grid;gap:var(--sp-1);align-content:start;min-width:0;padding:var(--sp-3) var(--sp-4);cursor:pointer;line-height:1.5;
     border:1px solid var(--border-default);border-radius:var(--radius);background:var(--canvas-subtle)}

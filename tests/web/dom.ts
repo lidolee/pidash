@@ -133,6 +133,7 @@ export class El {
     // As in the browser, an element removed from the document loses the focus.
     if (this.contains(this.doc.activeElement)) this.doc.activeElement = this.doc.body;
     if (this.parentNode) this.parentNode.childNodes = this.parentNode.childNodes.filter((c) => c !== this);
+    if (this.parentNode) changed(this.parentNode);
     this.parentNode = null;
   }
   insertBefore(c: El, ref: El | string | null) {
@@ -140,6 +141,7 @@ export class El {
     const i = ref == null ? -1 : this.childNodes.indexOf(ref);
     this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, c);
     c.parentNode = this;
+    changed(this);
   }
   appendChild(c: El) {
     this.insertBefore(c, null);
@@ -149,6 +151,7 @@ export class El {
       if (c instanceof El) this.appendChild(c);
       else this.childNodes.push(c);
     }
+    changed(this);
   }
   replaceWith(c: El) {
     this.before(c);
@@ -170,6 +173,7 @@ export class El {
   set textContent(v: string) {
     for (const c of this.children) c.remove();
     this.childNodes = [String(v)];
+    changed(this);
   }
   // Only for `esc()` and comparisons: text is escaped, elements lose their attributes.
   get innerHTML(): string {
@@ -246,6 +250,32 @@ export class El {
     this.fire("click");
   }
 }
+
+/** `MutationObserver` for content (children and text) below the observed elements; like the browser
+ *  it reports after the running script, in a microtask. */
+const observers = new Set<Observer>();
+class Observer {
+  targets: El[] = [];
+  queue: { target: El }[] = [];
+  constructor(public fn: (changes: { target: El }[]) => void) {}
+  observe(target: El) {
+    this.targets.push(target);
+    observers.add(this);
+  }
+  disconnect() {
+    this.targets = [];
+    this.queue = [];
+    observers.delete(this);
+  }
+}
+function changed(target: El) {
+  for (const o of observers) {
+    if (!o.targets.some((t) => t.contains(target))) continue;
+    if (!o.queue.length) queueMicrotask(() => o.queue.length && o.fn(o.queue.splice(0)));
+    o.queue.push({ target });
+  }
+}
+(globalThis as unknown as Record<string, unknown>).MutationObserver = Observer;
 
 export class Doc {
   hidden = false;

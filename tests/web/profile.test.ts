@@ -63,6 +63,17 @@ Deno.test("profile: name; the result from Google is shown and no longer in the a
   eq($("#profile-connections").hasAttribute("data-loading"), false);
 });
 
+Deno.test("account: the page waits for the list of devices below it too", async () => {
+  $("#profile-me").setAttribute("data-loading", "");
+  let listed = () => {};
+  show("/settings/account", new Promise<void>((ok) => listed = ok));
+  await settle();
+  eq([$(".profile-me__name").textContent, $("#profile-me").hasAttribute("data-loading")], ["alex.example", true], "the name is there, the list is not");
+  listed();
+  await settle();
+  eq($("#profile-me").hasAttribute("data-loading"), false);
+});
+
 const text = (s: string) => $(s).textContent;
 Deno.test("connections: name, origin, problem with the last state; those from the file cannot be disconnected", async () => {
   await open();

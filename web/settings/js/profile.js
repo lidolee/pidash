@@ -131,9 +131,10 @@ export function init(){
   if (!isOff("calendar")) initConnections(() => load("/settings/calendars"));
   every(60000, () => { if (!api.pending()) return load(currentPage()); }, () => currentPage() in PAGES);
 }
-export function show(path){
+/** `also`: the load of the list below the account, the connected devices (login.js). */
+export function show(path, also){
   const done = load(path);
-  if (path === "/settings/account") revealAfter("profile-me", done);
+  if (path === "/settings/account") revealAfter("profile-me", Promise.all([done, also]), "sys-login");
   else if (path === "/settings/calendars") revealAfter("profile-connections", done);
   else revealAfter("profile-screens", done);
 }

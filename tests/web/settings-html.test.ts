@@ -7,6 +7,7 @@ import { eq, flush, setGlobals } from "./fakes.ts";
 const doc = new Doc();
 let answer: (url: string) => Promise<Response> = () => new Promise(() => {});
 let timers: (() => void)[] = [];
+let store: Record<string, string> = {};
 const on: Record<string, () => void> = {};
 const entries: string[] = [];
 const loc = { pathname: "/home", hash: "" };
@@ -19,7 +20,7 @@ setGlobals({
   location: loc,
   history: { pushState: (_s: unknown, _t: string, url: string) => (entries.push(url), go(url)) },
   addEventListener: (t: string, fn: () => void) => on[t] = fn,
-  localStorage: { getItem: () => null, setItem() {} },
+  localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => void (store[k] = v) },
   fetch: (url: string) => answer(url),
 });
 const realTimeout = globalThis.setTimeout;
@@ -140,7 +141,7 @@ Deno.test("html: system placeholders have the same tiles and rows as the values"
   eq(names(), before);
 });
 
-Deno.test("html: the section below the loading list appears after loading, after 1 s at the latest", async () => {
+Deno.test("html: the section below the loading list appears after loading, or when the time is up", async () => {
   const pending = () => $("#a").hasAttribute("data-loading");
   setGlobals({ setTimeout: (fn: () => void) => timers.push(fn) });
   try {
@@ -160,6 +161,114 @@ Deno.test("html: the section below the loading list appears after loading, after
     setGlobals({ setTimeout: realTimeout });
   }
   await flush();
+});
+
+/** One visit of a page with the list `#a` above the section `#b`; the load fills both. */
+function visit() {
+  const waits: number[] = [];
+  setGlobals({ setTimeout: (fn: () => void, ms: number) => (waits.push(ms), timers.push(fn)) });
+  timers = [];
+  doc.body.innerHTML = '<div id="a" data-loading><p>Loading</p></div><div id="b"><p>Desk</p></div>';
+  const a = $("#a"), b = $("#b");
+  a.offsetWidth = 380;
+  let arrive = () => {};
+  revealAfter("a", new Promise<void>((ok) => arrive = ok), "b", "off");
+  return {
+    a,
+    waits,
+    state: () => [a.hasAttribute("data-loading"), a.getAttribute("data-held") === "list" && b.getAttribute("data-held") === "", a.style.minHeight ?? "", b.style.minHeight ?? ""],
+    fill(ha: number, hb: number) {
+      a.innerHTML = "<p>List</p>";
+      a.rect.height = ha;
+      b.rect.height = hb;
+    },
+    async end() {
+      arrive();
+      await flush();
+    },
+  };
+}
+const kept = () => JSON.parse(store["pd-heights"] ?? "{}").a?.slice(1);
+
+Deno.test("html: a list that is late fills the space it had on the last visit", async () => {
+  store = {};
+  try {
+    let v = visit();
+    eq([v.waits, v.state()], [[5000], [true, true, "", ""]], "first visit: nothing known, what is below waits for the answer");
+    v.fill(300.5, 120);
+    await v.end();
+    eq([v.state(), kept()], [[false, false, "", ""], [300.5, 120]], "the heights are remembered");
+
+    v = visit();
+    eq([v.waits, v.state()], [[1000], [true, true, "300.5px", "120px"]], "next visit: the space is held");
+    timers[0]();
+    eq(v.state(), [false, true, "300.5px", "120px"], "after 1 s the rest appears, below the held space");
+    v.fill(340, 120);
+    await v.end();
+    eq([v.state(), kept()], [[false, false, "", ""], [340, 120]], "the answer fills it; the new height is remembered");
+  } finally {
+    setGlobals({ setTimeout: realTimeout });
+  }
+});
+
+Deno.test("html: a load that ends with nothing on the page keeps the space for the next answer, and gives it up without one", async () => {
+  store = {};
+  try {
+    let v = visit();
+    v.fill(300, 120);
+    await v.end();
+    v = visit();
+    timers[0]();
+    await v.end(); // a poll has aborted the first request: nothing arrived
+    eq([v.state(), kept(), v.waits], [[false, true, "300px", "120px"], [300, 120], [1000, 30000]], "still held, and the height of 'Loading' is not remembered");
+    v.fill(280, 120);
+    await flush();
+    eq([v.state(), kept()], [[false, false, "", ""], [280, 120]], "released with the list");
+    timers[1]();
+    eq(kept(), [280, 120], "the time that was running changes nothing");
+
+    v = visit();
+    await v.end(); // failed, and nothing says so
+    timers[1]();
+    eq([v.state(), kept()], [[false, false, "", ""], [280, 120]], "given up after 30 s, the heights stay");
+    v.fill(10, 120);
+    await flush();
+    eq(kept(), [280, 120], "a list that arrives after that is not measured");
+  } finally {
+    setGlobals({ setTimeout: realTimeout });
+  }
+});
+
+Deno.test("html: heights from another width, language or set of plugins are not used, and nothing is remembered off the page", async () => {
+  const root = doc.documentElement as El & { clientWidth: number; lang: string };
+  store = {};
+  try {
+    Object.assign(root, { clientWidth: 412, lang: "en" });
+    let v = visit();
+    v.fill(300, 120);
+    await v.end();
+    for (const change of [() => root.clientWidth = 1350, () => root.lang = "de", () => root.dataset.off = "desk"]) {
+      Object.assign(root, { clientWidth: 412, lang: "en" });
+      root.removeAttribute("data-off");
+      eq(visit().waits, [1000], "known");
+      change();
+      v = visit();
+      eq([v.waits, v.state()], [[5000], [true, true, "", ""]], "unknown again");
+    }
+    Object.assign(root, { clientWidth: 412, lang: "en" });
+    root.removeAttribute("data-off");
+    v = visit();
+    v.a.innerHTML = "<p>List</p>"; // someone has gone to another page meanwhile: nothing has a height
+    v.a.rect.height = 0;
+    $("#b").rect.height = 0;
+    await v.end();
+    eq(kept(), [300, 120], "the last heights stay");
+    store["pd-heights"] = "{broken";
+    eq(visit().waits, [5000], "unreadable memory counts as none");
+  } finally {
+    root.removeAttribute("data-off");
+    setGlobals({ setTimeout: realTimeout });
+  }
 });
 
 Deno.test("html: a load that a newer one replaced does not reveal the section", async () => {
@@ -213,4 +322,35 @@ Deno.test("html: whatever hides something while loading reveals it again", () =>
   const js = ["", "pages/"].flatMap((d) => [...Deno.readDirSync(new URL(JS + d, import.meta.url))].filter((f) => f.isFile)
     .map((f) => Deno.readTextFileSync(new URL(JS + d + f.name, import.meta.url)))).join("");
   for (const [, id] of appHtml.matchAll(/ id="([^"]+)"[^>]* data-loading/g)) eq(js.includes(`revealAfter("${id}"`), true, id);
+});
+
+Deno.test("html: an empty section that holds its space stays in the page, and what stands below a list in its section waits for it", () => {
+  const css = Deno.readTextFileSync(new URL("../../web/settings/settings.css", import.meta.url));
+  eq(css.includes(".st-section:is([data-loading],[data-held]):empty{display:flow-root}"), true);
+  eq(css.includes(":is([data-loading],[data-held=list]) > :is(.st-hint,.st-details),"), true);
+});
+
+Deno.test("html: a section that was empty holds the margin above its title too", async () => {
+  store = {};
+  setGlobals({ setTimeout: () => 0 });
+  try {
+    doc.body.innerHTML = '<div id="a" data-loading></div>';
+    const a = $("#a") as El & { rect: { top: number; bottom: number; height: number } };
+    a.offsetWidth = 380;
+    revealAfter("a", Promise.resolve());
+    a.innerHTML = "<h2>Title</h2>";
+    // Filled, the box starts 32 px lower, below the margin of the title; as a box that lets no margin through it starts above it.
+    Object.defineProperty(a, "rect", { get: () => a.style.display === "flow-root" ? { top: 100, bottom: 332, height: 232 } : { top: 132, bottom: 332, height: 200 } });
+    await flush();
+    eq([kept(), a.style.display], [[232], ""]);
+  } finally {
+    setGlobals({ setTimeout: realTimeout });
+  }
+});
+
+Deno.test("html: the load of a page holds the space of every section it fills", () => {
+  const page = (f: string) => Deno.readTextFileSync(new URL(JS + "pages/" + f, import.meta.url));
+  eq(page("devices.js").includes('revealAfter("lamps-box", loaded, "desk-box", "displays-box")'), true, "devices");
+  eq(page("listen.js").includes('revealAfter("lists", loaded, "radio", "tv", "recent")'), true, "listen");
+  for (const id of ["desk-box", "displays-box", "radio", "tv", "recent"]) eq(appHtml.includes(` id="${id}"`), true, id);
 });

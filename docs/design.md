@@ -10,6 +10,9 @@ stylesheet, `web/pages/dashboard/dashboard.css`.
 - Corners have a radius of 4 px.
 - Titles, navigation, player bar and tiles are in the HTML from the start, so nothing jumps while loading.
   `tests/web/settings-html.test.ts` keeps them in line with the modules.
+- A list never pushes what is below it. Until it is there, the rest of the page stays hidden, for 1 s; after that the
+  list keeps the height it had on the last visit, and on a first visit the rest waits for it for up to 5 s
+  (`revealAfter` in `web/settings/js/nav.js`).
 - Capital letters only for field names and tags, set in CSS; the text itself stays normal. No weight above 700.
 - No monospaced font, except for the digits of the setup code on a screen. Numbers are aligned with `font-variant-numeric: tabular-nums`.
 

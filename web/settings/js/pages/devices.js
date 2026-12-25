@@ -31,6 +31,6 @@ export function show(){
     return;
   }
   const loaded = Promise.all([has("lights") && loadLamps(), has("desk") && loadDesk(), has("displays") && loadDisplays()]);
-  revealAfter("lamps-box", loaded);
+  revealAfter("lamps-box", loaded, "desk-box", "displays-box");
   toHash(loaded);
 }

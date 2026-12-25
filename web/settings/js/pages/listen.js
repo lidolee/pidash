@@ -44,6 +44,6 @@ export function init(){
 export function show(){
   clearSearch(); onSunrise();
   const loaded = Promise.all([load(), loadRecent()]);
-  revealAfter("lists", loaded);
+  revealAfter("lists", loaded, "radio", "tv", "recent");
   toHash(loaded);
 }

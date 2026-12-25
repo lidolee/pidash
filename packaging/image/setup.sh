@@ -50,6 +50,7 @@ firewall-offline-cmd --add-service=http --add-service=mdns
 firewall-offline-cmd --add-port=1704/tcp --add-port=1780/tcp
 # The AlmaLinux image opens the port of cockpit, which is not installed.
 firewall-offline-cmd --remove-service=cockpit
+rm -f /etc/firewalld/zones/*.old
 
 # Spare the card: keep logs in memory only. rsyslog and auditd would write them to /var/log;
 # without auditd, SELinux messages go to the journal. Without /var/log/journal that stays in

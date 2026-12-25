@@ -23,7 +23,7 @@ function part(name, load){
   }
   return parts[name];
 }
-const profile = path => part("profile", () => import("../profile.js")).then(m => m.show(path), () => {});
+const profile = (path, also) => part("profile", () => import("../profile.js")).then(m => m.show(path, also), () => {});
 
 const climate = () => part("climate", () => import("../climate.js")).then(m => m.loadClimate(), () => {});
 
@@ -48,7 +48,7 @@ const PAGES = {
   "/settings/devices": () => part("devices", () => import("../devices.js")).then(m => m.show(), () => {}),
   "/settings/features": () => revealAfter("features", part("features", () => import("../features.js")).then(m => m.show(), () => {})),
   "/settings/appearance": () => { revealAfter("appearance-language", loadLanguage()); revealAfter("appearance-fonts", loadAppearance()); },
-  "/settings/account": path => { profile(path); part("login", () => import("../login.js")).catch(() => {}); },
+  "/settings/account": path => profile(path, part("login", () => import("../login.js")).catch(() => {})),
   "/settings/system": () => {
     revealAfter("sys-update", part("update", () => import("../update.js")));
     part("backup", () => import("../backup.js")).catch(() => {});
