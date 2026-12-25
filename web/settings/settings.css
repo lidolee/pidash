@@ -107,7 +107,7 @@
   .gh-brand:hover{text-decoration:none}
   /* Top navigation: edge to edge, height via min-height (62px) instead of vertical padding, padding
      0 16px; the content follows directly below. */
-  .gh-header{border-bottom:1px solid var(--border-default);background:var(--canvas-default);flex:0 0 auto}
+  .gh-header{background:var(--canvas-default);flex:0 0 auto}
   .gh-nav{flex:0 0 auto;background:var(--canvas-default);border-bottom-color:var(--border-default)}
   .gh-header__inner{padding:0 16px}
   /* German / English (js/lang.js) */
@@ -148,7 +148,7 @@
   /* ---- Areas in the top navigation ---- */
   /* The area tabs are in the top navigation (gh-nav); the active one is underlined via box-shadow,
      triggered by aria-current on the nav links. */
-  .gh-tab{font-size:var(--fs-md)}
+  .gh-tab{font-size:17px}
   .gh-tab[aria-current="page"]{font-weight:700;color:var(--header-fg);box-shadow:inset 0 -1px 0 var(--accent-emphasis)}
   .gh-tab svg{display:none;width:22px;height:22px;fill:currentColor}
   /* Phone: main areas and light/dark expand below the header (nav.js). */
@@ -163,12 +163,12 @@
     .gh-header__right{gap:var(--sp-1)}
     .gh-header__right .gh-apistatus{padding:0 var(--sp-2);letter-spacing:0;white-space:nowrap}
     .gh-header .pd-burger{display:inline-flex;width:36px;height:36px;margin-right:-4px;color:var(--header-fg)}
-    .gh-nav{position:fixed;z-index:1000;top:57px;left:0;right:0;max-height:calc(100dvh - 57px);overflow-y:auto;padding:var(--sp-2);
+    .gh-nav{position:fixed;z-index:1000;top:56px;left:0;right:0;max-height:calc(100dvh - 56px);overflow-y:auto;padding:var(--sp-2);
       background:var(--canvas-default);border-bottom:1px solid var(--border-default);box-shadow:var(--shadow-pop)}
     .gh-nav.is-open{display:block}
     .gh-nav__inner{display:grid;gap:var(--sp-1);padding:0}
     .gh-tab,.pd-theme{display:flex;align-items:center;gap:var(--sp-3);min-height:48px;padding:0 var(--sp-3);border:0;border-radius:var(--radius);
-      background:none;color:var(--fg-default);font:inherit;font-size:var(--fs-md);font-weight:600;text-align:start;cursor:pointer}
+      background:none;color:var(--fg-default);font:inherit;font-size:17px;font-weight:600;text-align:start;cursor:pointer}
     .gh-tab svg,.pd-theme svg{display:block;flex:none;width:22px;height:22px;fill:currentColor}
     .gh-tab[aria-current="page"]{background:var(--accent-fill);color:var(--accent-fg);box-shadow:none}
     .pd-theme{position:relative;width:100%;margin-top:var(--sp-3)}
@@ -1016,7 +1016,7 @@
   :is(.start,.login){--ctrl-h:36px}
   :root body:is(.start,.login){background-image:none}   /* no dots, in the dark theme too */
   .start{height:auto;min-height:100dvh;overflow:visible}
-  .start__head{background:var(--canvas-default);border-bottom:1px solid var(--border-default)}   /* like .gh-header */
+  .start__head{background:var(--canvas-default);border-bottom:1px solid var(--border-default)}
   .start__head .start__inner{display:flex;align-items:center;justify-content:space-between}
   .start__inner{width:100%;max-width:480px;margin:0 auto;padding:0 var(--sp-5);box-sizing:border-box}
   main.start__inner{flex:1;display:flex;flex-direction:column;gap:var(--sp-4);padding-top:var(--sp-5);padding-bottom:var(--sp-4)}

@@ -1,4 +1,4 @@
-/* radio.js – card of radio stations (SRF 1 and the 90s90s channels). */
+/* radio.js – radio stations in groups (Switzerland, 90s). Only one group is open at a time. */
 import { T } from "./i18n.js";
 import { $, esc } from "./dom.js";
 import { api } from "./api.js";
@@ -9,7 +9,7 @@ import { showLoadError } from "./load-error.js";
 import { match } from "./text.js";
 import { fetchRadio, radioLogo } from "./sources.js";
 import { sourceButton } from "./player.js";
-import { STAR_SVG, STAR_OUTLINE_SVG, EQ_HTML, LI, listIcon } from "./icons.js";
+import { STAR_SVG, STAR_OUTLINE_SVG, EQ_HTML, LI, listIcon, CHEVRON_SVG } from "./icons.js";
 
 // A station plays the same way as a playlist (data-play-src sets the source). The star puts it on
 // Home.
@@ -55,18 +55,37 @@ export function renderRadio(){
     setListHtml(box, '<div class="st-note">'+esc(T.noStations)+'</div>');
     return;
   }
-  const rows = state.radioStations.map(radioRow).join("");
-  const n = state.radioStations.length;
-  const anyPlaying = state.radioStations.some(s => state.amb.source === s.id) && !(state.np && state.np.paused);
-  const html =
-    '<div class="list'+(anyPlaying?' list--playing':'')+'">'+
-      '<div class="list__head">'+
-        listIcon(LI.radio)+
-        '<span class="list__name">'+esc(T.stationsName)+'</span>'+
-        '<span class="list__badge" title="'+esc(T.stations(n))+'">'+n+'</span>'+
-        (anyPlaying ? EQ_HTML : '')+
-      '</div>'+
-      '<div class="tracks" data-list="radio">'+rows+'</div>'+
-    '</div>';
-  setListHtml(box, html);
+  if (open === undefined) open = groupOf(state.amb.source) || state.radioStations[0].group;
+  const groups = [...new Set(state.radioStations.map(s => s.group))];
+  setListHtml(box, groups.map(groupCard).join(""));
+}
+
+/** The open group, "" for none; at first the one that is playing, otherwise the first. */
+let open;
+const groupOf = id => ((state.radioStations || []).find(s => s.id === id) || {}).group;
+
+function groupCard(group){
+  const stations = state.radioStations.filter(s => s.group === group), n = stations.length;
+  const isOpen = open === group;
+  const playing = groupOf(state.amb.source) === group && !(state.np && state.np.paused);
+  return '<div class="list'+(isOpen?'':' collapsed')+(playing?' list--playing':'')+'">'+
+    '<div class="list__head list__head--clickable" data-radio-group="'+esc(group)+'">'+
+      listIcon(LI.radio)+
+      '<span class="list__name" role="button" tabindex="0" data-tog aria-expanded="'+isOpen+'">'+esc(T.radioGroups[group])+'</span>'+
+      '<span class="list__badge" title="'+esc(T.stations(n))+'">'+n+'</span>'+
+      (playing ? EQ_HTML : '')+
+      CHEVRON_SVG+
+    '</div>'+
+    // Without data-list: an open group shows all of its stations.
+    '<div class="tracks"'+(isOpen?'':' hidden')+'>'+(isOpen ? stations.map(radioRow).join("") : "")+'</div>'+
+  '</div>';
+}
+
+/** Click on the head of a group: opens it and closes the other one, or closes it. */
+export function toggleRadioGroup(group){
+  open = open === group ? "" : group;
+  renderRadio();
+  // Closing a long group above moves the head out of the window.
+  const head = $("radio").querySelector('[data-radio-group="'+group+'"]'), scroller = head && head.closest(".pd-scroll");
+  if (scroller && head.getBoundingClientRect().top < scroller.getBoundingClientRect().top) head.scrollIntoView({ block: "start" });
 }

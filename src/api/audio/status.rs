@@ -19,6 +19,8 @@ use crate::{audio, now_playing, AppState};
 #[derive(serde::Serialize)]
 struct RadioStationDto {
     favorite: bool,
+    /// Heading in the player ([`crate::radio::GROUPS`]).
+    group: &'static str,
     id: &'static str,
     name: &'static str,
 }
@@ -36,10 +38,12 @@ fn favorites_of(stored: Option<String>) -> Vec<String> {
 /// with `source` = station id.
 pub(super) async fn api_radio_list(State(state): State<Arc<AppState>>) -> ApiResult {
     let favorites = favorites_of(db::try_kv_get(&state.db, KV_RADIO_FAVORITES)?);
-    let list: Vec<RadioStationDto> = crate::radio::STATIONS
+    let list: Vec<RadioStationDto> = crate::radio::GROUPS
         .iter()
-        .map(|s| RadioStationDto {
+        .flat_map(|g| g.stations.iter().map(move |s| (g.id, s)))
+        .map(|(group, s)| RadioStationDto {
             favorite: favorites.iter().any(|f| f == s.id),
+            group,
             id: s.id,
             name: s.name,
         })
@@ -58,7 +62,7 @@ pub(super) async fn api_radio_favorite(
     Path(id): Path<String>,
     Json(b): Json<FavoriteReq>,
 ) -> ApiResult {
-    if !crate::radio::STATIONS.iter().any(|s| s.id == id) {
+    if crate::radio::station(&id).is_none() {
         return Err(AppError::NotFound("unknown station".into()));
     }
     db::try_kv_update(&state.db, KV_RADIO_FAVORITES, |old| {

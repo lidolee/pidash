@@ -9,7 +9,7 @@ import { closeMenus } from "./menu.js";
 import { state, openTracks } from "./state.js";
 import { syncToggles, loadAmbient } from "./ambient.js";
 import { onClick } from "./clicks.js";
-import { renderRadio, toggleRadioFavorite } from "./radio.js";
+import { renderRadio, toggleRadioFavorite, toggleRadioGroup } from "./radio.js";
 import { renderTracks, toggleFavorite } from "./tracks.js";
 import { renderPlaylists, loadPlaylists, startRename, openDeleteModal } from "./playlists.js";
 import { handleSearchClick } from "./search.js";
@@ -96,6 +96,8 @@ function handleListClick(e){
   if (trkdelBtn){ askRemoveTrack(trkdelBtn); return true; }
   const retryBtn = e.target.closest("[data-trkretry]");
   if (retryBtn){ retryDownload(retryBtn); return true; }
+  const radioGroup = e.target.closest("[data-radio-group]");
+  if (radioGroup){ toggleRadioGroup(radioGroup.getAttribute("data-radio-group")); return true; }
   const starBtn = e.target.closest("[data-radio-fav]");
   if (starBtn){ toggleRadioFavorite(starBtn.getAttribute("data-radio-fav")); return true; }
   // Menu of the row (phone): the star next to it stays the single source of the state.

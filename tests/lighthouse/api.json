@@ -360,176 +360,649 @@
   {
    "id": "radio:srf1",
    "name": "SRF 1",
+   "group": "switzerland",
    "favorite": true
+  },
+  {
+   "id": "radio:ch-srf2",
+   "name": "SRF 2 Kultur",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-srf3",
+   "name": "SRF 3",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-srf4news",
+   "name": "SRF 4 News",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-srfvirus",
+   "name": "SRF Virus",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-srfmusikwelle",
+   "name": "SRF Musikwelle",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-swisspop",
+   "name": "Radio Swiss Pop",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-swissclassic",
+   "name": "Radio Swiss Classic",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-swissjazz",
+   "name": "Radio Swiss Jazz",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rtr",
+   "name": "Radio RTR",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rts-la1ere",
+   "name": "RTS La Première",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rts-espace2",
+   "name": "RTS Espace 2",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rts-couleur3",
+   "name": "RTS Couleur 3",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rts-option",
+   "name": "RTS Option Musique",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rsi-uno",
+   "name": "RSI Rete Uno",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rsi-due",
+   "name": "RSI Rete Due",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rsi-tre",
+   "name": "RSI Rete Tre",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-radio24",
+   "name": "Radio 24",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-radio1",
+   "name": "Radio 1",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-energy-zuerich",
+   "name": "Energy Zürich",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-energy-bern",
+   "name": "Energy Bern",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-energy-basel",
+   "name": "Energy Basel",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-zuerisee",
+   "name": "Radio Zürisee",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-top",
+   "name": "Radio Top",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-stadtfilter",
+   "name": "Radio Stadtfilter",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-lora",
+   "name": "Radio LoRa",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-gdsfm",
+   "name": "GDS.FM",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-my105",
+   "name": "my105",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-fm1",
+   "name": "Radio FM1",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-toxicfm",
+   "name": "toxic.fm",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-munot",
+   "name": "Radio Munot",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rasa",
+   "name": "Radio Rasa",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-argovia",
+   "name": "Radio Argovia",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-kanalk",
+   "name": "Kanal K",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-radio32",
+   "name": "Radio 32",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-basilisk",
+   "name": "Radio Basilisk",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-radiox",
+   "name": "Radio X",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-bern1",
+   "name": "Radio BERN1",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rabe",
+   "name": "Radio RaBe",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-beo",
+   "name": "Radio BeO",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-neo1",
+   "name": "neo1",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-central",
+   "name": "Radio Central",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-sunshine",
+   "name": "Sunshine Radio",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-pilatus",
+   "name": "Radio Pilatus",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-3fach",
+   "name": "Radio 3FACH",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-tell",
+   "name": "Radio Tell",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-eviva",
+   "name": "Radio Eviva",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-melody",
+   "name": "Radio Melody",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-flashback",
+   "name": "Flashback FM",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-virgin",
+   "name": "Virgin Radio Switzerland",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-goat",
+   "name": "GOAT Radio",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-suedostschweiz",
+   "name": "Radio Südostschweiz",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-grischa",
+   "name": "Radio Grischa",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-radiofr-de",
+   "name": "RadioFr. Freiburg",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-radiofr-fr",
+   "name": "RadioFr. Fribourg",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-lfm",
+   "name": "LFM",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-onefm",
+   "name": "One FM",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rouge",
+   "name": "Rouge FM",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-radiolac",
+   "name": "Radio Lac",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-vostok",
+   "name": "Radio Vostok",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-wrs",
+   "name": "World Radio Switzerland",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rhone",
+   "name": "Rhône FM",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-chablais",
+   "name": "Radio Chablais",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rtn",
+   "name": "RTN",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rfj",
+   "name": "RFJ",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-rjb",
+   "name": "RJB",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-nordvaudois",
+   "name": "Radio Nord Vaudois",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-frequence-banane",
+   "name": "Fréquence Banane",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-ticino",
+   "name": "Radio Ticino",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-swissgroove",
+   "name": "SwissGroove",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-country",
+   "name": "Country Radio Switzerland",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-gloria",
+   "name": "Radio Gloria",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-maria",
+   "name": "Radio Maria",
+   "group": "switzerland",
+   "favorite": false
+  },
+  {
+   "id": "radio:ch-diis",
+   "name": "diis Radio",
+   "group": "switzerland",
+   "favorite": false
   },
   {
    "id": "radio:90s90s-90s00s",
    "name": "90s90s · 90s & 2000s",
+   "group": "nineties",
    "favorite": true
   },
   {
    "id": "radio:90s90s-dab-national",
    "name": "90s90s · DAB Simulcast",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-sommerhits",
    "name": "90s90s · Sommerhits",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-pop",
    "name": "90s90s · Pop",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-rock",
    "name": "90s90s · Rock",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-grunge",
    "name": "90s90s · Grunge",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-britpop",
    "name": "90s90s · Britpop",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-boygroup",
    "name": "90s90s · Boygroup",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-reggae",
    "name": "90s90s · Reggae",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-hiphop",
    "name": "90s90s · HipHop",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-hiphop-german",
    "name": "90s90s · HipHop German",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-rnb",
    "name": "90s90s · R&B",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-rnbballads",
    "name": "90s90s · R&B Ballads",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-eurodance",
    "name": "90s90s · Eurodance",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-danceradio",
    "name": "90s90s · Dance",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-house",
    "name": "90s90s · House",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-techno",
    "name": "90s90s · Techno",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-technoessentials",
    "name": "90s90s · Techno Essentials",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-trance",
    "name": "90s90s · Trance",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-rave",
    "name": "90s90s · Rave",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-mayday",
    "name": "90s90s · Mayday",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-loveparade",
    "name": "90s90s · Loveparade",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-inthemix",
    "name": "90s90s · In The Mix",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-ibiza",
    "name": "90s90s · Ibiza",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-chillout",
    "name": "90s90s · Chillout",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-dinnerparty",
    "name": "90s90s · Dinnerparty",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-love",
    "name": "90s90s · Love",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-koenigboris",
    "name": "90s90s · König Boris",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-main",
    "name": "90s90s · Main",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-xmas",
    "name": "90s90s · Christmas",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-bawue",
    "name": "90s90s · Baden-Württemberg",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-hessen",
    "name": "90s90s · Hessen",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-nrw",
    "name": "90s90s · NRW",
+   "group": "nineties",
    "favorite": false
   },
   {
    "id": "radio:90s90s-sachsenradio",
    "name": "90s90s · Sachsen",
+   "group": "nineties",
    "favorite": false
   }
  ],

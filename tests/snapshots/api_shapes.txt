@@ -347,6 +347,7 @@ GET /api/v1/problems -> 200
 GET /api/v1/radio -> 200
   array of object
     favorite: bool
+    group: string
     id: string
     name: string
 

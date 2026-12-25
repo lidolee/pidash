@@ -218,6 +218,21 @@ const DIFFERENT: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Drops the times of the requests and sign-ins, at any depth: the second may change between the
+/// two devices.
+fn without_moments(answer: &mut Value) {
+    match answer {
+        Value::Object(fields) => {
+            for moment in ["server_epoch", "created", "last_used"] {
+                fields.remove(moment);
+            }
+            fields.values_mut().for_each(without_moments);
+        }
+        Value::Array(items) => items.iter_mut().for_each(without_moments),
+        _ => {}
+    }
+}
+
 /// Every `GET` route of the core API answers with every plugin off as it does with all of them
 /// on, except for what [`DIFFERENT`] lists.
 #[tokio::test]
@@ -235,10 +250,8 @@ async fn the_core_api_answers_as_with_every_plugin_on() {
         let path = concrete(&pattern);
         let mut with = request(&on.router, Method::GET, &path, None).await;
         let mut without = request(&off.router, Method::GET, &path, None).await;
-        for answer in [&mut with.1, &mut without.1] {
-            // The time of the request: the second may change between the two.
-            answer.as_object_mut().map(|o| o.remove("server_epoch"));
-        }
+        without_moments(&mut with.1);
+        without_moments(&mut without.1);
         for (i, (_, field, _)) in DIFFERENT.iter().enumerate() {
             if DIFFERENT[i].0 != pattern {
                 continue;
@@ -329,7 +342,7 @@ async fn radio_and_the_library_need_no_plugin() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         stations.as_array().map(Vec::len),
-        Some(crate::radio::STATIONS.len())
+        Some(crate::radio::stations().count())
     );
 
     // A song that was fetched while YouTube was on stays in the library and can be queued.
