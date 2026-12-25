@@ -32,6 +32,7 @@ FAKE
 for program in systemctl bluetoothctl; do printf '#!/bin/sh\necho "$*" >> "%s"\n' "$CALLS" > "$T/bin/$program"; done
 printf '#!/bin/sh\n' > "$T/bin/sleep"
 # sync: notes what is safe on the drive, and what is chosen at that moment.
+# shellcheck disable=SC2016 # The shell that runs the written script expands these.
 printf '#!/bin/sh\necho "${1##*/} $(cat "%s" 2>/dev/null)" >> "%s"\n' "$CHOSEN" "$T/synced" > "$T/bin/sync"
 chmod +x "$T/bin/"*
 
@@ -56,6 +57,7 @@ ask "aa:bb:cc:dd:ee:ff"
 is "another speaker, in upper case" "PIDASH_BT_MAC=$B|$RESTART" "$(chosen)|$(cat "$CALLS")"
 
 # What a taken over service could leave there.
+# shellcheck disable=SC2016 # The text itself is the bad value; nothing may run it.
 for bad in "$A:77" "$A;reboot" "$A\nPIDASH_OUTPUT=direct" "PIDASH_OUTPUT=direct" "22:22:22:22:22" '$(reboot)' ' ' '-n' '../../etc/shadow' '22-22-22-22-22-22' 'zz:22:22:22:22:22' ":::::::::::::::::"; do
     ask "$bad"
     is "refused: $bad" "PIDASH_BT_MAC=$B||gone" "$(chosen)|$(cat "$CALLS")|$([ -e "$REQ" ] || echo gone)"
