@@ -3,6 +3,13 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.13.4
+
+- **Bluetooth:** a speaker with a microphone could connect as a telephone headset; music and the call to prayer were then silent. PiDash now connects speakers for music only. On a device that is already running this applies after a restart.
+- **Radio:** 74 Swiss stations. The stations are in the groups Switzerland and 90s, and one group is open at a time.
+- **Displays in portrait:** channel and volume stand below the Live TV picture, as in landscape.
+- **App:** larger navigation in the header, without the line below the logo.
+
 ## 0.13.3
 
 - **IKEA lamps:** the color and saturation sliders failed with "Lights are offline", because the hub only takes both values together. They work again.

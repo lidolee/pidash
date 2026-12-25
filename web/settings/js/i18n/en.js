@@ -131,6 +131,7 @@ globalThis.pidashText = {
   "stations": {"one":"{n} Station","other":"{n} Stations"},
   "noStations": "No stations available.",
   "radioMeta": "Radio",
+  "radioGroups": {"switzerland":"Switzerland","nineties":"90s"},
   "liveTv": "Live TV",
   "sunrise": {
     "open": "Open Sunrise TV on all screens",

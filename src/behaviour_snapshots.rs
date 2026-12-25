@@ -1833,6 +1833,12 @@ mod assets {
             WEEK,
         ),
         (
+            "/settings/logo-radio.svg",
+            "settings/logo-radio.svg",
+            "image/svg+xml",
+            WEEK,
+        ),
+        (
             "/manifest.webmanifest",
             "manifest.webmanifest",
             "application/manifest+json",

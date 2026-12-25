@@ -295,11 +295,16 @@ html.kiosk, html.kiosk *{cursor:none !important}
   #appts .a-fill{display:block; border-bottom:none}
   :is([data-off~=prayer],[data-off~=calendar]) #app:not(.tv){grid-template-rows:auto auto 1fr; grid-template-areas:"date weather clock" "np np vol" "appts appts appts"}
   [data-off~=calendar] #app:not(.tv) #prayers{grid-area:appts}
-  [data-off~=prayer] #app.tv{grid-template-rows:auto auto auto 1fr}
-  [data-off~=calendar] #app.tv{grid-template-rows:auto auto 1fr; grid-template-areas:"date weather clock" "np np vol" "prayers prayers prayers"}
-  [data-off~=calendar] #prayers.ltv{justify-content:center; gap:var(--gutter)}
-  [data-off~=calendar] #prayers.ltv .p-table{margin:0}
-  [data-off~=prayer][data-off~=calendar] #app.tv{grid-template-columns:1fr auto; grid-template-rows:1fr auto 1fr auto auto; grid-template-areas:"clock clock" "date date" "weather weather" "prayers prayers" "np vol"}
+  /* Live TV: channel and volume right below the picture, as in landscape; then the next call to
+     prayer and the appointments. */
+  #app.tv{grid-template-rows:auto auto auto auto 1fr; grid-template-areas:"date weather clock" "video video video" "np np vol" "prayer prayer prayer" "appts appts appts"}
+  #app.tv #prayers{display:contents}
+  #app.tv #prayers .ltv-box{grid-area:video}
+  #app.tv #prayers .p-table{grid-area:prayer; margin:0}
+  [data-off~=prayer] #app.tv{grid-template-rows:auto auto auto 1fr; grid-template-areas:"date weather clock" "video video video" "np np vol" "appts appts appts"}
+  [data-off~=calendar] #app.tv{grid-template-rows:auto auto auto 1fr; grid-template-areas:"date weather clock" "video video video" "np np vol" "prayer prayer prayer"}
+  [data-off~=calendar] #app.tv #prayers .p-table{align-self:start}
+  [data-off~=prayer][data-off~=calendar] #app.tv{grid-template-columns:1fr auto; grid-template-rows:1fr auto 1fr auto auto; grid-template-areas:"clock clock" "date date" "weather weather" "video video" "np vol"}
 }
 
 /* ============ MODE 3 · LANDSCAPE SCREEN / 16:9 (>768px) ============ */

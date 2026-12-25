@@ -392,6 +392,8 @@ fn bluetooth_without_a_seat_is_set_up_for_the_user_pidash_only() {
     for setting in [
         "monitor.bluez.seat-monitoring = disabled",
         "support.logind = disabled",
+        // No telephone profiles: a speaker in headset mode is silent.
+        "bluez5.roles = [ a2dp_sink a2dp_source bap_sink bap_source ]",
     ] {
         assert!(conf.lines().any(|l| l.trim() == setting), "{setting}");
     }

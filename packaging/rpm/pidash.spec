@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.13.3
+Version:        0.13.4
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -791,6 +791,11 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Fri Dec 25 2026 PiDash maintainers <noreply@github.com> - 0.13.4-1
+- Bluetooth: a speaker with a microphone no longer connects as a telephone headset, which was silent.
+- Radio: 74 Swiss stations, in groups that open one at a time.
+- Displays in portrait: channel and volume stand below the Live TV picture.
+
 * Fri Dec 25 2026 PiDash maintainers <noreply@github.com> - 0.13.3-1
 - IKEA lamps: changing the color works again.
 - A setting that the lamp hub refuses is no longer reported as "offline".

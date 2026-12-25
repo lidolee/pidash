@@ -280,6 +280,7 @@ static ASSETS: &[(&str, &[u8])] = embed![
     "settings/js/update.js",
     "settings/js/volume.js",
     "settings/logo-90s90s.png",
+    "settings/logo-radio.svg",
     "settings/logo-srf1.svg",
     "settings/settings.css",
     "start.html",

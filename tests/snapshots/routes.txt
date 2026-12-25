@@ -117,6 +117,7 @@ GET /settings/features
 GET /settings/help
 GET /settings/js/{*path}
 GET /settings/logo-90s90s.png
+GET /settings/logo-radio.svg
 GET /settings/logo-srf1.svg
 GET /settings/multiroom
 GET /settings/prayer

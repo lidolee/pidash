@@ -75,6 +75,7 @@ pub(crate) fn router_with(
         .route("/settings/js/{*path}", get(asset))
         .route("/settings/logo-srf1.svg", get(asset))
         .route("/settings/logo-90s90s.png", get(asset))
+        .route("/settings/logo-radio.svg", get(asset))
         .route("/pages/{*path}", get(asset))
         .route("/manifest.webmanifest", get(manifest))
         .route("/sw.js", get(asset))

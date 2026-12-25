@@ -23,7 +23,8 @@ export async function fetchLiveTv(){
   if (isOff("livetv")) return;   // its route is gone with it
   state.liveTv = list(await api.getLatest("livetv", "/api/v1/livetv"));
 }
-export const radioLogo = id => id === "radio:srf1" ? "/settings/logo-srf1.svg" : "/settings/logo-90s90s.png";
+export const radioLogo = id => id === "radio:srf1" ? "/settings/logo-srf1.svg" :
+  id.startsWith("radio:90s90s") ? "/settings/logo-90s90s.png" : "/settings/logo-radio.svg";
 /** Preview image from the Pi first (immediate, current frame of the stream), otherwise from YouTube. */
 export const tvImg = id => {
   const alt = id.startsWith("tv-") ? "" : "https://i.ytimg.com/vi/" + encodeURIComponent(id) + "/mqdefault.jpg";

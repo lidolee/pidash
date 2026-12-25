@@ -196,7 +196,7 @@ Snapcast client `geb-bt` while the Snapcast plugin is on. They answer 503 if tha
 | `GET /api/v1/audio/sleep` | → `{"remaining_secs","end_of_track"}` |
 | `POST /api/v1/audio/sleep` | `{"minutes":1–720}`, `{"end_of_track":true}` or `{"off":true}` |
 | `GET`, `POST /api/v1/audio/normalize` | `{"enabled"}`: equal loudness for all songs |
-| `GET /api/v1/radio` | → `[{"id","name","favorite"}]` |
+| `GET /api/v1/radio` | → `[{"id","name","group","favorite"}]`; `group` is `switzerland` or `nineties` |
 | `POST /api/v1/radio/{id}/favorite` | `{"favorite"}` |
 | `GET /api/v1/speakers` | Additional Bluetooth speakers `{"available","speakers":[{"id","mac","name","connected","percent","muted","latency_ms"}]}`; `available` needs [direct output](architecture/audio.md#direct-output) |
 | `POST /api/v1/speakers` | `{"mac","name"}` → 201 `{"id"}`; 400, 409 |
