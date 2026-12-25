@@ -55,6 +55,7 @@ export function initNav(onShow){
   let shown = currentPage();
   const go = (path, top) => {
     scrolled.set(shown, box.scrollTop);
+    leavePages();
     shown = globalThis.showPage(path);
     onShow(shown);
     box.scrollTop = top;
@@ -94,9 +95,13 @@ export function toHash(loaded){
  *  that hangs must not keep the rest of the page away. So that a list which is merely late does
  *  not push the rest down then, the section keeps the height it had on the last visit until the
  *  list is there (keepSpace); `more` names further sections the same load fills. Where no height
- *  is known (first visit, other window) there is no space to keep, and the rest waits for the
+ *  is known (first visit, other layout) there is no space to keep, and the rest waits for the
  *  answer as long as the slowest one may take. Only the newest load of a section counts: a newer
- *  one aborts the one before (api.js, getLatest), which ends at once and with nothing on the page. */
+ *  one aborts the one before (api.js, getLatest), which ends at once and with nothing on the page.
+ *
+ *  `loaded` says how the load ended: `false` (or a rejection) = it failed and nothing more comes,
+ *  anything else = drawn, or aborted by a newer request whose answer is still due. Several loads
+ *  are an array of these (Promise.all); one that failed counts for all. */
 const REVEAL_MS = 1000;
 /* The slowest answer: a lamp hub that does not react has failed after 4 s (1 s to connect, 3 s to
    answer: src/lights.rs, src/linesock.rs). */
@@ -105,58 +110,93 @@ const LATE_MS = 5000;
 const GONE_MS = 30000;
 const newest = new Map();       // id -> the load that reveals it
 const spaces = new WeakMap();   // section -> the space kept for its first load
+const failed = r => r === false || Array.isArray(r) && r.some(failed);
 export function revealAfter(id, loaded, ...more){
   const el = $(id);
   if (el.hasAttribute("data-loading") && !spaces.has(el)) spaces.set(el, keepSpace(id, [el, ...more.map($).filter(Boolean)]));
   const space = spaces.get(el);
-  const reveal = () => { if (newest.get(id) === loaded) el.removeAttribute("data-loading"); };
-  const done = () => { reveal(); if (space && newest.get(id) === loaded) space.loaded(); };
+  const mine = () => newest.get(id) === loaded;
+  const reveal = () => { if (mine()){ el.removeAttribute("data-loading"); setBusy(el, false); } };
+  const done = ok => { reveal(); if (space && mine()) space.ended(ok); };
   newest.set(id, loaded);
+  if (el.hasAttribute("data-loading")) setBusy(el, true);
   setTimeout(reveal, space && !space.known ? LATE_MS : REVEAL_MS);
-  Promise.resolve(loaded).then(done, done);
+  Promise.resolve(loaded).then(r => done(!failed(r)), () => done(false));
 }
 
-/* The heights of the sections on the last visit, per first section of a load:
-   { id: [what they applied to, height, …] } in localStorage. */
-const HEIGHTS = "pd-heights";
-function heights(){
-  try { return JSON.parse(localStorage.getItem(HEIGHTS)) || {}; } catch(_e){ return {}; }
+/* What is hidden while it loads is not there for a screen reader either (visibility:hidden, which
+   also keeps the keyboard out): the page says that more is coming, for as long as one of its
+   sections hides something. */
+const hiding = new Map();   // page -> its sections that hide what stands below them
+function setBusy(el, on){
+  const page = el.closest(".st-page");
+  if (!page) return;
+  const ids = hiding.get(page) || new Set();
+  hiding.set(page, ids);
+  if (on) ids.add(el.id); else ids.delete(el.id);
+  if (ids.size) page.setAttribute("aria-busy", "true"); else page.removeAttribute("aria-busy");
+}
+/** The page is left: a hidden page is not busy. Whoever comes back while it loads starts a new load. */
+function leavePages(){
+  for (const [page, ids] of hiding){ ids.clear(); page.removeAttribute("aria-busy"); }
+}
+
+/* The heights of the sections on the last visits, per first section of a load and per layout:
+   { id: [[layout, height, …], …] } in localStorage, the layout seen last first. A phone has two
+   layouts, upright and turned; a window that is being resized has many, and only a few are kept. */
+const HEIGHTS = "pd-heights", LAYOUTS = 4;
+function heights(id){
+  let all = {};
+  try { all = JSON.parse(localStorage.getItem(HEIGHTS)) || {}; } catch(_e){ /* unreadable: none */ }
+  return { all, mine: Array.isArray(all[id]) ? all[id].filter(Array.isArray) : [] };
+}
+/* The last width before a media query of settings.css or base.css changes the layout. */
+const BREAKS = [520, 560, 620, 640, 699, 700, 760, 767, 900];
+/** What the height of a section depends on. Its width follows the column of the page, and that is
+ *  as wide as the window allows up to the width of the container (base.css, --container-max):
+ *  every window wider than that has the same layout. The same column also stands beside the
+ *  navigation and alone on a phone, so the media queries that apply count too. */
+function layout(list){
+  const root = document.documentElement, column = list.closest(".st-page") || root;
+  return [column.clientWidth, BREAKS.filter(w => globalThis.innerWidth > w).length, root.lang, root.dataset.off].join(" ");
 }
 /** Gives `parts` the heights of the last visit ([data-held]: settings.css keeps an empty one in the
  *  page) until the load has ended and the first of them, the list, has its content; then the
  *  heights are remembered for the next visit. A load can end without content: a poll has aborted
- *  the request of a hub that hangs and asks again, or the load failed and says so nowhere. The
- *  space then waits for the next answer and is given up without one. */
+ *  the request of a hub that hangs and asks again. The space then waits for the next answer and is
+ *  given up without one. A load that failed brings nothing: its space is given up at once. */
 function keepSpace(id, parts){
-  const root = document.documentElement, list = parts[0];
-  const fits = [root.clientWidth, root.lang, root.dataset.off].join(" ");   // what a height depends on
-  const last = heights()[id];
-  const known = Array.isArray(last) && last[0] === fits;
+  const list = parts[0], fits = layout(list);
+  const last = heights(id).mine.find(h => h[0] === fits);
   const empty = parts.map(p => !p.childNodes.length);
+  const before = parts.map(p => p.style.minHeight);   // someone else's: back in place afterwards
   parts.forEach((p, i) => {
     p.setAttribute("data-held", p === list ? "list" : "");
-    if (known && last[i + 1] > 0) p.style.minHeight = last[i + 1] + "px";
+    if (last && last[i + 1] > 0) p.style.minHeight = last[i + 1] + "px";
   });
   let loaded = false, filled = !list.offsetWidth;   // a list this household does not have is never filled
   let over = false;   // once: later loads find lists that someone has opened or expanded
   const end = () => {
     over = true;
     watch.disconnect();
-    for (const p of parts){ p.removeAttribute("data-held"); p.style.minHeight = ""; }
+    parts.forEach((p, i) => { p.removeAttribute("data-held"); p.style.minHeight = before[i]; });
   };
   const remember = () => {
     if (over || !loaded || !filled) return;
     end();
     const now = parts.map((p, i) => space(p, empty[i]));
     if (!now.some(h => h > 0)) return;   // someone has gone to another page meanwhile
-    try { localStorage.setItem(HEIGHTS, JSON.stringify({ ...heights(), [id]: [fits, ...now] })); }
+    const { all, mine } = heights(id);
+    try { localStorage.setItem(HEIGHTS, JSON.stringify({ ...all, [id]: [[fits, ...now], ...mine.filter(h => h[0] !== fits)].slice(0, LAYOUTS) })); }
     catch(_e){ /* storage blocked: every visit is a first one */ }
   };
   const watch = new globalThis.MutationObserver(() => { filled = true; remember(); });
   watch.observe(list, { childList: true, subtree: true, characterData: true });
   return {
-    known,
-    loaded(){
+    known: !!last,
+    ended(ok){
+      if (over) return;
+      if (!ok){ end(); return; }
       if (loaded) return;
       loaded = true;
       remember();
@@ -170,8 +210,9 @@ function keepSpace(id, parts){
 function space(p, wasEmpty){
   const box = p.getBoundingClientRect();
   if (!wasEmpty || !box.height) return box.height;
+  const display = p.style.display;
   p.style.display = "flow-root";
   const top = p.getBoundingClientRect().top;
-  p.style.display = "";
+  p.style.display = display;
   return box.bottom - top;
 }

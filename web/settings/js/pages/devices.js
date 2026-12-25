@@ -30,7 +30,8 @@ export function show(){
     dispatchEvent(new Event("popstate"));
     return;
   }
-  const loaded = Promise.all([has("lights") && loadLamps(), has("desk") && loadDesk(), has("displays") && loadDisplays()]);
+  // A device this household does not have loads nothing; `false` would say that its load failed.
+  const loaded = Promise.all([has("lights") ? loadLamps() : null, has("desk") ? loadDesk() : null, has("displays") ? loadDisplays() : null]);
   revealAfter("lamps-box", loaded, "desk-box", "displays-box");
   toHash(loaded);
 }

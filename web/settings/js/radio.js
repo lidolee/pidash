@@ -15,8 +15,9 @@ import { SVG_PLAY, SVG_PAUSE, STAR_SVG, STAR_OUTLINE_SVG, CHEVRON_SVG, EQ_HTML, 
 export async function loadRadio(){
   try { await fetchRadio(); }
   catch(e){
-    if (!e.aborted && !state.radioStations) showLoadError($("radio"), "radio", T.load.radio, loadRadio);
-    return;
+    if (e.aborted) return;
+    if (!state.radioStations) showLoadError($("radio"), "radio", T.load.radio, loadRadio);
+    return false;
   }
   renderRadio();
 }

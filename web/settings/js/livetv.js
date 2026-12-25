@@ -24,7 +24,9 @@ export async function loadLiveTv(){
   try { await fetchLiveTv(); }
   catch(e){
     if (e.aborted) return;
-    if (!state.liveTv){ showLoadError($("livetv"), "livetv", T.load.liveTv, loadLiveTv); return; }
+    if (!state.liveTv){ showLoadError($("livetv"), "livetv", T.load.liveTv, loadLiveTv); return false; }
+    renderLiveTv();   // a dropout: the last state stays
+    return false;
   }
   renderLiveTv();
 }

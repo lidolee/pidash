@@ -91,6 +91,7 @@ async function refresh(){
   }
   render();
   timer = setTimeout(refresh, busy() ? BUSY_MS : IDLE_MS);
+  return !!s;
 }
 
 async function start(kind){

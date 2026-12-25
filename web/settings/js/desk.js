@@ -58,6 +58,7 @@ export async function loadDesk(){
   try { st = await api.getLatest("desk", "/api/v1/automations/desk/status"); at = Date.now(); failed = false; }
   catch(e){ if (e.aborted) return; st = null; failed = true; }
   render();
+  return !failed;
 }
 
 async function act(k){

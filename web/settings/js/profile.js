@@ -96,9 +96,11 @@ async function load(path){
   const [id, fill, what] = PAGES[path];
   try { await fill(); loaded.add(path); }
   catch(e){
-    if (e.aborted || (loaded.has(path) && !e.lasting)) return;
+    if (e.aborted) return;
+    if (loaded.has(path) && !e.lasting) return false;   // a dropout: the last state stays
     loaded.delete(path);
     showLoadError($(id), id, what, () => load(path));
+    return false;
   }
 }
 

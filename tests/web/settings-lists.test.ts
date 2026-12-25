@@ -457,6 +457,54 @@ Deno.test("history: ten entries; filter and poll work on the whole list", async 
   eq([seen(), btn()], [6, null], "no button up to ten");
 });
 
+Deno.test("history: the names of PiDash's own actions belong to their area; reported rows keep their words", async () => {
+  const { loadHistory } = await import(JS + "history.js");
+  doc.body.innerHTML = PLAYER + '<details id="history" open></details><select id="hist_cat"></select><select id="hist_actor"></select><div id="hist" data-list="history"></div>';
+  for (const id of ["hist_cat", "hist_actor"]) Object.assign($("#" + id), { value: "" });
+  // [area, action, origin, detail] -> what the row says. The areas are the ones src/ logs with.
+  const cases: [string, string, string, string, string][] = [
+    ["settings", "saved", "intern", "", "Settings saved"],
+    ["audio", "bt_volume", "snapserver", "40% · muted", "Volume|40% · Muted"],
+    ["ambient", "ambient_source", "intern", "local", "Ambient source|local"],
+    ["audio", "calibration-click", "intern", "", "Calibration click"],
+    ["light", "blink_end", "intern", "ceiling", "Warning blink ended|ceiling"],
+    // Written before the actions were renamed, by a version that could not migrate them.
+    ["settings", "gespeichert", "intern", "", "Settings saved"],
+    ["audio", "bt_lautstärke", "snapserver", "40% · stumm", "Volume|40% · Muted"],
+    ["ambient", "quelle", "intern", "local", "Ambient source|local"],
+    ["audio", "kalibrier-klick", "intern", "", "Calibration click"],
+    ["light", "blink_ende", "intern", "ceiling", "Warning blink ended|ceiling"],
+    // Another program reports the same word about something of its own.
+    ["desk", "saved", "ingest", "preset 2", "saved|preset 2"],
+    ["sensor", "bt_volume", "ingest", "40%", "bt_volume|40%"],
+    ["desk", "ambient_source", "ingest", "", "ambient_source"],
+    ["desk", "calibration-click", "ingest", "", "calibration-click"],
+    ["desk", "blink_end", "ingest", "", "blink_end"],
+    // The migration leaves its rows alone, and so does the page.
+    ["desk", "gespeichert", "ingest", "", "gespeichert"],
+    ["settings", "gespeichert", "ingest", "", "gespeichert"],
+    ["ambient", "quelle", "ingest", "Bach", "quelle|Bach"],
+    ["audio", "bt_lautstärke", "ingest", "40% · stumm", "bt_lautstärke|40% · stumm"],
+    // Everything else as before.
+    ["light", "on", "intern", "", "Light on"],
+    ["desk", "move", "ingest", "", "Desk move"],
+    ["settings", "add", "intern", "", "Device added"],
+  ];
+  answer = () => cases.map(([category, action, source, detail], i) => ({ ts: 1_700_000_000 + i, category, actor: "manual", source, action, detail: detail || null, result: "ok" }));
+  await loadHistory();
+  const said = $("#hist").querySelectorAll("tbody tr").map((r) => [r.querySelector(".a")!.textContent, r.querySelector(".d")?.textContent].filter(Boolean).join("|"));
+  eq(said, cases.map((c) => c[4]));
+});
+
+Deno.test("history: the renamed actions have a name in every language, under their area", () => {
+  const own = ["audio:bt_volume", "settings:saved", "ambient:ambient_source", "audio:calibration-click", "light:blink_end"];
+  for (const lang of ["en", "de"]) {
+    const file = Deno.readTextFileSync(new URL(JS + "i18n/" + lang + ".js", import.meta.url));
+    const act = JSON.parse(file.slice(file.indexOf("{"), file.lastIndexOf("}") + 1)).hist.act;
+    for (const k of own) eq([typeof act[k], k.split(":")[1] in act], ["string", false], lang + " " + k);
+  }
+});
+
 Deno.test("room climate: choose a room per wall display", async () => {
   const { loadClimate, init } = await import(JS + "climate.js");
   doc.body.innerHTML = '<div id="climate"></div>';

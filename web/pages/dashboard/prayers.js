@@ -22,12 +22,12 @@ const rowOf=k=>document.querySelector('.p-row[data-k="'+k+'"]');
 /* Today's time of `k` as an epoch. */
 const epochOf=k=>epochAt(today.times[k]);
 /* The server names the next prayer. If that has passed without an answer from the server (Pi
-   gone), the next one follows from the known times. */
-const fromServer=()=>piNow()<today.next.epoch;
-function nextKey(){
+   gone), the next one follows from the known times. `now` is the same for everything one drawing
+   shows: the row that is marked and the time in it must not fall on two sides of that moment. */
+const fromServer=now=>now<today.next.epoch;
+function nextKey(now){
   if(!today||!today.next) return "";
-  if(fromServer()) return today.next.label.toLowerCase();
-  const now=piNow();
+  if(fromServer(now)) return today.next.label.toLowerCase();
   return PRAYERS.find(k=>epochOf(k)>now)||"fajr";
 }
 function renderPrayers(){
@@ -49,9 +49,9 @@ function renderCountdown(){
 
 /* Progress bar below the next prayer: share of the time elapsed between the previous and the
    next prayer. */
-function progressWidth(){
+function progressWidth(now){
   if(!today||!today.next) return "0%";
-  const now=piNow(), cands=PRAYERS.map(epochOf);
+  const cands=PRAYERS.map(epochOf);
   cands.push(epochOf("isha")-86400, epochOf("fajr")+86400);   // cover the change of day
   let start=-Infinity,end=Infinity;
   for(const c of cands){ if(c<=now&&c>start)start=c; if(c>now&&c<end)end=c; }
@@ -62,7 +62,7 @@ function progressWidth(){
    that is tomorrow's Fajr, a minute off today's on many days. */
 function renderNext(){
   if(!today) return;
-  const next=nextKey(), width=progressWidth(), playsAt=next&&fromServer()&&today.next.time;
+  const now=piNow(), next=nextKey(now), width=progressWidth(now), playsAt=next&&fromServer(now)&&today.next.time;
   for(const k of ROWS){
     const row=rowOf(k); if(!row) continue;
     setText(row.querySelector(".time"),k===next&&playsAt||today.times[k]);

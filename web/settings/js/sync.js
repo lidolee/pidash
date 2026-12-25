@@ -16,9 +16,9 @@ export async function loadSync(){
     if (e.aborted) return;
     // snapserver unreachable -> 503 in the {"error":{"message":…}} envelope.
     setBoxHtml(box, mutedBox(e.status ? (e.message || ("HTTP " + e.status)) : T.netLoadFailed));
-    return;
+    return false;
   }
-  if (!data || typeof data !== "object"){ setBoxHtml(box, mutedBox(T.unreadable)); return; }
+  if (!data || typeof data !== "object"){ setBoxHtml(box, mutedBox(T.unreadable)); return false; }
   // Show only the fixed, native speakers: connected, and not a transient Snapweb browser client
   // (these report the host "Snapweb client" and come and go with every browser tab, which would
   // make the list fluctuate).

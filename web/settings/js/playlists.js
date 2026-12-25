@@ -36,8 +36,9 @@ export async function loadPlaylists(){
   try { await Promise.all([fetchPlaylists(), ambientReady()]); }
   catch(e){
     // Report only on the first load; afterwards the last state stays.
-    if (!e.aborted && !wrap.querySelector(".list")) showLoadError(wrap, "playlists", T.load.playlists, loadPlaylists);
-    return;
+    if (e.aborted) return;
+    if (!wrap.querySelector(".list")) showLoadError(wrap, "playlists", T.load.playlists, loadPlaylists);
+    return false;
   }
   paintSourceName();
   renderPlaylists(true);

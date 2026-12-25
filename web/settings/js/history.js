@@ -15,7 +15,9 @@ const HIST_ACTORS = ["manual","automatic","routine","external","system"];
 const srcText = s => s === "intern" ? "" : T.hist.src[s] || s;
 /* Older entries (kept for 90 days) still contain German actions, results and details; here they
    become the current ones. Details per action, so that names from user data (playlists, titles)
-   are never translated. */
+   are never translated. The old actions are PiDash's own: what another program reported keeps its
+   word, as in the database (src/db/migrations.rs), and their names are looked up with the area
+   they are logged in (i18n, hist.act "area:action"), so that the same word elsewhere stays as it is. */
 const OLD_ACTION = { "bt_lautstärke": "bt_volume", gespeichert: "saved", quelle: "ambient_source", "kalibrier-klick": "calibration-click", blink_ende: "blink_end" };
 const OLD_RESULT = { fehler: "error", gestartet: "started", angefordert: "requested", Warnsignal: "warning signal" };
 const onOff = d => ({ an: T.on, on: T.on, aus: T.off, off: T.off })[d] || d;
@@ -36,7 +38,7 @@ function histError(msg){
 function histRows(rows){
   const body = rows.map(e=>{
     const cl = T.hist.cat[e.category]||e.category;
-    const action = OLD_ACTION[e.action] || e.action;
+    const action = e.source !== "ingest" && OLD_ACTION[e.action] || e.action;
     const al = T.hist.act[e.category+":"+action]||T.hist.act[action]||e.action;
     const wl = T.hist.who[e.actor]||e.actor;
     // Class only from a fixed allowlist (attribute context, never the raw server value).

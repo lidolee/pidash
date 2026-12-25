@@ -194,8 +194,13 @@ Deno.test("history: old German and new English values appear in English, errors 
     hist_cat: { value: "", innerHTML: "" },
     hist_actor: { value: "", innerHTML: "" },
   };
+  // The area each action is logged in (src/): the renamed ones are named by area and action.
+  const AREA: Record<string, string> = {
+    "kalibrier-klick": "audio", "calibration-click": "audio", "bt_lautstärke": "audio", bt_volume: "audio",
+    saved: "settings", gespeichert: "settings", ambient_source: "ambient", quelle: "ambient",
+  };
   const row = (action: string, detail: string | null, result: string) => ({
-    ts: 1_700_000_000, category: "light", actor: "manual", source: "intern", action, detail, result,
+    ts: 1_700_000_000, category: AREA[action] ?? "light", actor: "manual", source: "intern", action, detail, result,
   });
   const rows = [
     row("blink_ende", "wand", "fehler"),

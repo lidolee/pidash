@@ -41,7 +41,7 @@ async function refresh(){
     clients = (await api.get(URL_BASE + "/clients")).clients;
   } catch(e){
     if (!clients) setBoxHtml(box, '<h2 class="st-section__title">'+T.acc.title+'</h2><p class="st-hint" role="alert">'+esc(e.message)+'</p>');
-    return;
+    return false;
   }
   setBoxHtml(box, html());
   onOld(undecided().length);

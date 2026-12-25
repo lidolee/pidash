@@ -18,7 +18,11 @@ let loaded = false;
 
 export async function loadRecent(){
   try { const d = await api.getLatest("recent", "/api/v1/audio/recent?limit=30"); items = Array.isArray(d) ? d : []; }
-  catch(e){ if (!e.aborted && !loaded) showLoadError($("recent"), "recent", T.load.recent, loadRecent); return; }
+  catch(e){
+    if (e.aborted) return;
+    if (!loaded) showLoadError($("recent"), "recent", T.load.recent, loadRecent);
+    return false;
+  }
   loaded = true;
   renderRecent();
 }

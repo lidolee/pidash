@@ -573,6 +573,36 @@ Deno.test("prayer times: the row of the next prayer shows the minute its call pl
   eq(await show("2026-12-24T23:05:00Z", "06:31"), "06:31 12:30 18:20 next fajr", "00:05: the new day agrees");
 });
 
+Deno.test("prayer times: the marked row and its time come from one look at the clock", async () => {
+  // Half a second before tomorrow's Fajr plays, with yesterday's list still on the wall: by the
+  // server the next one is Fajr at 06:31, by the list Fajr (06:30) is over and Dhuhr is next.
+  const epoch = Date.parse("2026-12-25T05:31:00Z") / 1000;
+  calls.length = 0;
+  clockJs.syncClock.fresh(1);
+  prayers.loadToday.fresh();
+  await clock.advance(0);
+  await open("/api/time")[0].reply({ t: epoch * 1000 - 500 });
+  await open("/api/today")[0].reply({ times: { ...TODAY.times, fajr: "06:30" }, next: { label: "Fajr", time: "06:31", epoch }, synced: true, timezone: "Europe/Zurich" });
+  const real = globalThis.performance;
+  const drawn = () => [dom.rows.fajr.classes.has("active"), dom.rows.fajr.querySelector(".time").textContent, dom.rows.dhuhr.classes.has("active")].join();
+  try {
+    const seen = new Set<string>();
+    // The second begins between two looks at the clock, wherever they are in the drawing.
+    for (let at = 1; at <= 12; at++) {
+      let looks = 0;
+      setGlobals({ performance: { now: () => clock.now + (++looks >= at ? 1000 : 0), timeOrigin: T0 } });
+      prayers.tick();
+      seen.add(drawn());
+      eq(["true,06:31,false", "false,06:30,true"].includes(drawn()), true, `look ${at}: ${drawn()}`);
+    }
+    eq([...seen].sort(), ["false,06:30,true", "true,06:31,false"], "both sides were drawn");
+  } finally {
+    setGlobals({ performance: real });
+  }
+  await clock.advance(3000); // the reload that the passed call asks for
+  for (const c of open("/api/today")) await c.reply(TODAY);
+});
+
 Deno.test("appointments: one dropout stays invisible, the second one is reported", async () => {
   const answer = async (body: unknown, status = 200) => {
     calls.length = 0;

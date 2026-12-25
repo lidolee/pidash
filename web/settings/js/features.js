@@ -106,7 +106,7 @@ export async function show(){
   if (applying) return;
   let restarting;
   try { [restarting] = await Promise.all([read(), loadDevices()]); }
-  catch(_e){ showLoadError($("features"), "features", T.load.features, show); return; }
+  catch(_e){ showLoadError($("features"), "features", T.load.features, show); return false; }
   render();
   const place = draft(PLACE);   // back to the same switch after the reload
   if (place){

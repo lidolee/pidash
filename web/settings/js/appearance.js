@@ -43,7 +43,9 @@ export async function loadAppearance(){
     render(d.rleud);
     mark(d);
   } catch(e){
-    if (!e.aborted) showLoadError($("appearance-fonts"), "appearance", T.load.fonts, loadAppearance);
+    if (e.aborted) return;
+    showLoadError($("appearance-fonts"), "appearance", T.load.fonts, loadAppearance);
+    return false;
   }
 }
 

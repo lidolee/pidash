@@ -199,12 +199,12 @@ export async function loadDisplays(fromTick){
   try { data = await api.getLatest("displays", "/api/v1/displays"); }
   catch(e){
     if (e.aborted) return;
-    if (list.length && !e.lasting){ render(); return; }   // a dropout: the last state stays
+    if (list.length && !e.lasting){ render(); return false; }   // a dropout: the last state stays
   }
   if (!Array.isArray(data)){
     setListHtml(box(), '<div class="pd-empty"><div class="pd-empty__title">'+esc(T.disp.loadFailed)+'</div>'+
       '<div class="pd-empty__text">'+esc(T.disp.loadFailedText)+'</div></div>');
-    return;
+    return false;
   }
   if (api.pending() > 0) return;   // do not overwrite the optimistic display
   for (const d of data){

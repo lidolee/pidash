@@ -210,14 +210,14 @@ export async function loadLamps(){
   try { data = await api.getLatest("devices", "/api/v1/lights/devices"); }
   catch(e){
     if (e.aborted) return;
-    if (devs.length && !e.lasting){ render(); return; }   // a dropout: the last state stays
+    if (devs.length && !e.lasting){ render(); return false; }   // a dropout: the last state stays
   }
   if (!Array.isArray(data)){
     if (pageVisible("/home")) setListHtml($("home-lights"), homeCard('<div class="st-note">'+esc(T.lampsUnavailable)+'</div>'));
     else setListHtml($("lamps"),
       '<div class="pd-empty"><div class="pd-empty__title">'+esc(T.lampsUnavailable)+'</div>'+
       '<div class="pd-empty__text">'+esc(T.lampsUnavailableText)+'</div></div>');
-    return;
+    return false;
   }
   devs = mergePending(data);
   for (const d of devs) if (d.offline) d.on = false;   // the hub only names the last state

@@ -18,7 +18,8 @@ function draw(s){
 }
 
 export async function loadLanguage(){
-  try { draw(await api.getLatest("language", SETTINGS)); } catch(_){ /* next time it is opened */ }
+  try { draw(await api.getLatest("language", SETTINGS)); }
+  catch(e){ if (!e.aborted) return false; }   // nothing is drawn: next time it is opened
 }
 async function save({ id, value }){
   api.cancel("language");

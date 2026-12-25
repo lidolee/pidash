@@ -51,8 +51,9 @@ export function renderFavs(){
 export async function loadFavs(){
   const r = await Promise.allSettled([fetchPlaylists(), fetchRadio(), fetchLiveTv()]);
   if (r.every(x => x.status === "rejected")){
-    if (!r[0].reason.aborted && !$("favs").querySelector(".fav")) showLoadError($("favs"), "favs", T.load.favorites, loadFavs);
-    return;
+    if (r[0].reason.aborted) return;
+    if (!$("favs").querySelector(".fav")) showLoadError($("favs"), "favs", T.load.favorites, loadFavs);
+    return false;
   }
   renderFavs();
   paintSourceName();
@@ -92,10 +93,15 @@ const eventRow = e => '<div class="trk trk--static"><span class="trk__body"><spa
 /** Without a calendar or appointments the card is missing. */
 export async function loadEvents(){
   if (isOff("calendar")) return;
-  let list = [];
+  let list = [], ok = true;
   try { list = await api.getLatest("events-next", "/api/appointments"); }
-  catch(e){ if (!e.lasting) return; }
+  catch(e){
+    if (e.aborted) return;
+    if (!e.lasting) return false;   // a dropout: the last state stays
+    ok = false;
+  }
   if (!Array.isArray(list)) list = [];
   setBoxHtml($("home-events"), !list.length ? "" : '<div class="list home-card"><div class="list__head">'+listIcon(LI.calendar)+
     '<h2 class="list__name">'+esc(T.wall.appointments)+'</h2></div><div class="tracks">'+list.slice(0, EVENTS).map(eventRow).join("")+'</div></div>');
+  return ok;
 }

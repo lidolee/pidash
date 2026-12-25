@@ -15,14 +15,16 @@ import { initLanguage, loadLanguage } from "../language.js";
 import { initPlaylistFile } from "../playlist-file.js";
 
 /** What only one subpage needs comes with it: load it and run init() once. */
-const parts = {};
+const parts = {}, inits = {};
 function part(name, load){
   if (!parts[name]){
-    parts[name] = load().then(async m => { await m.init(); return m; });
+    parts[name] = load().then(async m => { inits[name] = await m.init(); return m; });
     parts[name].catch(() => { delete parts[name]; dispatchEvent(new Event("pidash:stale")); });
   }
   return parts[name];
 }
+/** How the first load of a part ended, for revealAfter: `false` if it failed or the part did not arrive. */
+const first = (name, load) => part(name, load).then(() => inits[name], () => false);
 const profile = (path, also) => part("profile", () => import("../profile.js")).then(m => m.show(path, also), () => {});
 
 const climate = () => part("climate", () => import("../climate.js")).then(m => m.loadClimate(), () => {});
@@ -46,11 +48,11 @@ const PAGES = {
     if (has("ikea")) climate();
   },
   "/settings/devices": () => part("devices", () => import("../devices.js")).then(m => m.show(), () => {}),
-  "/settings/features": () => revealAfter("features", part("features", () => import("../features.js")).then(m => m.show(), () => {})),
+  "/settings/features": () => revealAfter("features", part("features", () => import("../features.js")).then(m => m.show(), () => false)),
   "/settings/appearance": () => { revealAfter("appearance-language", loadLanguage()); revealAfter("appearance-fonts", loadAppearance()); },
-  "/settings/account": path => profile(path, part("login", () => import("../login.js")).catch(() => {})),
+  "/settings/account": path => profile(path, first("login", () => import("../login.js"))),
   "/settings/system": () => {
-    revealAfter("sys-update", part("update", () => import("../update.js")));
+    revealAfter("sys-update", first("update", () => import("../update.js")));
     part("backup", () => import("../backup.js")).catch(() => {});
   },
   "/settings/help": () => { loadSystem(); loadHistory(); nameSteps(); },
