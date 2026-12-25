@@ -143,8 +143,8 @@ function leavePages(){
 
 /* The heights of the sections on the last visits, per first section of a load and per layout:
    { id: [[layout, height, …], …] } in localStorage, the layout seen last first. A phone has two
-   layouts, upright and turned; a window that is being resized has many, and only a few are kept. */
-const HEIGHTS = "pd-heights", LAYOUTS = 4;
+   layouts per tab, upright and turned; a window that is being resized has many, and only a few are kept. */
+const HEIGHTS = "pd-heights", LAYOUTS = 8;
 function heights(id){
   let all = {};
   try { all = JSON.parse(localStorage.getItem(HEIGHTS)) || {}; } catch(_e){ /* unreadable: none */ }
@@ -166,7 +166,8 @@ function layout(list){
  *  the request of a hub that hangs and asks again. The space then waits for the next answer and is
  *  given up without one. A load that failed brings nothing: its space is given up at once. */
 function keepSpace(id, parts){
-  const list = parts[0], fits = layout(list);
+  // Behind a tab another section shows, with a height of its own.
+  const list = parts[0], fits = [layout(list), ...parts.map(p => p.closest("[hidden]") ? 0 : 1)].join(" ");
   const last = heights(id).mine.find(h => h[0] === fits);
   const empty = parts.map(p => !p.childNodes.length);
   const before = parts.map(p => p.style.minHeight);   // someone else's: back in place afterwards

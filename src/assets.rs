@@ -270,6 +270,7 @@ static ASSETS: &[(&str, &[u8])] = embed![
     "settings/js/sunrise.js",
     "settings/js/sync.js",
     "settings/js/sysinfo.js",
+    "settings/js/tabs.js",
     "settings/js/text.js",
     "settings/js/tick.js",
     "settings/js/titles.js",

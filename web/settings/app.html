@@ -242,28 +242,31 @@
         </section>
 
         <section class="st-page" data-path="/listen" data-title="{{app.listen}}" hidden>
+          <div class="tabs" id="listen-tabs" role="tablist" aria-label="{{app.listen}}" hidden></div>
           <div class="st-section" id="lists" data-loading>
-            <h2 class="st-section__title">{{app.playlists}}<button type="button" class="btn btn--icon st-section__action" id="pl_add" title="{{createTitle}}" aria-label="{{createTitle}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/></svg></button></h2>
+            <h2 class="st-section__title sr-only">{{app.playlists}}</h2>
             <div id="playlists"><div class="st-note">{{loading}}</div></div>
+            <button type="button" class="btn" id="pl_add">{{createTitle}}</button>
           </div>
-          <div class="st-section">
+          <div class="st-section" id="radio-box">
             <h2 class="st-section__title sr-only">{{stationsName}}</h2>
             <div id="radio"><div class="st-note">{{loading}}</div></div>
           </div>
-          <div class="st-section" id="tv">
-            <h2 class="st-section__title">{{liveTv}}</h2>
+          <div class="st-section" id="tv" hidden>
+            <h2 class="st-section__title sr-only">{{liveTv}}</h2>
             <div id="sunrise" data-need="sunrise"></div>
             <div id="sr-channels" data-need="sunrise"></div>
 <!--plugin livetv-->            <div id="livetv"><div class="st-note" data-wait>{{loading}}</div></div>
             <div id="ltv-stations"></div>
 <!--/plugin-->          </div>
-          <div class="st-section">
+          <div class="st-section" id="recent-box">
             <h2 class="st-section__title sr-only">{{recent}}</h2>
             <div id="recent"></div>
           </div>
         </section>
 
         <section class="st-page" data-path="/devices" data-title="{{app.devices}}" hidden>
+          <div class="tabs" id="device-tabs" role="tablist" aria-label="{{app.devices}}" hidden></div>
           <div class="st-section" id="lamps-box" data-need="lights" data-loading>
             <div id="lamps"><div class="st-note">{{loading}}</div></div>
           </div>
@@ -534,8 +537,8 @@
   }
   // Fetch the modules of the area now, otherwise pages/app.js waits for them file by file.
   ({home:"pages/home desk lamps rooms home",
-    listen:"pages/listen playlists tracks radio livetv recent downloads audio-clicks search stations sunrise modal sortable",
-    devices:"pages/devices lamps desk displays modal",
+    listen:"pages/listen tabs playlists tracks radio livetv recent downloads audio-clicks search stations sunrise modal sortable",
+    devices:"pages/devices tabs lamps desk displays modal",
     settings:"pages/settings menu-state prayers settings-form place calculation sync appearance sysinfo history playlist-file language"
   })[showPage(location.pathname).split("/")[1]].split(" ").forEach(function(m){
     var l=document.createElement("link");l.rel="modulepreload";l.href="/settings/js/"+m+".js";document.head.appendChild(l)});

@@ -31,6 +31,7 @@ export class El {
   rect = { top: 0, bottom: 0, left: 0, right: 0, height: 0 };
   offsetHeight = 0;
   offsetWidth = 0;
+  tabIndex = 0;
   title = "";
   scrollTop = 0;
   value = "";

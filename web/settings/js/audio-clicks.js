@@ -12,7 +12,6 @@ import { onClick } from "./clicks.js";
 import { renderRadio, toggleRadioFavorite } from "./radio.js";
 import { renderTracks, toggleFavorite } from "./tracks.js";
 import { renderPlaylists, loadPlaylists, startRename, openDeleteModal } from "./playlists.js";
-import { toggleRecent } from "./recent.js";
 import { handleSearchClick } from "./search.js";
 import { handleLiveTvClick } from "./livetv.js";
 import { handleSunriseClick } from "./sunrise.js";
@@ -83,8 +82,7 @@ function askRemoveTrack(btn){
 
 /** Clicks in the lists; `true` if the click belonged here. */
 function handleListClick(e){
-  // History and search (before the row click).
-  if (e.target.closest("[data-recent-toggle]")){ toggleRecent(); return true; }
+  // Search (before the row click).
   if (handleSearchClick(e)) return true;
   const renameBtn = e.target.closest("[data-rename]");
   if (renameBtn){ startRename(renameBtn.getAttribute("data-rename")); return true; }
@@ -114,13 +112,7 @@ function handleListClick(e){
     // Accordion: only one list open at a time. Clicking the open one closes it.
     if (openTracks.has(tog)) openTracks.clear();
     else { openTracks.clear(); openTracks.add(tog); }
-    if (state.radioOpen){ state.radioOpen = false; renderRadio(); }
     renderPlaylists(true); return true; }
-  // Radio card: same accordion, expanding it closes an open playlist.
-  if (e.target.closest("[data-radio-toggle]")){
-    state.radioOpen = !state.radioOpen;
-    if (state.radioOpen && openTracks.size){ openTracks.clear(); renderPlaylists(false); }
-    renderRadio(); return true; }
   return false;
 }
 
@@ -133,7 +125,6 @@ export function initAudioClicks(){
     if (e.key !== "Enter" && e.key !== " ") return;
     const t = e.target;
     if (t && t.matches && t.matches("[data-tog]")){
-      if (t.closest("[data-recent-toggle]")){ e.preventDefault(); toggleRecent(); return; }
       e.preventDefault();
       t.click();
     }

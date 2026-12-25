@@ -64,11 +64,19 @@ Deno.test("search: a YouTube hit can be added but not played with picture, and n
   eq(gone(), []);
 });
 
-Deno.test("listen page: the section for pictures needs a Sunrise TV account, so it is not a bare title", async () => {
-  const tv = doc.getElementById("tv")!;
-  eq(tv.dataset.need, undefined);
-  (await import(JS + "pages/listen.js")).init();
-  eq(tv.dataset.need, "sunrise");
+Deno.test("listen page: without live TV the tab for pictures needs a Sunrise TV account", async () => {
+  const page = await import(JS + "pages/listen.js");
+  const tabs = () => doc.querySelectorAll("#listen-tabs [data-tab]").map((t) => t.dataset.tab);
+  page.init();
+  page.show();
+  await settle();
+  eq(tabs(), ["playlists", "radio", "recent"]);
+  eq(doc.getElementById("tv")!.hidden, true);
+  doc.documentElement.dataset.has = "any sunrise";
+  page.show();
+  await settle();
+  eq(tabs(), ["playlists", "radio", "tv", "recent"]);
+  delete doc.documentElement.dataset.has;
   eq(gone(), []);
 });
 

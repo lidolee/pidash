@@ -9,14 +9,14 @@ import { setListHtml } from "./limit.js";
 
 /* ---- All devices of the hub ---------------------------------------------------
    GET /api/v1/lights/devices: lights, plugs, sensors, remotes with room, capabilities and state.
-   Grouped by kind, then by room. Control per device (hub id; names are not unique on the hub):
+   One kind at a time (a tab of the page), grouped by room. Control per device (hub id; names are not unique on the hub):
    POST /api/v1/light-devices/{id}. Sliders send on release (change) and show the value while
    dragging. */
 const KINDS = [
-  { kind: "light",  title: () => T.dev.lights },
-  { kind: "outlet", title: () => T.dev.plugs },
-  { kind: "sensor", title: () => T.dev.sensors },
-  { kind: "remote", title: () => T.dev.remotes },
+  { id: "lights",  kind: "light",  title: () => T.dev.lights },
+  { id: "plugs",   kind: "outlet", title: () => T.dev.plugs },
+  { id: "sensors", kind: "sensor", title: () => T.dev.sensors },
+  { id: "remotes", kind: "remote", title: () => T.dev.remotes },
 ];
 const PLUG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16,7V3H14V7H10V3H8V7H8C7,7 6,8 6,9V14.5L9.5,18V21H14.5V18L18,14.5V9C18,8 17,7 16,7Z"/></svg>';
 const MOTION = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5,5.5C14.59,5.5 15.5,4.58 15.5,3.5C15.5,2.38 14.59,1.5 13.5,1.5C12.39,1.5 11.5,2.38 11.5,3.5C11.5,4.58 12.39,5.5 13.5,5.5M9.89,19.38L10.89,15L13,17V23H15V15.5L12.89,13.5L13.5,10.5C14.79,12 16.79,13 19,13V11C17.09,11 15.5,10 14.69,8.58L13.69,7C13.29,6.38 12.69,6 12,6C11.69,6 11.5,6.08 11.19,6.08L6,8.28V13H8V9.58L9.79,8.88L8.19,17L3.29,16L2.89,18L9.89,19.38Z"/></svg>';
@@ -24,6 +24,7 @@ const DOOR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8,3C6.89,3 6
 const REMOTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,0C8.96,0 6.21,1.23 4.22,3.22L5.63,4.63C7.24,3.02 9.5,2 12,2C14.5,2 16.76,3.02 18.37,4.63L19.78,3.22C17.79,1.23 15.04,0 12,0M7.05,6.05L8.46,7.46C9.37,6.56 10.62,6 12,6C13.38,6 14.63,6.56 15.54,7.46L16.95,6.05C15.68,4.78 13.93,4 12,4C10.07,4 8.32,4.78 7.05,6.05M12,15A2,2 0 0,1 10,13A2,2 0 0,1 12,11A2,2 0 0,1 14,13A2,2 0 0,1 12,15M15,9H9A1,1 0 0,0 8,10V22A1,1 0 0,0 9,23H15A1,1 0 0,0 16,22V10A1,1 0 0,0 15,9Z"/></svg>';
 
 let devs = [];
+let shown = null;   // id of the kind on the page; none chosen or none there: the first there is
 /* Pending changes per device: the hub reports the new state only after seconds (measured on the
    Pi). Until it confirms it (at most PENDING_MS), the value remembered here wins on loading, so
    the display does not jump back. */
@@ -179,28 +180,35 @@ function renderRooms(){
     }).join("")+'</div>'));
 }
 
-function render(){
-  if (pageVisible("/home")){ renderRooms(); return; }
-  let html = "";
-  for (const k of KINDS){
-    const list = devs.filter(d => d.kind === k.kind);
-    if (!list.length) continue;
-    const rooms = roomsOf(list);
-    html += '<h2 class="st-subhead">'+esc(k.title())+' <span class="list__badge">'+list.length+'</span></h2>';
-    for (const r of rooms){
-      const inRoom = list.filter(d => (d.room || T.dev.noRoom) === r).sort((x, y) => (x.name||"").localeCompare(y.name||""));
-      const ctl = k.kind === "light" || k.kind === "outlet";
-      const onCount = inRoom.filter(d => d.on).length;
-      html += '<div class="list">'+
-        '<div class="list__head">'+listIcon(LI.home)+'<span class="list__name">'+esc(r)+'</span><span class="list__badge">'+inRoom.length+'</span>'+
+/** The kinds of devices there are: `[{ id, label, count }]`. */
+export const lampKinds = () => KINDS
+  .map(k => ({ id: k.id, label: k.title(), count: devs.filter(d => d.kind === k.kind).length })).filter(k => k.count);
+/** Chooses the kind the page shows (`id` from lampKinds). */
+export function showLamps(id){
+  shown = id;
+  if (devs.length) render();
+}
+
+/** The devices of one kind, a card per room. */
+function kindHtml(k){
+  const list = devs.filter(d => d.kind === k.kind), ctl = k.kind === "light" || k.kind === "outlet";
+  return roomsOf(list).map(r => {
+    const inRoom = list.filter(d => (d.room || T.dev.noRoom) === r).sort((x, y) => (x.name||"").localeCompare(y.name||""));
+    const onCount = inRoom.filter(d => d.on).length;
+    return '<div class="list">'+
+        '<div class="list__head">'+listIcon(LI.home)+'<h2 class="list__name">'+esc(r)+'</h2><span class="list__badge">'+inRoom.length+'</span>'+
           (ctl ? '<span class="list__state pending">'+esc(T.dev.onCount(onCount))+'</span>'+
             '<label class="ptog" title="'+esc(onCount ? T.dev.allOff : T.dev.allOn)+'"><input type="checkbox" id="room-'+k.kind+'-'+esc(r)+'" data-room-power="'+esc(r)+'" data-kind="'+k.kind+'"'+(onCount ? ' checked' : '')+(inRoom.every(d => d.offline) ? ' disabled' : '')+' aria-label="'+esc(T.dev.roomAll({ kind: k.title(), room: r }))+'"><span class="ptog__sl"></span></label>' : '')+
         '</div>'+
         '<div class="tracks">'+roomRows(inRoom)+'</div>'+
       '</div>';
-    }
-  }
-  setListHtml($("lamps"), html);
+  }).join("");
+}
+
+function render(){
+  if (pageVisible("/home")){ renderRooms(); return; }
+  const there = lampKinds().map(k => k.id), id = there.includes(shown) ? shown : there[0];
+  setListHtml($("lamps"), id ? kindHtml(KINDS.find(k => k.id === id)) : "");
 }
 
 export async function loadLamps(){
