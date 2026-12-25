@@ -695,6 +695,13 @@ mod tests {
             assert_eq!(e.status(), StatusCode::SERVICE_UNAVAILABLE, "{silent}");
             assert_eq!(e.public_message(), "Lights are offline", "{silent}");
         }
+        // The hub answered: "offline" would send people looking for the wrong fault.
+        let refused = of("ERR: refused: HTTP Error 400: Bad Request");
+        assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            refused.public_message(),
+            "The lamp hub did not accept this setting."
+        );
         let u: AppError = lights::LightError::Unreachable.into();
         assert_eq!(u.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
