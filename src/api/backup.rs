@@ -1,7 +1,7 @@
 //! Download, check and restore the backup file.
 //!
 //! **Needs protection (login):** `GET …/download` and `GET …/safety-copy` return the history
-//! and private calendar addresses, and the POST routes replace everything.
+//! and the settings, and the POST routes replace everything.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -115,7 +115,7 @@ async fn api_download(State(state): State<Arc<AppState>>) -> Result<Response, Ap
         let places = Places::from_env();
         let settings = state.settings.read().clone();
         let file = files::sibling(&places.db, ".download");
-        let bytes = bundle::create(&state.db, &settings, &places.calendars, &file, db::now())
+        let bytes = bundle::create(&state.db, &settings, &file, db::now())
             .and_then(|()| Ok(std::fs::read(&file)?));
         let _ = db::remove_db_files(&file);
         Ok(bytes?)
@@ -201,7 +201,7 @@ async fn restore(
     blocking(move || {
         let checked = bundle::check(&bytes, &places)?;
         let settings = state.settings.read().clone();
-        backup::safety_copy(&state.db, &settings, &places.calendars, &backups)?;
+        backup::safety_copy(&state.db, &settings, &backups)?;
         let summary = checked.summary.clone();
         checked.commit(&state.db, &places)?;
         Ok(summary)
@@ -220,7 +220,6 @@ mod tests {
         Places {
             db: dir.join("broker.db"),
             config: dir.join("pidash.toml"),
-            calendars: dir.join("calendars.txt"),
             work: dir.join("work"),
         }
     }
@@ -237,7 +236,7 @@ mod tests {
     fn bundle_of(state: &AppState, dir: &Path) -> Bytes {
         let f = dir.join("x.pidash-backup");
         let s = state.settings.read().clone();
-        bundle::create(&state.db, &s, &dir.join("calendars.txt"), &f, 5).unwrap();
+        bundle::create(&state.db, &s, &f, 5).unwrap();
         std::fs::read(f).unwrap().into()
     }
 

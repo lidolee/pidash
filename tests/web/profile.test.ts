@@ -10,7 +10,7 @@ const store = new Map<string, string>();
 let google = true, revoked = true, ok = true, error: Record<string, string> = { message: "disk full" };
 const clients = [{ id: 1, kind: "device", name: "iPhone", last_used: 1797870000 }, { id: 7, kind: "screen", name: "Wall", last_used: 1797870000 }];
 const connections: Record<string, unknown>[] = [
-  { id: null, provider: "other", kind: "file", name: "", problem: null, reconnect: false, last_sync: 1797870000, calendars: [] },
+  { id: "f1", provider: "other", kind: "link", name: "", problem: null, reconnect: false, last_sync: 1797870000, calendars: [] },
   { id: "l1", provider: "apple", kind: "link", name: "Fam <b>", problem: "calendar_link_gone", reconnect: false, last_sync: 1797870000, calendars: [] },
   { id: "o1", provider: "outlook", kind: "account", name: "alex@example.com", problem: "calendar_reconnect", reconnect: true, last_sync: null,
     calendars: [{ id: "m", name: "Main", color: null, primary: true, selected: true, problem: false }, { id: "n", name: "Work", color: 'red" onclick="x', primary: false, selected: false, problem: true }] },
@@ -89,7 +89,7 @@ test("account: the page waits for the list of devices below it too", async () =>
 });
 
 const text = (s: string) => $(s).textContent;
-test("connections: name, origin, problem with the last state; those from the file cannot be disconnected", async () => {
+test("connections: name, origin, problem with the last state; each can be disconnected", async () => {
   await open();
   const cards = doc.querySelectorAll("#profile-connections .con");
   eq(cards.map((c) => c.querySelector(".list__name")!.textContent), ["Calendar", "Fam <b>", "alex@example.com", "sam@example.com"]);
@@ -97,8 +97,8 @@ test("connections: name, origin, problem with the last state; those from the fil
   eq(doc.querySelectorAll("#profile-connections .cal-dot").map((e) => e.getAttribute("style")), [null, null, "--cal:#9fe1e7"], "only real colors");
   const broken = "Can’t be loaded right now";
   eq([cards[2], cards[3]].map((c) => c.textContent.includes(broken)), [false, true], "only what is on");
-  eq(cards.map((c) => !!c.querySelector("[data-off]")), [false, true, true, true]);
-  eq(cards[0].textContent.includes("Added on the device"), true);
+  eq(cards.map((c) => !!c.querySelector("[data-off]")), [true, true, true, true]);
+  eq(cards[0].querySelector(".trk__meta")!.textContent.startsWith("Calendar link · "), true);
   eq(cards[1].textContent.includes("Copy it again. The last known events are still shown."), true);
   eq([cards[2].textContent.includes("last known"), !!cards[2].querySelector("[data-again]")], [false, true], "never loaded");
 });

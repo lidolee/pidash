@@ -8,7 +8,6 @@ be changeable from the network, and automated installations.
 | `/var/lib/pidash/pidash.toml` | [Settings](#settings) from the interface | PiDash |
 | `/etc/pidash/audio.conf` | [Speaker and audio output](#audio) | root |
 | `/etc/systemd/system/pidash.service.d/*.conf` | [Environment variables](#environment-variables) | root |
-| `/var/lib/pidash/calendars.txt` | [Calendar links](#calendar-links), optional | PiDash |
 | `/etc/pidash/snapserver.conf` | Snapcast | root |
 | `/etc/pidash/google.json` | [Google Calendar](google-calendar.md), optional | root |
 
@@ -110,7 +109,6 @@ The package sets these where they differ from the built-in value.
 | `PIDASH_MEDIA` | `web/media` | Music library and background video |
 | `PIDASH_ASSETS` | `assets` | Your own prayer sounds |
 | `PIDASH_FONTS` | `web/fonts` | Fonts |
-| `PIDASH_CALENDARS` | `calendars.txt` | Calendar links |
 | `PIDASH_YTDLP` | `yt-dlp` | Program for YouTube |
 | `PIDASH_FFMPEG` | empty | Folder with ffmpeg and ffprobe; empty for the search path. The package uses `/usr/libexec/pidash/bin` |
 | `PIDASH_SNAPSERVER_CONF` | `/etc/pidash/snapserver.conf` | Where PiDash reads the settings of snapserver |
@@ -135,11 +133,6 @@ On a device with its own screen, the browser keeps the old address until it star
 sudo systemctl restart pidash-screen
 ```
 
-## Calendar links
-
-Calendars are normally connected under Settings → Calendars. For automated installations, `calendars.txt` takes one iCal
-address per line. These links are secret: anyone who knows one can read the calendar.
-
 ## Data and backup
 
 Everything that belongs to a device is in `/var/lib/pidash`:
@@ -157,6 +150,8 @@ PiDash copies the database every day, as soon as the clock is right, and keeps t
 drive, so they help against a damaged file, not against a failed card. For that, download a backup under Settings →
 Update and backup, or set `PIDASH_BACKUP_COPY_DIR`.
 
-A backup file contains settings, playlists, favorites, history and the links from `calendars.txt`. It does not contain the account, paired
+A backup file contains settings, playlists, favorites and history. It does not contain the account, paired
 screens, keys, connected calendars or the music itself; the songs are downloaded again. Because of the history and
-the calendar links, store it safely.
+your place in the settings, store it safely.
+
+Calendars are connected in the app only, under Settings → Calendars, also on automated installations.

@@ -90,8 +90,8 @@ fn copy_to(
     Ok(())
 }
 
-/// Copies so that only the service can read the result: the file contains secret calendar
-/// URLs.
+/// Copies so that only the service can read the result: the file contains the history and the
+/// settings.
 fn copy_private(from: &Path, to: &Path) -> std::io::Result<()> {
     let _ = std::fs::remove_file(to);
     let mut out = files::create_private(to)?;
@@ -178,7 +178,7 @@ async fn copy_once(state: &Arc<AppState>, dir: &Path, date: NaiveDate) -> Result
     let (db, settings) = (state.db.clone(), state.settings.read().clone());
     blocking(Box::new(move || {
         let local = files::sibling(&places.db, ".copy");
-        let res = bundle::create(&db, &settings, &places.calendars, &local, db::now())
+        let res = bundle::create(&db, &settings, &local, db::now())
             .map_err(|e| e.to_string())
             .and_then(|()| copy_to(&local, &target, date, disk));
         let _ = db::remove_db_files(&local);

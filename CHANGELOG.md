@@ -3,6 +3,17 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.17.0
+
+### Removed
+
+- **Calendars from a file:** PiDash no longer reads `calendars.txt`. Calendars are connected only in the app, under
+  Settings → Calendars. A calendar that came from the file disappears with this update: add it in the app. The file itself stays on
+  the device and contains secret links, so delete it: `sudo rm /var/lib/pidash/calendars.txt`. The variable `PIDASH_CALENDARS` has
+  no effect any more.
+- **Calendar links in backups:** a backup file no longer contains the links from `calendars.txt`, and restoring an older backup
+  no longer brings them back.
+
 ## 0.16.0
 
 ### Removed

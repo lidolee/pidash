@@ -75,7 +75,7 @@ echo "user units:"; ls -1 /usr/lib/systemd/user/ | grep -E "geb-|dirigera"
 echo "tmpfiles:"; cat /usr/lib/tmpfiles.d/pidash-snapaudio.conf
 echo "config:"; ls -l /usr/share/pidash/pidash.toml.example /etc/pidash/audio.conf; test ! -e /etc/pidash/pidash.toml || ls -l /etc/pidash/pidash.toml
 echo "data dirs:"; ls -ld /var/lib/pidash /var/lib/pidash/assets /var/lib/pidash/media
-echo "assets env in unit:"; grep -E "PIDASH_ASSETS|PIDASH_CALENDARS" /usr/lib/systemd/system/pidash.service
+echo "assets env in unit:"; grep PIDASH_ASSETS /usr/lib/systemd/system/pidash.service
 echo "uid drop-in (from %post):"; cat /etc/systemd/system/pidash.service.d/10-runtime-dir.conf; echo "  -> expected: /run/user/$(id -u pidash)"
 echo "calls to prayer (same files as in the repository):"
 (cd /usr/share/pidash/assets && sha256sum -- *.mp3) | (cd /work/packaging/sounds && sha256sum -c -)

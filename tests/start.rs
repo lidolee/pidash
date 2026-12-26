@@ -67,7 +67,6 @@ impl Device {
             ("PIDASH_BACKUP_DIR", "backups"),
             ("PIDASH_ASSETS", "assets"),
             ("PIDASH_MEDIA", "media"),
-            ("PIDASH_CALENDARS", "calendars.txt"),
             ("PIDASH_UPDATE_DIR", "update"),
         ] {
             cmd.env(key, dir.join(name));
@@ -192,13 +191,17 @@ fn a_port_in_use_ends_the_program() {
 #[test]
 fn every_rejected_request_is_logged_once() {
     let dir = tempfile::tempdir().unwrap();
+    // Setting up erases the calendars of a previous owner, so connect one afterwards.
+    drop(Device::with_account(dir.path(), &tools()));
     // A calendar that could never be loaded: 503.
+    let link =
+        r#"{"id":"1","provider":"other","kind":"link","url":"https://calendar.invalid/a.ics"}"#;
     std::fs::write(
-        dir.path().join("calendars.txt"),
-        "https://calendar.invalid/a.ics\n",
+        dir.path().join("calendar-accounts.json"),
+        format!(r#"{{"accounts":[{link}]}}"#),
     )
     .unwrap();
-    let device = Device::with_account(dir.path(), &tools());
+    let device = Device::start(dir.path(), &tools());
     assert_eq!(device.get("/api/appointments").0, 503);
     let log = device.log();
     let lines: Vec<_> = log
@@ -206,6 +209,29 @@ fn every_rejected_request_is_logged_once() {
         .filter(|l| l.contains("/api/appointments"))
         .collect();
     assert_eq!(lines.len(), 1, "{lines:#?}");
+}
+
+/// Calendars are connected in the app only: the list of links older versions read, here where
+/// they looked by default, adds none.
+#[test]
+fn a_file_with_calendar_links_is_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("calendars.txt"),
+        "https://calendar.invalid/a.ics\n",
+    )
+    .unwrap();
+    let device = Device::with_account(dir.path(), &tools());
+    let end = Instant::now() + Duration::from_secs(10);
+    // 503 only until the connections have been read for the first time.
+    let (status, body) = loop {
+        let answer = device.get("/api/appointments");
+        if answer.0 != 503 || Instant::now() > end {
+            break answer;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!((status, body.as_str()), (200, "[]"), "{}", device.log());
 }
 
 #[test]

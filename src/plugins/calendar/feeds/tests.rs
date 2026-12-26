@@ -2,11 +2,13 @@ use axum::http::Method;
 use axum::routing::get;
 use chrono::TimeDelta;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
 
 use super::*;
-use crate::plugins::calendar::of;
+use crate::env_config::EnvConfig;
+use crate::plugins::calendar::accounts::Accounts;
+use crate::plugins::calendar::{of, Calendar};
 use crate::test_support::{owner_router, request, test_state};
 
 const PATH: &str = "/api/v1/profile/connections";
@@ -33,7 +35,7 @@ fn view(state: &Ctx) -> Value {
 pub(crate) async fn poll_all(state: &Ctx) {
     let keys: Vec<String> = {
         let cal = state.calendar.now.read();
-        cal.feeds.iter().map(|f| f.source.key().into()).collect()
+        cal.feeds.iter().map(|f| f.account.id.clone()).collect()
     };
     for key in keys {
         poll(state, &key).await;
@@ -76,25 +78,43 @@ async fn a_failing_source_keeps_its_events_and_the_others_carry_on() {
     let url = |p: &str| format!("http://127.0.0.1:{port}/{p}");
     let state = of(&test_state().0);
     assert_eq!(shown(&state), None, "nothing read yet");
-    // From calendars.txt, addresses in the home network are allowed too.
-    let links = vec![url("a"), url("b")];
-    sync(&state, links.clone());
+    let links = [url("a"), url("b")];
+    let ids = links.clone().map(|url| {
+        let link = Access::Link { url };
+        let accounts = &state.calendar.accounts;
+        accounts.add(Provider::Other, String::new(), link).unwrap()
+    });
+    sync(&state);
     assert_eq!(shown(&state), None, "nothing loaded yet");
-    for l in &links {
-        assert_eq!(poll(&state, l).await, None);
+    // [`poll`] would refuse the test server: it is on this device.
+    let poll = |i: usize| {
+        let (state, id, url) = (state.clone(), ids[i].clone(), links[i].clone());
+        async move {
+            let now = Utc::now();
+            let round = link_round(&state, &url, LOCAL, now).await;
+            let error = round.error;
+            changed(&state, &id, |f| f.apply(round, now));
+            error
+        }
+    };
+    for i in [0, 1] {
+        assert_eq!(poll(i).await, None);
     }
     assert_eq!(shown(&state).unwrap(), ["Old", "Two"]);
     assert!(state.calendar.now.read().failing_for().is_none());
 
     DOWN.store(true, SeqCst);
-    assert_eq!(poll(&state, &links[0]).await, Some(Error::Gone));
-    assert_eq!(poll(&state, &links[1]).await, None);
+    assert_eq!(poll(0).await, Some(Error::Gone));
+    assert_eq!(poll(1).await, None);
     assert_eq!(shown(&state).unwrap(), ["Old", "New"]);
     assert!(state.calendar.now.read().failing_for().is_some());
     let v = view(&state);
     assert_eq!(v[0]["problem"], "calendar_link_gone");
     assert!(v[0]["last_sync"].is_i64());
-    assert_eq!((&v[0]["id"], &v[0]["kind"]), (&Value::Null, &json!("file")));
+    assert_eq!(
+        (&v[0]["id"], &v[0]["kind"]),
+        (&json!(ids[0]), &json!("link"))
+    );
     assert_eq!(
         (&v[1]["name"], &v[1]["problem"]),
         (&json!("New calendar"), &Value::Null)
@@ -105,12 +125,12 @@ async fn a_failing_source_keeps_its_events_and_the_others_carry_on() {
     );
 
     DOWN.store(false, SeqCst);
-    assert_eq!(poll(&state, &links[0]).await, None);
+    assert_eq!(poll(0).await, None);
     assert_eq!(view(&state)[0]["problem"], Value::Null);
-    // Removed from the file: gone, while the other one keeps its state.
-    sync(&state, links[1..].to_vec());
+    // Disconnected: gone, while the other one keeps its state.
+    remove(&state, &ids[0]).unwrap();
     assert_eq!(shown(&state).unwrap(), ["New"]);
-    sync(&state, Vec::new());
+    remove(&state, &ids[1]).unwrap();
     assert_eq!(
         shown(&state).unwrap(),
         Vec::<String>::new(),
@@ -119,19 +139,21 @@ async fn a_failing_source_keeps_its_events_and_the_others_carry_on() {
 }
 
 #[tokio::test]
-async fn an_unreadable_file_keeps_its_calendars() {
+async fn an_unreadable_accounts_file_keeps_its_calendars() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("calendars.txt");
-    assert!(read_links(&file).unwrap().is_empty(), "missing");
-    std::fs::write(&file, b"# Familie M\xfcller\nhttps://h/a\nhttps://h/a\n").unwrap();
-    assert_eq!(read_links(&file).unwrap(), ["https://h/a"], "Latin-1");
-
-    let state = of(&test_state().0);
-    let read = links_or_known(&state, read_links(&file));
-    sync(&state, read);
-    let unreadable = read_links(dir.path());
-    assert!(unreadable.is_err());
-    assert_eq!(links_or_known(&state, unreadable), ["https://h/a"]);
+    let file = dir.path().join("calendar-accounts.json");
+    let accounts = Accounts::new(&EnvConfig::default(), Some(file.clone()));
+    let state = Ctx {
+        core: test_state().0,
+        calendar: Arc::new(Calendar::with_accounts(accounts)),
+    };
+    connected(&state, "Dentist");
+    std::fs::write(&file, "{").unwrap();
+    sync(&state);
+    assert_eq!(shown(&state).unwrap(), ["Dentist"]);
+    std::fs::remove_file(&file).unwrap();
+    sync(&state);
+    assert_eq!(shown(&state).unwrap(), Vec::<String>::new());
 }
 
 /// curl would otherwise expand `[1-3]` and `{a,b}` into several requests.
@@ -427,7 +449,7 @@ async fn heavy_calendars_are_polled_less_often() {
             Ok(Round::default())
         })
     };
-    let mut feed = Feed::new(Source::File(String::new()));
+    let mut feed = Feed::new(Account::link("x"));
     let mut every = |r: Round| {
         feed.apply(r, Utc::now());
         feed.every()
@@ -483,7 +505,7 @@ async fn loop_keeps_the_interval_of_heavy_calendars() {
 /// A fetch without new events whose computation took `took`.
 fn changed_nothing(state: &Ctx, key: &str, took: Duration) {
     let mut cal = state.calendar.now.write();
-    let feed = cal.feeds.iter_mut().find(|f| f.source.key() == key);
+    let feed = cal.feeds.iter_mut().find(|f| f.account.id == key);
     let round = Round {
         took: Some(took),
         ..Round::default()
@@ -509,7 +531,7 @@ async fn many_calendars_take_turns() {
             primary: false,
         })
         .collect();
-    let mut feed = Feed::new(Source::File(String::new()));
+    let mut feed = Feed::new(Account::link("x"));
     let mut round = async |bad: &[&str]| {
         let list = async { Ok((None, list.clone())) };
         let load = |id: String| {
@@ -578,7 +600,7 @@ fn large_calendar_uses_little_memory_and_shows_the_same() {
         };
         let round = ics_round(&text, chrono_tz::UTC, now).unwrap();
         for (cal, round) in [(&mut all, every), (&mut few, round)] {
-            let mut feed = Feed::new(Source::File(String::new()));
+            let mut feed = Feed::new(Account::link("x"));
             feed.apply(round, now);
             cal.feeds.push(feed);
         }

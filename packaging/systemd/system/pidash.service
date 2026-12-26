@@ -40,10 +40,8 @@ Environment=PIDASH_CONFIG=/var/lib/pidash/pidash.toml
 Environment=PIDASH_DB=/var/lib/pidash/broker.db
 Environment=PIDASH_FONTS=/usr/share/pidash/fonts
 Environment=PIDASH_MEDIA=/var/lib/pidash/media
-# Custom call to prayer MP3s (they take precedence over pidash-sounds) and the list of iCal
-# sources (secret, src/plugins/calendar.rs).
+# Custom call to prayer MP3s (they take precedence over pidash-sounds).
 Environment=PIDASH_ASSETS=/var/lib/pidash/assets
-Environment=PIDASH_CALENDARS=/var/lib/pidash/calendars.txt
 # ffmpeg from the package pidash-ffmpeg, which plays the radio. The directory also holds the
 # ffprobe of pidash-ytdlp.
 Environment=PIDASH_FFMPEG=/usr/libexec/pidash/bin
@@ -90,7 +88,7 @@ UMask=0077
 # change neither binaries nor /etc nor units. The service writes to:
 #   * /var/lib/pidash    database (PIDASH_DB, WAL files next to it), settings file
 #                        (config.rs: temporary file + rename in the same directory),
-#                        media/assets, calendars.txt, yt-dlp output
+#                        media/assets, calendar-accounts.json, yt-dlp output
 #   * /var/cache/pidash  XDG_CACHE_HOME (see below)
 #   * /tmp               private (PrivateTmp, see below)
 # Unix sockets (PipeWire, dirigera.sock below XDG_RUNTIME_DIR) stay reachable through
