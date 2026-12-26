@@ -145,7 +145,7 @@ and `events` in `/api/audio` is empty.
 | `GET /api/appointments` | Up to six appointments `[{"date_label","time_label","summary","day","all_day","until"}]`; 503 while a connected calendar has never been loaded |
 | `GET /api/audio` | Planned prayer audio `{"server_epoch","ambient","events":[{"epoch","file","label"}],"native_audio"}` |
 | `GET /api/time` | `{"t"}`: server time in ms, for synchronizing clocks. `?zone=true` adds `"timezone"` of the place, `?video=true` adds `"video"`: whether the media folder holds a background video for the wall (`bg.mp4`) |
-| `POST /api/test/{event}` | Plays a test three seconds later. `event`: `fajr`, `dhuhr`, `asr`, `maghrib`, `isha`, `friday_morning`, `salawat`. `409` from ten minutes before a call until its salawat has ended |
+| `POST /api/test/{event}` | Plays a test three seconds later. `event`: `fajr`, `dhuhr`, `asr`, `maghrib`, `isha`, `friday_morning`, `salawat`. `409` from ten minutes before a call until its salawat has ended, and while the correct time is not known: nothing plays then |
 | `POST /api/stop` | Stops prayer audio and music → `stopped` |
 | `GET /healthz` | 200 or 503. Without proof `ok` or `unhealthy`, otherwise `{"status","db","engine","engine_age_s"}` |
 | `GET /api/v1/system` | Version, operating system, address, load, memory, disk, temperature |

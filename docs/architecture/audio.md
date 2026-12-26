@@ -47,10 +47,14 @@ In Snapcast this client is called `geb-bt`. Its volume is the one the interface 
 
 While the chosen speaker is not connected, `geb-route` also links the engine to the default output of PipeWire, usually
 HDMI or a sound card: a call to prayer from the TV is better than none. This sound does not pass through Snapcast. It is
-ahead of the browsers by the buffer of Snapcast, and the volume of PiDash and the lowering for a call to prayer do not act
-on it. Within a few seconds after the speaker has come back, `geb-route` removes the link, so that nothing plays twice.
-Without another output the device itself is silent; the wall displays play on. With [direct output](#direct-output) there
-is no such link.
+ahead of the browsers by the buffer of Snapcast. So that the volume of PiDash and the level of a call to prayer act on it
+all the same, `src/plugins/snapcast/standin.rs` gives that output the loudness and the mute of `geb-bt`, which snapserver
+keeps for a client that is not connected too: within three seconds after it has taken over, and at once when the level
+changes. Within a few seconds after the speaker has come back, `geb-route` removes the link, so that nothing plays twice.
+The output then gets the level back that it had before (`src/output/lent.rs`, kv `output_lent`), and not earlier, so that it
+is never louder meanwhile. If Snapcast is switched off while an output stands in, the local speaker gives that level back at
+its start. Without another output the device itself is silent; the wall displays play on. With
+[direct output](#direct-output) there is no such link.
 
 ### Connecting a speaker
 

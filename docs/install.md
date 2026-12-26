@@ -279,7 +279,8 @@ try again. On a system you installed yourself, first [install the Bluetooth
 service](troubleshooting.md#bluetooth-on-a-system-you-installed-yourself).
 
 While the speaker is on, the device plays on it alone. While it is off, the device plays on its other output, such as the TV,
-so that a call to prayer is not lost; it is only heard if that TV is switched on. The volume in PiDash does not act on this sound; use the remote control of the TV.
+so that a call to prayer is not lost; it is only heard if that TV is switched on. The volume in PiDash acts on this sound
+too, together with the volume of the TV itself.
 PiDash still reports the missing speaker.
 
 A speaker that asks for a PIN cannot be connected this way. It can be paired in a terminal with `bluetoothctl` and entered

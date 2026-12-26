@@ -16,7 +16,7 @@ use super::schedule::{self, today_view};
 use super::times::{self, NoTimes};
 use crate::announce::Announcement;
 use crate::calculation::{self, METHODS};
-use crate::clock_trust::{self, ClockState};
+use crate::clock_trust::ClockState;
 use crate::config::Settings;
 use crate::error::AppError;
 use crate::{sound_check, AppState};
@@ -115,8 +115,11 @@ async fn today(State(state): State<Arc<AppState>>) -> impl IntoResponse {
 /// How long before a call no test may start: it would play over the beginning of the call.
 const TEST_MARGIN: i64 = 10 * 60;
 
+/// What a test is answered while the time of day is not known: the engine plays nothing then.
+const NO_CLOCK: &str = "The correct time is not known, so no call to prayer will be played.";
+
 /// Why no test can play at `now`. A running test does not count, the new one replaces it. Without a
-/// trustworthy clock no call is coming.
+/// trustworthy clock the engine plays no announcement, a test included.
 fn test_refused(state: &AppState, now: DateTime<Utc>, clock: ClockState) -> Option<String> {
     let playing = {
         let np = state.now_playing.read();
@@ -126,7 +129,7 @@ fn test_refused(state: &AppState, now: DateTime<Utc>, clock: ClockState) -> Opti
         return Some(schedule::PLAYING.into());
     }
     if !clock.plays() {
-        return None;
+        return Some(NO_CLOCK.into());
     }
     let s = state.settings.read().clone();
     let soon = now.timestamp()..=now.timestamp() + TEST_MARGIN;
@@ -146,7 +149,7 @@ async fn test_call(
 ) -> Result<impl IntoResponse, AppError> {
     match event_file(&event) {
         Some(file) => {
-            if let Some(why) = test_refused(&state, Utc::now(), clock_trust::clock_state()) {
+            if let Some(why) = test_refused(&state, Utc::now(), (state.infra.clock)()) {
                 return Err(AppError::Conflict(why));
             }
             // A short lead is enough for the engine to pick up the event: Snapcast keeps all
@@ -449,6 +452,20 @@ mod tests {
         assert_eq!(b["error"]["message"], "unknown event");
     }
 
+    /// Without the time of day the engine plays nothing, so the route refuses and plans no test.
+    #[tokio::test]
+    async fn no_test_while_the_time_is_not_known() {
+        let (mut state, _rx) = crate::test_support::test_state();
+        let fresh = Arc::get_mut(&mut state).expect("fresh state, not shared yet");
+        fresh.infra.clock = || ClockState::Untrusted;
+        let router = crate::test_support::owner_router(&state);
+        let (status, b) = request(&router, Method::POST, "/api/test/dhuhr", None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(b["error"]["message"], NO_CLOCK);
+        assert_eq!(b["error"]["code"], "clock_unknown", "{b}");
+        assert!(state.test_event.read().is_none());
+    }
+
     /// A test must not cover the beginning of a real call.
     #[tokio::test]
     async fn no_test_while_a_call_plays_or_is_near() {
@@ -463,7 +480,11 @@ mod tests {
         let why = at(-60).unwrap();
         assert!(why.starts_with("Dhuhr is announced at 12:"), "{why}");
         assert_eq!(crate::i18n::find(&why).unwrap()["code"], "test_near");
-        assert_eq!(with(-60, ClockState::Untrusted), None, "no call will come");
+        // Without the time of day the engine stays silent: say so instead of "playing".
+        for secs in [-60, 3600] {
+            let why = with(secs, ClockState::Untrusted).unwrap();
+            assert_eq!(crate::i18n::find(&why).unwrap()["code"], "clock_unknown");
+        }
 
         app.state.now_playing.write().event = Some("Asr".into());
         let (status, _) = request(&app.router, Method::POST, "/api/test/isha", None).await;

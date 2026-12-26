@@ -27,6 +27,7 @@ mod conf;
 mod fifo;
 mod snapctl;
 mod speakers;
+mod standin;
 mod sync;
 
 #[cfg(all(test, feature = "audio"))]
@@ -114,8 +115,12 @@ impl Plugin for Snapcast {
     }
 
     fn tasks(self: Arc<Self>, state: &Arc<AppState>) -> Vec<Task> {
-        let state = state.clone();
-        vec![Task::new("speakers", move || speakers::run(state.clone()))]
+        let (state, away) = (state.clone(), state.clone());
+        let direct = self.first.chain.direct;
+        vec![
+            Task::new("speakers", move || speakers::run(state.clone())),
+            Task::new("stand-in", move || standin::run(away.clone(), direct)),
+        ]
     }
 
     /// Also before the restart that switches the plugin off: the local speaker then starts at the
@@ -407,6 +412,15 @@ mod tests {
         // On the device both are looked up by their names.
         let named = PathBuf::from("snapserver").with_file_name("snapclient");
         assert_eq!(named, PathBuf::from("snapclient"));
+    }
+
+    /// Both endless tasks of the plugin are started.
+    #[tokio::test]
+    async fn the_plugin_runs_the_speakers_and_the_stand_in() {
+        let app = TestApp::new();
+        let tasks = app.state.plugins.find::<Snapcast>().tasks(&app.state);
+        let names: Vec<_> = tasks.iter().map(|t| t.name).collect();
+        assert_eq!(names, ["speakers", "stand-in"]);
     }
 
     #[test]

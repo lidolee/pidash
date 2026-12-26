@@ -8,6 +8,8 @@ const here = { pathname: "", hash: "", search: "" };
 let popstate = (_e: { state: unknown }) => {};
 /** The browser's history: the last address is the one shown. */
 let entries: string[] = [];
+/** Events on the window, by name. */
+const told: string[] = [];
 const show = () => Object.assign(here, { pathname: entries.at(-1) });
 const back = () => {
   entries.pop();
@@ -24,6 +26,7 @@ setGlobals({
     back,
   },
   addEventListener: (type: string, fn: typeof popstate) => type === "popstate" && (popstate = fn),
+  dispatchEvent: (e: Event) => e.type.startsWith("pidash:") && told.push(e.type),
   localStorage: { getItem: () => null, setItem() {} },
 });
 entries = ["/home"];
@@ -38,12 +41,13 @@ const go = (path: string) => doc.querySelector(`a[href="${path}"]`)!.click();
 Deno.test("Back closes an open dialog and stays on the page", () => {
   initNav(() => {});
   go("/settings/speakers");
+  eq(told, ["pidash:page"], "whoever depends on being seen learns of the new page");
   ask();
   eq([dialog(), entries], [true, ["/home", "/settings/speakers", "/settings/speakers"]]);
   back();
-  eq([dialog(), currentPage()], [false, "/settings/speakers"], "only the dialog");
+  eq([dialog(), currentPage(), told.length], [false, "/settings/speakers", 1], "only the dialog");
   back();
-  eq(currentPage(), "/home", "then the page");
+  eq([currentPage(), told.length], ["/home", 2], "then the page");
 });
 
 Deno.test("Back after a dialog that was cancelled leads to the page before, with one press", () => {

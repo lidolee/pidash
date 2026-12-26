@@ -3,6 +3,7 @@
 //! a plugin brings another way.
 
 pub(crate) mod duck;
+pub(crate) mod lent;
 pub(crate) mod local;
 pub(crate) mod pipewire;
 

@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::sync::{Mutex, Notify};
 
 use super::pipewire::{Node, Programs};
-use super::{duck, Ask, Level, Output};
+use super::{duck, lent, Ask, Level, Output};
 use crate::audio::Opener;
 use crate::db::{self, Db};
 use crate::AppState;
@@ -202,6 +202,14 @@ impl Local {
     #[cfg(test)]
     pub(crate) async fn prepare(&self) {
         self.starts();
+        self.first_look().await;
+    }
+
+    /// The first look of this run. Before it, an output that stood in for the speaker while a
+    /// plugin had the sound gets its own level back ([`lent`]): the plugin is gone and can no
+    /// longer do that, and the engine may play on that output now.
+    async fn first_look(&self) {
+        lent::give_back(&self.programs, &self.db).await;
         self.look().await;
     }
 
@@ -222,7 +230,7 @@ impl Local {
     ) {
         self.starts();
         let looked = tokio::spawn(async move {
-            self.look().await;
+            self.first_look().await;
             then();
         });
         // Running out of time only stops the waiting, not the task.
@@ -320,7 +328,7 @@ case $1 in
     echo "volume $id $3" >> $at/log
     muted=$(grep -o ' .MUTED.' $at/level.$id); echo "Volume: $3$muted" > $at/level.$id ;;
   set-mute)
-    [ -e $at/level.$id ] && [ ! -e $at/stuck ] || exit 3
+    [ -e $at/level.$id ] && [ ! -e $at/stuck ] && [ ! -e $at/deaf ] || exit 3
     echo "mute $id $3" >> $at/log
     volume=$(cut -d' ' -f2 $at/level.$id)
     if [ $3 = 1 ]; then echo "Volume: $volume [MUTED]"; else echo "Volume: $volume"; fi > $at/level.$id ;;
@@ -368,6 +376,14 @@ esac
             match stuck {
                 true => std::fs::write(self.file("stuck"), "").unwrap(),
                 false => std::fs::remove_file(self.file("stuck")).unwrap(),
+            }
+        }
+
+        /// The speaker takes a volume but no mute.
+        pub(crate) fn deaf(&self, deaf: bool) {
+            match deaf {
+                true => std::fs::write(self.file("deaf"), "").unwrap(),
+                false => std::fs::remove_file(self.file("deaf")).unwrap(),
             }
         }
 
@@ -513,6 +529,25 @@ esac
         assert_eq!(fake.log(), "default 42");
         local.look().await;
         assert_eq!(fake.log(), "", "once");
+    }
+
+    /// An output stood in for the speaker while a plugin had the sound, and the plugin is gone:
+    /// at its start the local speaker gives that output its own level back, before the engine
+    /// plays on it.
+    #[tokio::test]
+    async fn the_start_gives_a_stand_in_its_own_level_back() {
+        let (fake, db) = (Fake::new(), db::open_in_memory());
+        fake.nodes(&[(48, 51, "alsa_output.hdmi", "Volume: 0.41 [MUTED]")]);
+        db::kv_set(&db, "output_lent", "90 0 alsa_output.hdmi");
+        // The chosen speaker is away: nothing else is set.
+        fake.local(&db, Some(MAC)).prepare().await;
+        assert_eq!(fake.log(), "volume 48 0.90, mute 48 0");
+        assert_eq!(db::kv_get(&db, "output_lent").as_deref(), Some(""));
+        // The same through the start that does not wait.
+        db::kv_set(&db, "output_lent", "80 0 alsa_output.hdmi");
+        let local = Arc::new(fake.local(&db, Some(MAC)));
+        local.prepare_within(Duration::from_secs(5), || {}).await;
+        assert_eq!(fake.log(), "volume 48 0.80, mute 48 0");
     }
 
     /// The rule for a switch of the output: whoever goes says with which level the local speaker

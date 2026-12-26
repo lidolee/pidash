@@ -136,12 +136,25 @@ function paintFrame(){
     state.npThumb = key;
     const logo = url.includes("/logo-") ? ' class="logo"' : "";
     const img = url ? '<img src="'+esc(url)+'"'+logo+' alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : "";
-    $("np-thumb").innerHTML = '<span class="pg">'+(tv ? LI.tv : LI.music)+'</span>' + img;
+    $("np-still").innerHTML = '<span class="pg">'+(tv ? LI.tv : LI.music)+'</span>' + img;
   }
   $("np-seekwrap").style.visibility = !tv && seekState.dur > 0 ? "" : "hidden";
   for (const id of ["np-prev", "np-next"]) $(id).disabled = tv || isRadio() || !!state.np.livetv;
   $("np-sleep-end").hidden = isRadio() || !!state.np.livetv;   // no end to wait for
   renderSeek();
+  paintPicture();
+}
+/** A live picture was shown before: from then on every state goes to np-picture.js. */
+let pictured = false;
+/** The live picture of Live TV, over the still one. Its module is loaded only once there is a
+ *  picture to show. Also called when the tab or the page of the player is shown or hidden: a picture
+ *  that nobody sees is not loaded. */
+function paintPicture(){
+  const tv = state.np.livetv;
+  if (!pictured && !(tv && tv.hls_url)) return;
+  pictured = true;
+  const unseen = document.hidden || $("player").offsetParent === null;
+  import("./np-picture.js").then(m => m.showPicture(state.np, sunriseOpen() || unseen)).catch(() => dispatchEvent(new Event("pidash:stale")));
 }
 /** Sunrise TV opened or closed, or something else is on. */
 function onSunrise(){ paintTitle(title); paintFrame(); syncToggles(); paintPlayState(); }
@@ -202,6 +215,8 @@ function onKey(e){
 export function initPlayer(){
   connectLists({ sunrise: onSunrise });
   every(1000, renderSeek, () => seekState.dur > 0 && !seekState.paused);
+  document.addEventListener("visibilitychange", paintPicture);
+  addEventListener("pidash:page", paintPicture);   // the player has moved, or its page is hidden now
   const el = $("np-seek");
   el.addEventListener("input", () => { seekState.dragging = true; $("np-cur").textContent = fmtDur(+el.value); fillRange(el); });
   el.addEventListener("change", () => { seekState.dragging = false; seekTo(+el.value); });

@@ -1,7 +1,7 @@
 // Volume slider, live connection and polls against a controlled clock and server: late answers,
 // hidden tab, lost connection. Nothing really waits.
 import { Doc, loadApp } from "./dom.ts";
-import { eq, FakeClock, flush, setGlobals } from "./fakes.ts";
+import { eq, FakeClock, flush, setGlobals, settle } from "./fakes.ts";
 
 const clock = new FakeClock();
 const doc = new Doc();
@@ -39,13 +39,15 @@ class Source {
     this.readyState = 2;
   }
 }
+/** Who wants to know that another page is shown (nav.js). */
+const onPage: (() => void)[] = [];
 Date.now = () => clock.now;
 setGlobals({
   document: doc,
   location: { pathname: "/home", hash: "" },
   innerWidth: 1280,
   innerHeight: 800,
-  addEventListener() {},
+  addEventListener: (type: string, fn: () => void) => type === "pidash:page" && onPage.push(fn),
   localStorage: { getItem: () => null, setItem() {} },
   setTimeout: clock.setTimeout,
   clearTimeout: clock.clear,
@@ -375,4 +377,76 @@ Deno.test("repeat: a tap sets the shown state instead of toggling blindly", asyn
   $("#np-loop").click();
   await flush();
   eq(open.find((s) => s.method === "POST")!.body, { action: "loop", on: false });
+});
+
+Deno.test("live TV: the picture is asked for only when there is one and the player can be seen", async () => {
+  await reset();
+  // deno-lint-ignore no-explicit-any
+  const scripts = () => doc.head.children.filter((e) => e.tagName === "script") as any[];
+  // Earlier tests showed channels with a picture; their requests never ended.
+  for (const s of scripts()) s.onerror();
+  await settle();
+  const { sr } = await import(JS + "sunrise-state.js");
+  auto = (_m, url) => (url === "/api/time" ? { t: 0 } : undefined);
+  state.amb = { source: "livetv:a" };
+  const tv = (livetv: Record<string, unknown>) => now({ paused: false, source: "livetv:a", track: null, livetv: { id: "a", state: "ready", ...livetv } });
+  const asks = async () => (await settle(), scripts().map((s) => s.src));
+  tv({});
+  eq(await asks(), [], "no picture yet");
+  doc.hidden = true;
+  tv({ hls_url: "/x.m3u8" });
+  eq(await asks(), [], "a tab that nobody sees");
+  doc.hidden = false;
+  sr.open = "screen";
+  doc.fire("visibilitychange");
+  eq(await asks(), [], "Sunrise TV is in front");
+  sr.open = null;
+  $("#player").parentNode!.hidden = true;
+  doc.fire("visibilitychange");
+  eq(await asks(), [], "the page of the player is not shown");
+  $("#player").parentNode!.hidden = false;
+  doc.fire("visibilitychange");
+  eq(await asks(), ["/livetv.js"], "seen again");
+  // The still picture is rewritten next to the live one, not over it.
+  tv({ hls_url: "/x.m3u8", poster_url: "/livetv/poster/a.jpg" });
+  eq([$("#np-thumb img").getAttribute("src"), !!$("#np-thumb #np-live")], ["/livetv/poster/a.jpg", true]);
+  // The player of the wall arrives: the picture is on, and goes when nobody sees it any more.
+  const told: string[] = [];
+  class LiveTvPlayer {
+    video: unknown = null;
+    show(url: string) {
+      this.video = {};
+      told.push("show " + url);
+    }
+    setPaused() {}
+    hide() {
+      this.video = null;
+      told.push("hide");
+    }
+  }
+  setGlobals({ PidashLiveTv: { LiveTvPlayer } });
+  scripts().at(-1).onload();
+  await settle();
+  eq(told, ["show /x.m3u8"]);
+  doc.hidden = true;
+  doc.fire("visibilitychange");
+  await settle();
+  doc.hidden = false;
+  doc.fire("visibilitychange");
+  await settle();
+  eq(told.slice(1), ["hide", "show /x.m3u8"], "a tab that is hidden and shown again");
+  // Another page is shown (nav.js tells), and the player is not on it.
+  $("#player").parentNode!.hidden = true;
+  for (const fn of onPage) fn();
+  await settle();
+  $("#player").parentNode!.hidden = false;
+  for (const fn of onPage) fn();
+  await settle();
+  eq([onPage.length, told.slice(3)], [1, ["hide", "show /x.m3u8"]], "a page without the player, and back");
+  // The picture ends with the channel, also once it was shown.
+  tv({});
+  await settle();
+  eq(told.at(-1), "hide");
+  now({ paused: false });
+  auto = () => undefined;
 });
