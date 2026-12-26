@@ -3,6 +3,24 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.15.0
+
+### New
+
+- **Live picture in the player:** while a station or a YouTube link of Live TV plays, the player in the app shows its picture, on Home
+  and larger under Listen, in step with the sound of your speakers. The picture itself is silent. It is loaded only while you can see
+  the player. Sunrise TV has no picture there: each screen plays it itself, with its own sign-in.
+
+### Changed
+
+- **Speaker switched off:** while the TV or sound card of the device plays in place of your Bluetooth speaker, the volume and the mute of
+  PiDash act on it too, and so does the volume of the call to prayer. Afterwards it gets back the volume it had before.
+
+### Corrected
+
+- **Test sound of a call to prayer:** while PiDash does not know the correct time it plays nothing. The test buttons under
+  Settings → Prayer now say so instead of looking as if they played.
+
 ## 0.14.0
 
 ### New

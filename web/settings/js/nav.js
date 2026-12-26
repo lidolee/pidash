@@ -59,6 +59,7 @@ export function initNav(onShow){
     leavePages();
     shown = globalThis.showPage(path);
     onShow(shown);
+    dispatchEvent(new Event("pidash:page"));   // for what depends on being seen (the picture in the player)
     box.scrollTop = top;
     // Screen readers and the keyboard start at the new content; the title is not a tab stop.
     $("page-title").focus({ preventScroll: true });

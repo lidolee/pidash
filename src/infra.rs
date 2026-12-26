@@ -35,6 +35,8 @@ pub struct Infra {
     pub level_change: tokio::sync::Mutex<()>,
     /// Socket of the lamp service.
     pub lamp_socket: std::path::PathBuf,
+    /// How far the system clock can be trusted, for the routes.
+    pub clock: fn() -> crate::clock_trust::ClockState,
 }
 
 impl Infra {
@@ -50,6 +52,7 @@ impl Infra {
         Self {
             google: Arc::new(crate::google::Google::from_env()),
             lamp_socket: crate::env_config::global().dirigera_socket().into(),
+            clock: crate::clock_trust::clock_state,
             ..Self::with_policy(RequestPolicy::from_env())
         }
     }
@@ -70,6 +73,8 @@ impl Infra {
             settings_change: Default::default(),
             level_change: Default::default(),
             lamp_socket: Default::default(),
+            // The machines that run the tests have no clock that was ever checked.
+            clock: || crate::clock_trust::ClockState::Trusted,
         }
     }
 }

@@ -25,6 +25,8 @@ const due: [() => void, number][] = [];
 let server: Record<string, any> = {};
 /** Paths that answer 503. */
 const broken = new Set<string>();
+/** Paths the server refuses (409) with this message. */
+const refused = new Map<string, string>();
 /** Paths whose answer waits until the test calls the function here. */
 const held = new Map<string, () => void>();
 let sound: unknown, today: unknown, hits: unknown[], times: Record<string, unknown>;
@@ -85,7 +87,7 @@ setGlobals({
       if (body) Object.assign(server.settings, body);
       out = server.settings;
     }
-    const answer = () => broken.has(path) ? new Response(JSON.stringify({ error: { message: "Out of order" } }), { status: 503 }) : new Response(JSON.stringify(out));
+    const answer = () => refused.has(path) ? new Response(JSON.stringify({ error: { message: refused.get(path) } }), { status: 409 }) : broken.has(path) ? new Response(JSON.stringify({ error: { message: "Out of order" } }), { status: 503 }) : new Response(JSON.stringify(out));
     if (held.has(path)) return new Promise((done) => held.set(path, () => done(answer())));
     return Promise.resolve(answer());
   },
@@ -110,6 +112,7 @@ let page = 0;
 async function open(step: string, search = "", more: Record<string, unknown> = {}, hash = "") {
   doc.body.innerHTML = html.slice(html.indexOf("<main"), html.indexOf("</main>") + 7);
   broken.clear();
+  refused.clear();
   broken.add("/api/v1/volume");
   held.clear();
   entries.splice(0, entries.length, null);
@@ -312,6 +315,31 @@ test("calendar: signing in to Google only if configured; the way back shows a ch
   end("calendar")[0].click();
   await settle();
   eq(visible(), ["screens"]);
+});
+
+test("sound: a refused test shows the help for a clock that is not set, otherwise the reason", async () => {
+  await open("sound");
+  refused.set("/api/test/dhuhr", "Not now");
+  sound = { speakers: ["Kitchen"], causes: ["muted", "clock"] };
+  sent.length = 0;
+  await click("play");
+  eq([$("err").textContent, $("play").getAttribute("aria-label")], ["", "Play the call to prayer"], "nothing looks as if it played");
+  eq([$("help").textContent.includes("PiDash does not know the right time yet"), sent.map((s) => s[0])], [true, ["/api/test/dhuhr"]], "nothing to stop");
+  // Refused for another reason: that reason, and no help that names something else.
+  sound = { speakers: ["Kitchen"], causes: ["muted"] };
+  await click("play");
+  eq([$("err").textContent, $("help").textContent, $("play").getAttribute("aria-label")], ["Not now", "", "Play the call to prayer"]);
+  // The causes cannot be asked: the reason of the refusal stays.
+  sound = { speakers: ["Kitchen"], causes: ["clock"] };
+  broken.add("/api/v1/start/sound");
+  await click("play");
+  eq([$("err").textContent, $("help").textContent], ["Not now", ""]);
+  broken.delete("/api/v1/start/sound");
+  // Not a refusal but a failure: never taken for a clock that is not set.
+  refused.clear();
+  broken.add("/api/test/dhuhr");
+  await click("play");
+  eq([$("err").textContent, $("help").textContent], ["Out of order", ""]);
 });
 
 test("calendar: after a failed request the next attempt opens the step", async () => {

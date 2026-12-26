@@ -49,7 +49,13 @@ export function init({ only }){
   run($("play"), async () => {
     if (playing) return stop();
     $("help").innerHTML = "";
-    await api.post("/api/test/dhuhr");
+    try { await api.post("/api/test/dhuhr"); }
+    catch(e){
+      // Refused because the time of day is not known: the help says what to do about it.
+      const s = e.status === 409 ? await check().catch(() => null) : null;
+      if (!s?.causes.includes("clock")) throw e;
+      return help(s);
+    }
     setPlaying(true);
     const s = await check();
     if (!s.causes.length) return;
