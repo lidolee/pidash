@@ -1,11 +1,8 @@
-//! All connections (links from `calendars.txt`, links and accounts from the web UI), each with
-//! its own last known state: if one fails, its events stay and the others carry on.
+//! All connections (links and accounts added in the web UI), each with its own last known state:
+//! if one fails, its events stay and the others carry on.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::io::ErrorKind;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
@@ -15,7 +12,7 @@ use serde::Serialize;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use super::accounts::{already, unknown, Access, Account, Grant, Provider};
+use super::accounts::{unknown, Access, Account, Grant, Provider};
 use super::fetch::Error;
 use super::ics::{calendar_name, parse_ics};
 use super::{google, link, microsoft, Ctx, Ev, Now, ParseStats, BUSY, KEEP};
@@ -38,22 +35,6 @@ const LIST_EVERY: Duration = Duration::from_secs(600);
 const PER_ROUND: usize = 10;
 const MAX_NEW: usize = 50;
 
-#[derive(Clone)]
-pub(super) enum Source {
-    /// Link from `calendars.txt`.
-    File(String),
-    Account(Account),
-}
-
-impl Source {
-    fn key(&self) -> &str {
-        match self {
-            Self::File(url) => url,
-            Self::Account(a) => &a.id,
-        }
-    }
-}
-
 /// One calendar of an account.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(super) struct Listed {
@@ -66,7 +47,7 @@ pub(super) struct Listed {
 
 /// Last known state of a connection.
 pub(super) struct Feed {
-    pub source: Source,
+    pub account: Account,
     /// The name the calendar gives itself.
     name: Option<String>,
     pub calendars: Vec<Listed>,
@@ -189,9 +170,9 @@ impl Known {
 }
 
 impl Feed {
-    pub(super) fn new(source: Source) -> Self {
+    pub(super) fn new(account: Account) -> Self {
         Self {
-            source,
+            account,
             name: None,
             calendars: Vec::new(),
             listed_at: None,
@@ -298,72 +279,23 @@ impl Feed {
     }
 }
 
-/// The links of `calendars.txt`, read on every pass.
-fn file_links(state: &Ctx) -> Vec<String> {
-    let config = crate::env_config::global();
-    links_or_known(state, read_links(Path::new(config.calendars_file())))
-}
-
-/// If the file cannot be read, the links known so far stay. Logged once per failure.
-fn links_or_known(state: &Ctx, read: std::io::Result<Vec<String>>) -> Vec<String> {
-    static FAILING: AtomicBool = AtomicBool::new(false);
-    let failed_before = FAILING.swap(read.is_err(), Ordering::Relaxed);
-    read.unwrap_or_else(|e| {
-        if !failed_before {
-            tracing::error!(error = %e, "could not read the file with the calendar links");
-        }
-        let cal = state.calendar.now.read();
-        let link = |f: &Feed| match &f.source {
-            Source::File(url) => Some(url.clone()),
-            Source::Account(_) => None,
-        };
-        cal.feeds.iter().filter_map(link).collect()
-    })
-}
-
-/// One link per line (`#` = comment). A missing file has none; a stray byte, e.g. in a comment of
-/// an old encoding, does not cost the others.
-fn read_links(path: &Path) -> std::io::Result<Vec<String>> {
-    let bytes = match std::fs::read(path) {
-        Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
-        read => read?,
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    let mut links: Vec<String> = Vec::new();
-    for l in text.lines().map(str::trim) {
-        if !l.is_empty() && !l.starts_with('#') && !links.iter().any(|k| k == l) {
-            links.push(l.into());
-        }
-    }
-    Ok(links)
-}
-
-/// Syncs the connections with both files. Those that remain keep their state.
-fn sync(state: &Ctx, links: Vec<String>) {
+/// Syncs the connections with the accounts file. Those that remain keep their state.
+fn sync(state: &Ctx) {
     let mut cal = state.calendar.now.write();
     let accounts = state.calendar.accounts.all();
     let mut old = std::mem::take(&mut cal.feeds);
-    let known = |f: &Feed| match &f.source {
-        Source::Account(a) => Some(a.clone()),
-        Source::File(_) => None,
-    };
     let accounts = accounts.unwrap_or_else(|e| {
         tracing::error!(error = %e, "could not read the calendar connections");
-        old.iter().filter_map(known).collect()
+        old.iter().map(|f| f.account.clone()).collect()
     });
-    let sources = links.into_iter().map(Source::File);
-    let sources = sources.chain(accounts.into_iter().map(Source::Account));
-    cal.feeds = sources
-        .map(
-            |source| match old.iter().position(|f| f.source.key() == source.key()) {
-                Some(i) => Feed {
-                    source,
-                    ..old.swap_remove(i)
-                },
-                None => Feed::new(source),
-            },
-        )
-        .collect();
+    let feed = |account: Account| match old.iter().position(|f| f.account.id == account.id) {
+        Some(i) => Feed {
+            account,
+            ..old.swap_remove(i)
+        },
+        None => Feed::new(account),
+    };
+    cal.feeds = accounts.into_iter().map(feed).collect();
     cal.ready = true;
     drop(cal);
     if old.iter().any(|f| f.events().next().is_some()) {
@@ -417,7 +349,7 @@ where
     let mut running: HashMap<tokio::task::Id, (String, u64)> = HashMap::new();
     let mut jobs = JoinSet::new();
     loop {
-        sync(state, file_links(state));
+        sync(state);
         let now = tokio::time::Instant::now();
         let mut next = now + EVERY;
         let feeds: Vec<(String, u64, Option<Duration>)> = {
@@ -425,7 +357,7 @@ where
             let feed = |f: &Feed| {
                 // A new link was already loaded by the check when it was added.
                 let loaded = f.last_sync.map(|_| f.every());
-                (f.source.key().into(), f.generation, loaded)
+                (f.account.id.clone(), f.generation, loaded)
             };
             cal.feeds.iter().map(feed).collect()
         };
@@ -464,7 +396,7 @@ where
                 }, |(_, error)| error);
                 if let Some(plan) = plans.get_mut(&key) {
                     let cal = state.calendar.now.read();
-                    let feed = cal.feeds.iter().find(|f| f.source.key() == key);
+                    let feed = cal.feeds.iter().find(|f| f.account.id == key);
                     plan.done(error, feed.map_or(EVERY, Feed::every));
                 }
             }
@@ -478,29 +410,28 @@ pub(super) async fn poll(state: &Ctx, key: &str) -> Option<Error> {
 }
 
 pub(super) async fn poll_at(state: &Ctx, key: &str, now: DateTime<Utc>) -> Option<Error> {
-    let (source, generation, known) = {
+    let (account, generation, known) = {
         let cal = state.calendar.now.read();
-        let f = cal.feeds.iter().find(|f| f.source.key() == key)?;
-        (f.source.clone(), f.generation, f.known())
+        let f = cal.feeds.iter().find(|f| f.account.id == key)?;
+        (f.account.clone(), f.generation, f.known())
     };
-    let round = match &source {
-        Source::File(url) => link_round(state, url, link::TRUSTED, now).await,
-        Source::Account(a) => match &a.access {
-            Access::Link { url } => link_round(state, url, link::PUBLIC, now).await,
-            // On the heap: these futures are large.
-            Access::Microsoft(grant) => {
-                Box::pin(microsoft::round(state, &a.id, grant, known, now)).await
-            }
-            Access::Google(grant) => Box::pin(google::round(state, &a.id, grant, known, now)).await,
-        },
+    let round = match &account.access {
+        Access::Link { url } => link_round(state, url, link::PUBLIC, now).await,
+        // On the heap: these futures are large.
+        Access::Microsoft(grant) => {
+            Box::pin(microsoft::round(state, &account.id, grant, known, now)).await
+        }
+        Access::Google(grant) => {
+            Box::pin(google::round(state, &account.id, grant, known, now)).await
+        }
     };
     let error = round.error;
     if error == Some(Error::Unauthorized) {
         state.calendar.accounts.tokens.forget(key);
     }
     // Keep the account name so that it is still shown once access is lost.
-    if let (Source::Account(a), Some(name)) = (&source, &round.name) {
-        if a.access.grant().is_some() && *name != a.name {
+    if let Some(name) = &round.name {
+        if account.access.grant().is_some() && *name != account.name {
             state.calendar.accounts.rename(key, name);
         }
     }
@@ -513,7 +444,7 @@ fn finish(state: &Ctx, key: &str, generation: u64, round: Round, now: DateTime<U
     let changed = {
         let mut cal = state.calendar.now.write();
         let mut feeds = cal.feeds.iter_mut();
-        let f = feeds.find(|f| f.source.key() == key && f.generation == generation);
+        let f = feeds.find(|f| f.account.id == key && f.generation == generation);
         f.is_some_and(|f| f.apply(round, now))
     };
     if changed {
@@ -592,8 +523,7 @@ fn ics_round(text: &str, tz: Tz, now: DateTime<Utc>) -> Result<Round, Error> {
 /// A connection, without link or token.
 #[derive(Serialize)]
 pub struct Connection {
-    /// `None`: listed in `calendars.txt`, cannot be disconnected here.
-    id: Option<String>,
+    id: String,
     provider: Provider,
     kind: &'static str,
     name: String,
@@ -617,15 +547,10 @@ struct Choice {
 
 pub fn connections(cal: &Now) -> Vec<Connection> {
     let view = |f: &Feed| {
-        let (id, provider, kind, name, off) = match &f.source {
-            Source::File(_) => (None, Provider::Other, "file", "", &[][..]),
-            Source::Account(a) => {
-                let (kind, off) = match a.access.grant() {
-                    None => ("link", &[][..]),
-                    Some(g) => ("account", &g.off[..]),
-                };
-                (Some(a.id.clone()), a.provider, kind, a.name.as_str(), off)
-            }
+        let a = &f.account;
+        let (kind, off) = match a.access.grant() {
+            None => ("link", &[][..]),
+            Some(g) => ("account", &g.off[..]),
         };
         let choice = |c: &Listed| Choice {
             calendar: c.clone(),
@@ -633,10 +558,10 @@ pub fn connections(cal: &Now) -> Vec<Connection> {
             problem: f.broken.contains(&c.id),
         };
         Connection {
-            id,
-            provider,
+            id: a.id.clone(),
+            provider: a.provider,
             kind,
-            name: f.name.clone().unwrap_or_else(|| name.into()),
+            name: f.name.clone().unwrap_or_else(|| a.name.clone()),
             problem: f.problem.map(Error::code),
             reconnect: f.problem == Some(Error::Reconnect),
             last_sync: f.last_sync,
@@ -651,12 +576,10 @@ pub(super) fn forget(state: &Ctx) -> std::io::Result<()> {
     let accounts = &state.calendar.accounts;
     microsoft::cancel(state);
     let gone = accounts.clear();
-    let file = |f: &Feed| matches!(f.source, Source::File(_));
-    let mut had_events = false;
-    state.calendar.now.write().feeds.retain(|f| {
-        had_events |= !file(f) && f.events().next().is_some();
-        file(f)
-    });
+    let mut cal = state.calendar.now.write();
+    let had_events = cal.feeds.iter().any(|f| f.events().next().is_some());
+    cal.feeds.clear();
+    drop(cal);
     if had_events {
         publish(state);
     }
@@ -682,9 +605,6 @@ async fn store_link(
     guard: link::Guard,
     allowed: impl Fn() -> Result<(), AppError>,
 ) -> Result<(), AppError> {
-    if file_links(state).contains(&url) {
-        return Err(already());
-    }
     let now = Utc::now();
     let round = link_round(state, &url, guard, now).await;
     if let Some(e) = round.error {
@@ -707,9 +627,9 @@ async fn store_link(
 /// After a change to the file: sync, apply `f` to connection `id` and trigger a fetch. Fetches
 /// already running for this connection become invalid.
 pub(super) fn changed<T>(state: &Ctx, id: &str, f: impl FnOnce(&mut Feed) -> T) -> Option<T> {
-    sync(state, file_links(state));
+    sync(state);
     let mut cal = state.calendar.now.write();
-    let feed = cal.feeds.iter_mut().find(|f| f.source.key() == id);
+    let feed = cal.feeds.iter_mut().find(|f| f.account.id == id);
     let out = feed.map(|feed| {
         feed.generation += 1;
         f(feed)
@@ -726,7 +646,7 @@ pub(super) fn remove(state: &Ctx, id: &str) -> Result<Account, AppError> {
         Ok(all.remove(i))
     })?;
     accounts.tokens.forget(id);
-    sync(state, file_links(state));
+    sync(state);
     Ok(gone)
 }
 
@@ -734,7 +654,7 @@ pub(super) fn remove(state: &Ctx, id: &str) -> Result<Account, AppError> {
 pub fn turn_off(state: &Ctx, id: &str, off: Vec<String>) -> Result<(), AppError> {
     let known: HashSet<String> = {
         let cal = state.calendar.now.read();
-        let feed = cal.feeds.iter().find(|f| f.source.key() == id);
+        let feed = cal.feeds.iter().find(|f| f.account.id == id);
         let list = &feed.ok_or_else(unknown)?.calendars;
         list.iter().map(|c| c.id.clone()).collect()
     };

@@ -99,9 +99,9 @@ What comes back, and what you set up again:
 | Comes back | Set up again |
 |---|---|
 | Settings, including the place and the prayer times | Account, paired screens and API keys |
-| Playlists, favorites, history | Connected Google and Outlook calendars |
-| Calendar links | IKEA and Philips Hue hubs: pair them again |
-| Which features are switched on | Bluetooth speaker: connect it again under **Settings → Speakers** |
+| Playlists, favorites, history | Calendars: Google and Outlook accounts and calendar links |
+| Which features are switched on | IKEA and Philips Hue hubs: pair them again |
+| | Bluetooth speaker: connect it again under **Settings → Speakers** |
 | | Your own prayer sounds in `/var/lib/pidash/assets` |
 | | What you changed outside PiDash: Wi-Fi, SSH key, drop-ins such as `20-hosts.conf`, Chrome for the device's own screen |
 
@@ -120,7 +120,7 @@ not for a new owner. It removes:
 - the keys and addresses of the IKEA and Philips Hue hubs. Pair them again afterwards.
 
 It keeps everything else, and that is personal too: the settings with your place, the playlists, the music, the history, the
-calendar links in `calendars.txt`, the lamp groups in `groups.json`, the daily copies of the database, the Wi-Fi password, the Bluetooth pairing and SSH keys.
+lamp groups in `groups.json`, the daily copies of the database, the Wi-Fi password, the Bluetooth pairing and SSH keys.
 
 So before you give the device away, **write the image again** ([step 1 of the installation](install.md#1-write-the-image)).
 The image is smaller than the drive, so writing it does not overwrite everything that was stored there, and PiDash encrypts

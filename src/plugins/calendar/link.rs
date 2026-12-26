@@ -1,7 +1,7 @@
-//! Calendars behind an iCal link. The link is usually secret: it exists only in the file and in
-//! the configuration curl receives on stdin.
+//! Calendars behind an iCal link. The link is usually secret: it exists only in the accounts
+//! file and in the configuration curl receives on stdin.
 //!
-//! Links from the web UI must not use the device as a stepping stone into the home network
+//! Links must not use the device as a stepping stone into the home network
 //! ([`PUBLIC`]): https only, the name is resolved here, curl connects to exactly the checked
 //! address, and every redirect goes through the same checks.
 
@@ -23,20 +23,14 @@ const DEADLINE: Duration = Duration::from_secs(15);
 /// What a link may do.
 #[derive(Clone, Copy)]
 pub(super) struct Guard {
-    /// Allowed targets; `None` = anything, but without redirects.
-    reach: Option<fn(IpAddr) -> bool>,
+    /// Allowed targets.
+    reach: fn(IpAddr) -> bool,
     scheme: &'static str,
 }
 
-/// `calendars.txt`: written only by whoever administers the device, so a calendar in the home
-/// network is allowed as well.
-pub(super) const TRUSTED: Guard = Guard {
-    reach: None,
-    scheme: "",
-};
-/// From the web UI.
+/// For every link added in the app.
 pub(super) const PUBLIC: Guard = Guard {
-    reach: Some(public),
+    reach: public,
     scheme: "https",
 };
 
@@ -72,16 +66,13 @@ fn allowed(url: &Url, scheme: &str) -> bool {
 
 /// Loads the calendar as text.
 pub(super) async fn load(url: &str, guard: Guard) -> Result<String, Error> {
-    let Some(reach) = guard.reach else {
-        return calendar(fetch::request(url, &[], 20, MAX_BYTES).await?);
-    };
     let go = async {
         let mut url = Url::parse(url).map_err(|_| Error::Gone)?;
         for _ in 0..=MAX_REDIRECTS {
             if !allowed(&url, guard.scheme) {
                 return Err(Error::NoCalendar);
             }
-            let pin = pin(&url, reach).await?;
+            let pin = pin(&url, guard.reach).await?;
             // A proxy would resolve the name itself and bypass the check.
             let options = [("resolve", pin.as_str()), ("noproxy", "*")];
             let r = fetch::request(url.as_str(), &options, DEADLINE.as_secs(), MAX_BYTES).await?;
@@ -98,7 +89,7 @@ pub(super) async fn load(url: &str, guard: Guard) -> Result<String, Error> {
 
 fn calendar(r: fetch::Reply) -> Result<String, Error> {
     match r.status {
-        0 | 200 => {}
+        200 => {}
         429 | 500..=599 => return Err(Error::Busy(r.retry_after)),
         _ => return Err(Error::Gone),
     }

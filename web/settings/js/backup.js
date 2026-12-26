@@ -110,7 +110,7 @@ async function choose(file){
   const t = T.backup, before = status && status.last_restore ? status.last_restore.at : 0;
   openModal({
     title: t.ask,
-    text: [t.askWhat({ date: fmtDay(sum.created_at), playlists: t.playlists(sum.playlists), songs: t.songs(sum.tracks), calendars: t.calendars(sum.calendars) }),
+    text: [t.askWhat({ date: fmtDay(sum.created_at), playlists: t.playlists(sum.playlists), songs: t.songs(sum.tracks) }),
       sum.skipped ? t.skipped(sum.skipped) : "", t.askText].filter(Boolean).join(" "),
     okLabel: t.ok, danger: true,
     onOk: async () => {

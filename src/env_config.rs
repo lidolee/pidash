@@ -8,7 +8,6 @@
 //! |---|---|---|
 //! | `PIDASH_CONFIG` | [`EnvConfig::config_path`] | `/boot/firmware/pidash.toml` |
 //! | `PIDASH_ASSETS` | [`EnvConfig::assets_dir`] | `assets`; the user's own sound files, which take precedence over the bundled ones |
-//! | `PIDASH_CALENDARS` | [`EnvConfig::calendars_file`] | `calendars.txt` |
 //! | `PIDASH_BACKUP_DIR` | [`EnvConfig::backup_dir_override`] | empty/blank = not set (default `DEFAULT_DIR` in `backup.rs`) |
 //! | `PIDASH_BACKUP_COPY_DIR` | [`EnvConfig::backup_copy_dir`] | empty = no second backup |
 //! | `PIDASH_UPDATE_DIR` | [`EnvConfig::update_dir`] | `/var/lib/pidash-update` (owned by root, only read here) |
@@ -45,7 +44,6 @@ const DEFAULT_CONFIG: &str = "/boot/firmware/pidash.toml";
 /// Default directory of the adhan files.
 const DEFAULT_ASSETS: &str = "assets";
 /// Default file with the calendar URLs.
-const DEFAULT_CALENDARS: &str = "calendars.txt";
 /// Default socket of the IKEA daemon without `XDG_RUNTIME_DIR`.
 const DEFAULT_DIRIGERA_SOCKET: &str = "/run/user/1000/dirigera.sock";
 
@@ -58,7 +56,6 @@ pub struct EnvConfig {
     /// `PIDASH_CONFIG` as UTF-8 (`env::var` semantics).
     config: Option<String>,
     assets: Option<String>,
-    calendars: Option<String>,
     backup_dir: Option<String>,
     backup_copy_dir: Option<String>,
     update_dir: Option<String>,
@@ -100,7 +97,6 @@ impl EnvConfig {
         Self {
             config: var("PIDASH_CONFIG"),
             assets: var("PIDASH_ASSETS"),
-            calendars: var("PIDASH_CALENDARS"),
             backup_dir: var("PIDASH_BACKUP_DIR"),
             backup_copy_dir: var("PIDASH_BACKUP_COPY_DIR"),
             update_dir: var("PIDASH_UPDATE_DIR"),
@@ -137,11 +133,6 @@ impl EnvConfig {
         self.assets
             .as_deref()
             .map_or_else(|| PathBuf::from(DEFAULT_ASSETS), PathBuf::from)
-    }
-
-    /// File with the iCal URLs.
-    pub fn calendars_file(&self) -> &str {
-        self.calendars.as_deref().unwrap_or(DEFAULT_CALENDARS)
     }
 
     /// Backup directory, if set and not empty.
@@ -348,7 +339,6 @@ mod tests {
         let c = cfg(&[]);
         assert_eq!(c.config_path(), PathBuf::from("/boot/firmware/pidash.toml"));
         assert_eq!(c.assets_dir(), PathBuf::from("assets"));
-        assert_eq!(c.calendars_file(), "calendars.txt");
         assert_eq!(c.backup_dir_override(), None);
         assert_eq!(c.backup_copy_dir(), None);
         assert_eq!(c.update_dir(), PathBuf::from("/var/lib/pidash-update"));
@@ -363,7 +353,6 @@ mod tests {
         let c = cfg(&[
             ("PIDASH_CONFIG", "/tmp/p.toml"),
             ("PIDASH_ASSETS", "/a"),
-            ("PIDASH_CALENDARS", "/c.txt"),
             ("PIDASH_BACKUP_DIR", "/b"),
             ("XDG_RUNTIME_DIR", "/run/user/7"),
             ("NOTIFY_SOCKET", "/run/notify"),
@@ -371,7 +360,6 @@ mod tests {
         ]);
         assert_eq!(c.config_path(), PathBuf::from("/tmp/p.toml"));
         assert_eq!(c.assets_dir(), PathBuf::from("/a"));
-        assert_eq!(c.calendars_file(), "/c.txt");
         assert_eq!(c.backup_dir_override(), Some(PathBuf::from("/b")));
         assert_eq!(c.dirigera_socket(), "/run/user/7/dirigera.sock");
         assert_eq!(c.notify_socket(), Some(&OsString::from("/run/notify")));

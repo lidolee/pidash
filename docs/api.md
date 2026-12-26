@@ -385,7 +385,7 @@ All of these are for the signed-in owner only. Links and tokens are never return
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/v1/profile/connections` | `{"google","outlook","connections":[{"id","provider","kind","name","problem","reconnect","last_sync","calendars"}]}`; `kind`: `file`, `link`, `account` |
+| `GET /api/v1/profile/connections` | `{"google","outlook","connections":[{"id","provider","kind","name","problem","reconnect","last_sync","calendars"}]}`; `kind`: `link`, `account` |
 | `POST /api/v1/profile/connections` | `{"provider":"google"\|"outlook"\|"apple"\|"other","url"}` → 204; adds an iCal link; 400, 409, 503 |
 | `PUT /api/v1/profile/connections/{id}` | `{"off":["id",…]}`: exactly these calendars are off |
 | `DELETE /api/v1/profile/connections/{id}` | → `{"revoked"}`; `false` if Google did not confirm the withdrawal |
@@ -398,7 +398,7 @@ Limits and behavior:
 - At most 20 connections. Each is fetched every minute, on its own; if one fails, its last appointments remain and
   `problem` names the reason.
 - Links must be https, or `webcal://`, which is converted. They must lead to the public internet, also through at
-  most three redirects, and the file may have at most 5 MB. These limits do not apply to `calendars.txt`.
+  most three redirects, and the file may have at most 5 MB.
 - An iCal file may take at most 5 seconds to evaluate. A repeating appointment with an unreadable or excessive rule is
   left out.
 - Of each calendar, the next 50 appointments are kept in memory.

@@ -68,7 +68,8 @@ barrier: the service reaches the user session it needs for audio and could start
   password stay there. This hides it from the next person who
   opens that drive on a computer, not from someone who examines it: nothing on the drive is encrypted, and deleted text can
   be recovered.
-- **Backup files** contain the history and links from `calendars.txt`. Anyone with such a link can read the calendar.
+- **Backup files** contain the history and the settings, among them your place, but no calendar links or tokens. Files made by
+  older versions may contain calendar links, and anyone with such a link can read the calendar.
 
 ### A forgotten password
 

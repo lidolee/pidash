@@ -1,11 +1,12 @@
-//! The backup file: database, settings and calendar addresses in one.
+//! The backup file: database and settings in one.
 //!
-//! **Format:** itself an SQLite file: the known tables plus [`INFO_TABLE`] with settings,
-//! calendars and header data. No archive, hence no file names and no path traversal;
+//! **Format:** itself an SQLite file: the known tables plus [`INFO_TABLE`] with settings and
+//! header data. No archive, hence no file names and no path traversal;
 //! `integrity_check` detects a truncated file.
 //!
 //! **Not included** (the web app says so too): pairings, tokens, passwords, cookies
-//! ([`private_kv`], unknown tables) and the media files.
+//! ([`private_kv`], unknown tables), connected calendars and the media files. Older backups also
+//! carry calendar links (`calendars` in [`INFO_TABLE`]); they are ignored.
 //!
 //! **Restoring:** the uploaded file never replaces anything directly. Its rows are checked and
 //! copied into a freshly created DB (which keeps out foreign triggers, views and columns); the
@@ -78,7 +79,6 @@ pub struct Summary {
     pub app_version: String,
     pub playlists: i64,
     pub tracks: i64,
-    pub calendars: usize,
     /// Entries dropped because of invalid values.
     pub skipped: usize,
 }
@@ -88,7 +88,6 @@ pub struct Summary {
 pub struct Places {
     pub db: PathBuf,
     pub config: PathBuf,
-    pub calendars: PathBuf,
     /// Working directory next to the DB (same file system, otherwise `rename` fails).
     pub work: PathBuf,
 }
@@ -99,7 +98,6 @@ impl Places {
         Self {
             work: files::sibling(&db, ".restore.d"),
             config: config::config_path(),
-            calendars: crate::env_config::global().calendars_file().into(),
             db,
         }
     }
@@ -114,18 +112,11 @@ impl Places {
 
 const STAGED_DB: &str = "broker.db";
 const STAGED_CONFIG: &str = "pidash.toml";
-const STAGED_CALENDARS: &str = "calendars.txt";
 
 // ---------- Create ----------
 
 /// Writes the backup file to `target` (atomically).
-pub fn create(
-    db: &Db,
-    settings: &Settings,
-    calendars: &Path,
-    target: &Path,
-    now: i64,
-) -> Result<(), BundleError> {
+pub fn create(db: &Db, settings: &Settings, target: &Path, now: i64) -> Result<(), BundleError> {
     let snapshot = files::sibling(target, ".snapshot");
     let tmp = files::sibling(target, ".new");
     let res = (|| {
@@ -149,12 +140,6 @@ pub fn create(
             "settings",
             &toml::to_string_pretty(settings).map_err(std::io::Error::other)?,
         )?;
-        // Always there: "no calendars" is a state to restore as well.
-        let calendars = match std::fs::read_to_string(calendars) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            text => text?,
-        };
-        put("calendars", &calendars)?;
         conn.close().map_err(|(_, e)| e)?;
         db::install_db(&tmp, target)?;
         Ok(())
@@ -324,8 +309,6 @@ fn build_staged(upload: &Path, dir: &Path) -> Result<Summary, BundleError> {
             "The settings in the backup file are not valid: {e}"
         ))
     })?;
-    let mut skipped = 0;
-    let calendars = info("calendars")?.map(|t| clean_calendars(&t, &mut skipped));
     let created_at = info("created_at")?
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
@@ -336,52 +319,24 @@ fn build_staged(upload: &Path, dir: &Path) -> Result<Summary, BundleError> {
     let conn = db::open_fresh(&staged)?;
     conn.pragma_update(None, "trusted_schema", "OFF")?;
     copy_tables(&conn, upload)?;
-    skipped += sanitize(&conn)?;
+    let skipped = sanitize(&conn)?;
     let count = |t: &str| conn.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0));
     let summary = Summary {
         created_at,
         app_version: app_version.chars().take(40).collect(),
         playlists: count("playlists")?,
         tracks: count("tracks")?,
-        calendars: calendars.as_deref().map_or(0, calendar_count),
         skipped,
     };
     conn.close().map_err(|(_, e)| e)?;
 
     write_settings(&dir.join(STAGED_CONFIG), &settings)?;
-    if let Some(text) = calendars {
-        files::write_atomic(&dir.join(STAGED_CALENDARS), text.as_bytes(), 0o600)?;
-    }
     Ok(summary)
 }
 
 fn write_settings(path: &Path, s: &ValidatedSettings) -> std::io::Result<()> {
     let body = toml::to_string_pretty(&**s).map_err(std::io::Error::other)?;
     files::write_atomic(path, body.as_bytes(), 0o640)
-}
-
-fn calendar_count(text: &str) -> usize {
-    let real = |l: &&str| !l.trim().is_empty() && !l.trim().starts_with('#');
-    text.lines().filter(real).count()
-}
-
-/// Only http(s) addresses and comments: `curl` would open `file://` as well.
-fn clean_calendars(text: &str, skipped: &mut usize) -> String {
-    let mut out = String::new();
-    for line in text.lines() {
-        let l = line.trim();
-        let ok = l.is_empty()
-            || l.starts_with('#')
-            || !l.chars().any(char::is_control)
-                && url::Url::parse(l).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
-        if ok {
-            out.push_str(l);
-            out.push('\n');
-        } else {
-            *skipped += 1;
-        }
-    }
-    out
 }
 
 /// Checks the copied rows by the same rules as the API. Invalid rows are dropped (or fields
@@ -572,11 +527,6 @@ fn apply(ready: &Path, places: &Places) -> Result<(), BundleError> {
     let settings = std::fs::read_to_string(ready.join(STAGED_CONFIG))?;
     let settings = config::parse_validated(&settings, None)
         .map_err(|e| BundleError::Rejected(e.to_string()))?;
-    let calendars = match std::fs::read(ready.join(STAGED_CALENDARS)) {
-        Ok(b) => Some(b),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
-    };
     let new_db = files::sibling(&places.db, ".restore");
     db::remove_db_files(&new_db)?;
     if let Err(e) = std::fs::copy(ready.join(STAGED_DB), &new_db) {
@@ -591,25 +541,17 @@ fn apply(ready: &Path, places: &Places) -> Result<(), BundleError> {
     conn.close().map_err(|(_, e)| e)?;
     // 2. Replace. If the power fails here, the next start repeats everything; on an error the
     //    files already replaced are put back.
-    let old = [&places.config, &places.calendars].map(|p| (p, std::fs::read(p)));
+    let before = std::fs::read(&places.config);
     let res = config::save_to(&places.config, &settings)
-        .and_then(|()| match calendars {
-            Some(bytes) if bytes.trim_ascii().is_empty() => remove_if_there(&places.calendars),
-            Some(bytes) => files::write_atomic(&places.calendars, &bytes, 0o600),
-            // A file from an older version does not say whether there were any.
-            None => Ok(()),
-        })
         .and_then(|()| db::install_db(&new_db, &places.db));
     if res.is_err() {
-        for (path, before) in old {
-            let undone = match before {
-                Ok(bytes) => files::write_atomic(path, &bytes, 0o600),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => remove_if_there(path),
-                Err(e) => Err(e),
-            };
-            if let Err(e) = undone {
-                tracing::error!(file = %path.display(), error = %e, "previous state not put back");
-            }
+        let undone = match before {
+            Ok(bytes) => files::write_atomic(&places.config, &bytes, 0o600),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => remove_if_there(&places.config),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = undone {
+            tracing::error!(file = %places.config.display(), error = %e, "previous state not put back");
         }
         let _ = db::remove_db_files(&new_db);
     }
@@ -630,7 +572,7 @@ mod tests {
 
     use parking_lot::Mutex;
 
-    /// A device with its own DB file, settings and calendars.
+    /// A device with its own DB file and settings.
     struct Device {
         _dir: tempfile::TempDir,
         places: Places,
@@ -638,14 +580,14 @@ mod tests {
         settings: Settings,
     }
 
-    const CALENDARS: &str = "# private\nhttps://calendar.example/secret.ics\n";
+    /// What versions before the calendar file was dropped put into a backup.
+    const OLD_LINKS: &str = "# private\nhttps://calendar.example/secret.ics\n";
 
     fn device(playlist: &str, latitude: f64) -> Device {
         let dir = tempfile::tempdir().unwrap();
         let places = Places {
             db: dir.path().join("broker.db"),
             config: dir.path().join("pidash.toml"),
-            calendars: dir.path().join("calendars.txt"),
             work: dir.path().join("work"),
         };
         let settings = Settings {
@@ -653,7 +595,6 @@ mod tests {
             ..Settings::default()
         };
         config::save_to(&places.config, &settings.clone().validate().unwrap()).unwrap();
-        std::fs::write(&places.calendars, CALENDARS).unwrap();
         let conn = db::open_fresh(&places.db).unwrap();
         conn.pragma_update(None, "journal_mode", "WAL").unwrap();
         let db: Db = Arc::new(Mutex::new(conn));
@@ -679,16 +620,15 @@ mod tests {
     impl Device {
         fn backup(&self) -> Vec<u8> {
             let f = self.places.work.with_file_name("out.pidash-backup");
-            create(&self.db, &self.settings, &self.places.calendars, &f, 77).unwrap();
+            create(&self.db, &self.settings, &f, 77).unwrap();
             std::fs::read(f).unwrap()
         }
         /// Everything a restore may replace.
-        fn state(&self) -> (Vec<String>, String, String) {
+        fn state(&self) -> (Vec<String>, String) {
             let c = Connection::open(&self.places.db).unwrap();
             (
                 list(&c, "SELECT id FROM playlists"),
                 std::fs::read_to_string(&self.places.config).unwrap(),
-                std::fs::read_to_string(&self.places.calendars).unwrap(),
             )
         }
         fn restart(&self) {
@@ -733,7 +673,6 @@ mod tests {
                 app_version: env!("CARGO_PKG_VERSION").into(),
                 playlists: 1,
                 tracks: 1,
-                calendars: 1,
                 skipped: 0
             }
         );
@@ -918,11 +857,10 @@ mod tests {
              INSERT INTO tracks(playlist_id,yt_id,file,added_at) VALUES('jazz','t2','../../x',1); \
              INSERT INTO tracks(playlist_id,yt_id,file,added_at) VALUES('gone','t3','',1); \
              INSERT INTO livetv_channels(id,url,title,created_at) VALUES('tv','file:///etc/passwd','x',1); \
-             INSERT INTO kv VALUES('displays','[{\"host\":\"; rm\"}]'); \
-             UPDATE pidash_backup SET value=value||'file:///etc/shadow' || char(10) WHERE key='calendars';",
+             INSERT INTO kv VALUES('displays','[{\"host\":\"; rm\"}]');",
         );
         let c = check(&evil, &g.places).unwrap();
-        assert_eq!(c.summary.skipped, 8);
+        assert_eq!(c.summary.skipped, 7);
         c.commit(&g.db, &g.places).unwrap();
         g.restart();
         let c = Connection::open(&g.places.db).unwrap();
@@ -936,7 +874,6 @@ mod tests {
         );
         assert!(list(&c, "SELECT id FROM livetv_channels").is_empty());
         assert!(list(&c, "SELECT value FROM kv WHERE key='displays'").is_empty());
-        assert_eq!(g.state().2, CALENDARS);
     }
 
     #[test]
@@ -1012,33 +949,58 @@ mod tests {
         assert!(!b.places.ready().exists(), "no endless retries");
     }
 
-    fn restore(from: &Device, to: &Device) {
-        let checked = check(&from.backup(), &to.places).unwrap();
-        checked.commit(&to.db, &to.places).unwrap();
-        to.restart();
+    /// Every file of the device's directory, the working directory included.
+    fn files_below(dir: &Path) -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+        let below = |p: PathBuf| match p.is_dir() {
+            true => files_below(&p),
+            false => vec![p],
+        };
+        entries.flat_map(below).collect()
     }
 
-    /// "No calendars" is restored like any other state.
+    /// Older backups carry the links of `calendars.txt` (empty = there were none). They restore
+    /// as before, but no file is written, and one left on the device is not touched.
     #[test]
-    fn backup_without_calendars_removes_those_of_the_device() {
-        for text in [None, Some(" \n")] {
+    fn calendar_links_of_an_older_backup_are_ignored() {
+        for (links, own) in [
+            (OLD_LINKS, None),
+            (OLD_LINKS, Some("mine")),
+            ("", Some("mine")),
+        ] {
             let (a, b) = (device("jazz", 10.0), device("rock", 20.0));
-            std::fs::remove_file(&a.places.calendars).unwrap();
-            if let Some(text) = text {
-                std::fs::write(&a.places.calendars, text).unwrap();
+            let file = b.places.db.with_file_name("calendars.txt");
+            if let Some(own) = own {
+                std::fs::write(&file, own).unwrap();
             }
-            restore(&a, &b);
+            let sql = format!("INSERT INTO {INFO_TABLE} VALUES('calendars','{links}')");
+            let checked = check(&tampered(&a.backup(), &sql), &b.places).unwrap();
+            checked.commit(&b.db, &b.places).unwrap();
+            // Released by the older version itself, before the update.
+            std::fs::write(b.places.ready().join("calendars.txt"), links).unwrap();
+            b.restart();
             assert!(last_outcome(&b.places).unwrap().ok);
-            assert!(!b.places.calendars.exists(), "{text:?}");
+            assert_eq!(b.state(), a.state());
+            assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), own);
+            let written = files_below(file.parent().unwrap());
+            let lists = written.iter().filter(|p| p.ends_with("calendars.txt"));
+            assert_eq!(lists.count(), usize::from(own.is_some()));
         }
-        // One from before that was recorded does not know, so the device keeps its own.
-        let (a, b) = (device("jazz", 10.0), device("rock", 20.0));
-        let sql = format!("DELETE FROM {INFO_TABLE} WHERE key='calendars'");
-        let old = check(&tampered(&a.backup(), &sql), &b.places).unwrap();
-        old.commit(&b.db, &b.places).unwrap();
-        b.restart();
-        assert!(last_outcome(&b.places).unwrap().ok);
-        assert_eq!(b.state().2, CALENDARS);
+    }
+
+    #[test]
+    fn a_new_backup_holds_no_calendars() {
+        let g = device("jazz", 10.0);
+        std::fs::write(g.places.db.with_file_name("calendars.txt"), OLD_LINKS).unwrap();
+        let bytes = g.backup();
+        assert!(!bytes.windows(10).any(|w| w == b"secret.ics"));
+        let f = g.places.db.with_file_name("x");
+        std::fs::write(&f, bytes).unwrap();
+        let c = Connection::open(f).unwrap();
+        assert_eq!(
+            list(&c, &format!("SELECT key FROM {INFO_TABLE} ORDER BY key")),
+            ["app_version", "created_at", "format", "settings"]
+        );
     }
 
     /// The database cannot be put in place: what was not there before is gone again.
@@ -1049,11 +1011,11 @@ mod tests {
             .unwrap()
             .commit(&b.db, &b.places)
             .unwrap();
-        std::fs::remove_file(&b.places.calendars).unwrap();
+        std::fs::remove_file(&b.places.config).unwrap();
         db::remove_db_files(&b.places.db).unwrap();
         std::fs::create_dir_all(b.places.db.join("in the way")).unwrap();
         b.restart();
         assert!(!last_outcome(&b.places).unwrap().ok);
-        assert!(!b.places.calendars.exists());
+        assert!(!b.places.config.exists());
     }
 }

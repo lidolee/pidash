@@ -34,13 +34,13 @@ const calRow = (c, id) => '<label class="trk" for="'+id+'">'+dot(c.color)+
 const title = c => c.name || (c.provider in NAMES ? t.calendarOf(NAMES[c.provider]) : t.calendar);
 
 function boxHtml(c, i){
-  const from = c.kind === "file" ? t.onDevice : c.kind === "account" ? NAMES[c.provider] : c.provider === "other" ? t.link : t.linkOf(NAMES[c.provider]);
+  const from = c.kind === "account" ? NAMES[c.provider] : c.provider === "other" ? t.link : t.linkOf(NAMES[c.provider]);
   const when = c.last_sync ? t.updated(fmtTs(c.last_sync)) : c.problem ? t.notLoaded : t.loading;
   const problem = c.problem ? '<div class="con__problem"><p class="disp-hint disp-hint--warn">'+esc(tell({ code: c.problem }) || T.server.calendar_failed)+(c.last_sync ? " "+t.lastKnown : "")+'</p>'+
     (c.reconnect && data[c.provider] ? '<button type="button" class="btn btn--primary" data-again="'+esc(c.id)+'" id="con-again-'+i+'">'+t.again+'</button>' : "")+'</div>' : "";
   return '<div class="list con"><div class="list__head"><span class="list__icon">'+LI.calendar+'</span>'+
     '<div class="trk__body"><h3 class="list__name" dir="auto">'+esc(title(c))+'</h3><span class="trk__meta">'+esc(from+" · "+when)+'</span></div>'+
-    (c.id ? '<span class="list__actions"><button type="button" class="btn btn--sm" id="con-off-'+i+'" data-off="'+esc(c.id)+'" aria-label="'+esc(t.disconnectOne(title(c)))+'">'+t.disconnect+'</button></span>' : "")+'</div>'+
+    '<span class="list__actions"><button type="button" class="btn btn--sm" id="con-off-'+i+'" data-off="'+esc(c.id)+'" aria-label="'+esc(t.disconnectOne(title(c)))+'">'+t.disconnect+'</button></span></div>'+
     problem + c.calendars.map((k, n) => calRow(k, "con-"+i+"-"+n)).join("")+'</div>';
 }
 

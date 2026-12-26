@@ -1320,15 +1320,6 @@ mod shapes {
         db::try_livetv_insert(d, "tv1", "https://www.youtube.com/watch?v=abc", "TV", true).unwrap();
         db::log_event(d, "routine", "desk", "up", Some("x"), Some("ok"), "ingest");
 
-        let start = chrono::DateTime::from_timestamp(4_000_000_000, 0).unwrap();
-        let calendar = crate::plugins::calendar_of(&app.state).calendar;
-        calendar.now.write().loaded(vec![crate::plugins::Ev {
-            start,
-            end: start + chrono::TimeDelta::hours(1),
-            summary: "Appointment".into(),
-            all_day: false,
-            uid: String::new(),
-        }]);
         // Far in the future: counts as current at any time of day, so /api/audio always has
         // at least one event.
         *app.state.test_event.write() = Some(crate::announce::Announcement {
@@ -1356,6 +1347,16 @@ mod shapes {
         let stored = json!({"enabled": false, "last_id": 1, "clients": [key]});
         db::try_kv_set(d, "pairing", &stored.to_string()).unwrap();
         app.router = crate::test_support::owner_router(&app.state);
+        // After the owner: a new one starts without calendars.
+        let start = chrono::DateTime::from_timestamp(4_000_000_000, 0).unwrap();
+        let calendar = crate::plugins::calendar_of(&app.state).calendar;
+        calendar.now.write().loaded(vec![crate::plugins::Ev {
+            start,
+            end: start + chrono::TimeDelta::hours(1),
+            summary: "Appointment".into(),
+            all_day: false,
+            uid: String::new(),
+        }]);
         // A display on a closed port: `status` stays `null` and `error` is set (no device, no
         // network beyond localhost).
         let r = raw(

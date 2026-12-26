@@ -154,12 +154,12 @@ Deno.test("update: system updates are blocked near a prayer; nothing pending mea
 });
 
 const state = { daily_count: 1, daily_latest: 100, copy: null, safety_copy: null, last_restore: null };
-const summary = { created_at: 1000, app_version: "1", playlists: 1, tracks: 12, calendars: 0, skipped: 0 };
+const summary = { created_at: 1000, app_version: "1", playlists: 1, tracks: 12, skipped: 0 };
 
 Deno.test("backup: says what is missing and that the file is private", async () => {
   answer = () => json(state);
   const box = await mount("sys-backup", backup.init);
-  for (const t of ["Not included: the login, connected devices", "private calendar links", "second driveoff"]) has(box, t);
+  for (const t of ["Not included: the login, connected devices and calendars", "your history and your place", "second driveoff"]) has(box, t);
 });
 
 Deno.test("backup: check first, then ask, then restore and wait for the restart", async () => {
@@ -176,7 +176,7 @@ Deno.test("backup: check first, then ask, then restore and wait for the restart"
   input.fire("change");
   await settle();
   eq(sent, ["POST /api/v1/backup/check"], "only checked");
-  has(doc.querySelector(".pl-modal")!, "1 playlist, 12 songs and 0 calendars");
+  has(doc.querySelector(".pl-modal")!, "1 playlist and 12 songs");
   await modalOk();
   eq(sent.at(-1), "POST /api/v1/backup/restore", "restored");
   has(box, "Restoring");

@@ -332,7 +332,6 @@ pub fn bundle_name(date: NaiveDate) -> String {
 pub fn safety_copy(
     db: &Db,
     settings: &Settings,
-    calendars: &Path,
     dir: &Path,
 ) -> Result<PathBuf, bundle::BundleError> {
     std::fs::create_dir_all(dir)?;
@@ -341,7 +340,7 @@ pub fn safety_copy(
         "{SAFETY_PREFIX}{}{BUNDLE_SUFFIX}",
         now.format("%Y%m%d-%H%M%S")
     ));
-    bundle::create(db, settings, calendars, &target, now.timestamp())?;
+    bundle::create(db, settings, &target, now.timestamp())?;
     let today = now.date_naive();
     rotate(dir, SAFETY_PREFIX, BUNDLE_SUFFIX, KEEP_SAFETY, None, today);
     Ok(target)
@@ -517,12 +516,7 @@ mod tests {
             .unwrap();
         }
         let db = db::open_in_memory();
-        let new = safety_copy(
-            &db,
-            &Settings::default(),
-            Path::new("/does-not-exist"),
-            dir.path(),
-        );
+        let new = safety_copy(&db, &Settings::default(), dir.path());
         assert_eq!(latest_safety_copy(dir.path()), Some(new.unwrap()));
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), KEEP_SAFETY);
     }

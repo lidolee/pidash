@@ -44,6 +44,21 @@ pub(super) struct Account {
     pub access: Access,
 }
 
+#[cfg(test)]
+impl Account {
+    /// A link that is not stored anywhere.
+    pub(super) fn link(id: &str) -> Self {
+        Self {
+            id: id.into(),
+            provider: Provider::Other,
+            name: String::new(),
+            access: Access::Link {
+                url: format!("https://h/{id}"),
+            },
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub(super) enum Access {

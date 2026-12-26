@@ -7,7 +7,7 @@ const ICS: &str = "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
 
 /// Only 127.0.0.1 counts as "public".
 pub(in crate::plugins::calendar) const TEST: Guard = Guard {
-    reach: Some(|ip| ip == IpAddr::from([127, 0, 0, 1])),
+    reach: |ip| ip == IpAddr::from([127, 0, 0, 1]),
     scheme: "http",
 };
 
@@ -145,9 +145,6 @@ async fn redirects_are_checked_one_by_one() {
     assert!(!REACHED.load(Ordering::SeqCst), "never requested");
     assert_eq!(load(&at("loop"), TEST).await, Err(Error::NoCalendar));
     assert_eq!(load(&at("file"), TEST).await, Err(Error::NoCalendar));
-    // calendars.txt: the home network is allowed, but redirects are not.
-    assert_eq!(load(&at("a.ics"), TRUSTED).await.as_deref(), Ok(ICS));
-    assert_eq!(load(&at("ok"), TRUSTED).await, Err(Error::Gone));
 }
 
 #[tokio::test]

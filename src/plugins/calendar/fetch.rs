@@ -99,7 +99,6 @@ impl Error {
 }
 
 pub(super) struct Reply {
-    /// 0 = not HTTP (`file://` in `calendars.txt`).
     pub status: u16,
     pub body: Vec<u8>,
     pub retry_after: Option<Duration>,

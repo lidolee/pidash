@@ -1,6 +1,5 @@
-//! Calendars (plugin): upcoming appointments from every source, that is iCal links from
-//! `calendars.txt` and the web UI, and Google and Microsoft accounts ([`feeds`]). They are merged
-//! on delivery. Links and tokens stay on the device: never in a response, a log or a command line.
+//! Calendars (plugin): upcoming appointments from every source, that is the iCal links and the
+//! Google and Microsoft accounts connected in the web UI ([`feeds`]). They are merged on delivery. Links and tokens stay on the device: never in a response, a log or a command line.
 
 mod accounts;
 mod api;
@@ -93,8 +92,7 @@ impl Plugin for Calendar {
         })]
     }
 
-    /// The next owner must not see the previous owner's calendars. `calendars.txt` belongs to the
-    /// device and stays.
+    /// The next owner must not see the previous owner's calendars.
     fn forget_owner(self: Arc<Self>, at: Forget) -> std::io::Result<()> {
         let done = match at {
             Forget::Running(state) => feeds::forget(&self.with(state)),
@@ -213,15 +211,14 @@ impl Now {
     /// A loaded link with these events.
     #[cfg(test)]
     pub(crate) fn loaded(&mut self, events: Vec<Ev>) {
-        let mut feed = feeds::Feed::new(feeds::Source::File("https://h/a.ics".into()));
+        let mut feed = feeds::Feed::new(accounts::Account::link("loaded"));
         let parts = Some(vec![(String::new(), Some(events))]);
         let round = feeds::Round {
             parts,
             ..Default::default()
         };
         feed.apply(round, Utc::now());
-        let account = |f: &feeds::Feed| matches!(f.source, feeds::Source::Account(_));
-        self.feeds.retain(account);
+        self.feeds.retain(|f| f.account.id != "loaded");
         self.feeds.push(feed);
         self.ready = true;
     }
