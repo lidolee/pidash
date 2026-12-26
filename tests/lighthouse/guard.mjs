@@ -1,9 +1,14 @@
 // Lighthouse check of every page in every language, without a Rust build: a small server delivers
 // web/ and recorded API answers (api.json), and Lighthouse measures with the installed Chrome.
 //
-// It only fails on values that do not depend on the speed of the machine: accessibility, best
-// practices, SEO, layout shifts, amount of data, number of requests. The performance score is
-// informational.
+// It fails on accessibility, best practices, SEO, layout shifts, amount of data, number of requests,
+// and on a performance score below 100. Performance is the only value that depends on how busy the
+// machine is, so a page below 100 is measured again (TRIES in all) and its best run counts.
+//
+// The network is the one PiDash is used in: a device at home, reached over the home network, never
+// over a mobile network. Lighthouse's own figures for a wired or wireless home connection are used
+// (NETWORK, the same as its desktop preset) instead of its default, a slow mobile connection. The
+// phone pages keep the phone screen and the four times slower processor.
 //
 // api.json is made up (no real devices, places or addresses) and fills every list, the long ones with
 // more than ten rows. tests/web/recorded-api.test.ts compares its fields with those of the server.
@@ -98,6 +103,10 @@ function withFreeFont(html) {
     .replace("</head>", `${fonts.join("")}</head>`);
 }
 
+// Round trip 40 ms, 10 Mbit/s: lighthouse/core/config/constants.js, throttling.desktopDense4G.
+const NETWORK = ["--throttling.rttMs=40", "--throttling.throughputKbps=10240"];
+const TRIES = 3;
+
 const DELAYS = (process.env.LH_DELAY ?? "").split(" ").filter(Boolean).map((d) => d.split("="));
 const RUNS = Number(process.env.LH_RUNS) || 1;
 const FLAGS = (process.env.LH_FLAGS ?? "").split(" ").filter(Boolean);
@@ -134,7 +143,7 @@ function serve(req, res) {
 function lighthouse(url, lang, screen) {
   const [width, height] = screen?.split("x") ?? [];
   const form = screen
-    ? ["--form-factor=desktop", "--screenEmulation.mobile=false", `--screenEmulation.width=${width}`, `--screenEmulation.height=${height}`, "--screenEmulation.deviceScaleFactor=1"]
+    ? ["--form-factor=desktop", "--screenEmulation.mobile=false", `--screenEmulation.width=${width}`, `--screenEmulation.height=${height}`, "--screenEmulation.deviceScaleFactor=1", "--throttling.cpuSlowdownMultiplier=1"]
     : [];
   return new Promise((done) => {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "lighthouse-"));
@@ -145,7 +154,7 @@ function lighthouse(url, lang, screen) {
       "--output=json",
       "--only-categories=performance,accessibility,best-practices,seo",
       "--skip-audits=screenshot-thumbnails,final-screenshot,bf-cache",
-      ...form,
+      ...[...NETWORK, ...form].filter((flag) => !FLAGS.some((own) => own.split("=")[0] === flag.split("=")[0])), // LH_FLAGS wins
       ...FLAGS,
       `--chrome-flags=--headless=new --no-sandbox --user-data-dir=${profile} --accept-lang=${lang}`,
     ], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LIGHTHOUSE_ERROR_REPORTING: "false" } });
@@ -164,7 +173,7 @@ function lighthouse(url, lang, screen) {
 }
 
 function check(report, budget) {
-  if (report.runtimeError?.code) return { errors: [`${report.runtimeError.code}: ${report.runtimeError.message}`], info: "" };
+  if (report.runtimeError?.code) return { errors: [`${report.runtimeError.code}: ${report.runtimeError.message}`], slow: false, info: "" };
   const { audits, categories } = report;
   const errors = [];
   for (const id of ["accessibility", "best-practices", "seo"]) {
@@ -188,7 +197,14 @@ function check(report, budget) {
   const perf = Math.round(categories.performance.score * 100);
   const foreign = net.filter((r) => new URL(r.url).hostname !== "localhost").map((r) => r.url);
   if (foreign.length) errors.push(`external requests: ${foreign.join(" ")}`);
-  return { errors, info: `cls ${cls.toFixed(3)} · ${kb} KiB · ${net.length} requests · performance ${perf} (info)` };
+  const slow = perf < 100;
+  if (slow) {
+    const times = ["first-contentful-paint", "largest-contentful-paint", "total-blocking-time", "speed-index"]
+      .map((id) => `${id} ${audits[id].displayValue}`);
+    errors.push(`performance ${perf}: ${times.join(", ")}`);
+  }
+  // `slow` alone (nothing else failed) is worth another run: the other values do not change.
+  return { errors, slow: slow && errors.length === 1, info: `cls ${cls.toFixed(3)} · ${kb} KiB · ${net.length} requests · performance ${perf}` };
 }
 
 const server = http.createServer(serve);
@@ -211,7 +227,10 @@ await Promise.all([0, 1].map(async () => {
   while (queue.length) {
     const [page, lang] = queue.shift();
     const [address, screen] = page.split(" ");
-    const { errors, info } = check(await lighthouse(base + address, lang, screen), PAGES[page]);
+    let errors, slow, info;
+    for (let run = 0; run < TRIES && (run === 0 || slow); run++) {
+      ({ errors, slow, info } = check(await lighthouse(base + address, lang, screen), PAGES[page]));
+    }
     console.log(`${errors.length ? "FAILED" : "ok    "} ${page} ${lang}  ${info}`);
     for (const e of errors) console.log(process.env.GITHUB_ACTIONS ? `::error title=Lighthouse ${page} ${lang}::${e}` : `       ${e}`);
     failed ||= errors.length > 0;

@@ -56,7 +56,7 @@ relay page. If you change the audio engine, also run clippy and the tests with `
 | `tests/snapshots/` | List of routes and shape of the answers. A difference means the API changed |
 | `tests/web/` | Interface, with Deno |
 | `tests/packaging/` | Scripts and services, see below |
-| `tests/lighthouse/` | Accessibility, best practices, SEO, layout shifts and transfer size of the pages |
+| `tests/lighthouse/` | Accessibility, best practices, SEO, performance (each 100), layout shifts and transfer size of the pages, measured over a home network |
 
 The tests in `tests/packaging/` need no build. Which of them CI runs is decided in `.github/workflows/ci.yml`:
 
