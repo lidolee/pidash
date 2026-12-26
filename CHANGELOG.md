@@ -3,6 +3,13 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.16.0
+
+### Removed
+
+- **Italian:** PiDash speaks English and German again, in the app, the setup, on the wall displays and in the browser extension for
+  YouTube. A device that was set to Italian uses the language of your browser in the app and English on the wall displays.
+
 ## 0.15.0
 
 ### New

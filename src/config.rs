@@ -543,6 +543,24 @@ mod tests {
         load_with_notice(path).0
     }
 
+    /// Saved by a version that had more languages: the device starts, with the defaults for both.
+    #[test]
+    fn a_stored_language_that_is_gone_falls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (p, _, text) = saved(dir.path());
+        let old = text
+            .replace("language = \"\"", "language = \"it\"")
+            .replace("screen_language = \"en\"", "screen_language = \"it\"");
+        assert_eq!(old.matches("\"it\"").count(), 2, "{old}");
+        std::fs::write(&p, old).unwrap();
+        let (got, notice) = load_with_notice(&p);
+        assert_eq!(
+            (got.language.as_str(), got.screen_language.as_str()),
+            ("", "en")
+        );
+        assert_eq!((got.latitude, notice), (52.52, None));
+    }
+
     // ---------------- Last good copy ----------------
 
     /// Saved state with a place far away from the default.

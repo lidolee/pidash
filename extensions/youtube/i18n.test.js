@@ -8,7 +8,7 @@ const same = (a, b, msg) => {
 for (const dir of ["extensions/youtube/", "extensions/sunrise-tv/"]) {
   Deno.test(`${dir}: texts in every language`, () => {
     const texts = [...Deno.readDirSync(new URL(dir + "_locales/", root))].map((l) => [l.name, JSON.parse(read(`${dir}_locales/${l.name}/messages.json`))]);
-    same(texts.map(([lang]) => lang).sort(), ["de", "en", "it"], "languages");
+    same(texts.map(([lang]) => lang).sort(), ["de", "en"], "languages");
     const en = Object.fromEntries(texts).en;
     const keys = Object.keys(en).sort();
     for (const [lang, own] of texts) {

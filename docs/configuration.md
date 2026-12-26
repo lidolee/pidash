@@ -25,8 +25,8 @@ version, or by the defaults if there is none. `/usr/share/pidash/pidash.toml.exa
 
 | Key | Default | Meaning |
 |---|---|---|
-| `language` | `""` | Language of the app: `en`, `de`, `it`, or empty for the language chosen on the sign-in page |
-| `screen_language` | `"en"` | Language of the wall displays: `en`, `de` or `it`. The first setup of a new device sets it to its own language |
+| `language` | `""` | Language of the app: `en`, `de`, or empty for the language chosen on the sign-in page |
+| `screen_language` | `"en"` | Language of the wall displays: `en` or `de`. The first setup of a new device sets it to its own language |
 | `place` | `""` | Name shown for the place |
 | `latitude`, `longitude`, `timezone` | see below | Place for prayer times and weather |
 | `calculation` | `""` | Calculation method; empty for the angles below |

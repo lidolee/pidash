@@ -119,7 +119,7 @@ Deno.test("login page: switching the language, even with a code already entered"
   answer = () => json({ ...status, setup: true });
   Object.assign(doc.documentElement, { lang: "de" });
   await open("");
-  eq([$("lang").value, $("lang").querySelectorAll("option").map((o) => o.getAttribute("value"))], ["de", ["de", "en", "it"]]);
+  eq([$("lang").value, $("lang").querySelectorAll("option").map((o) => o.getAttribute("value"))], ["de", ["de", "en"]]);
   $("setup-code").value = "7654 3210";
   $("lang").value = "en";
   $("lang").fire("change");

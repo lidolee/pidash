@@ -232,7 +232,6 @@ static ASSETS: &[(&str, &[u8])] = embed![
     "settings/js/i18n.js",
     "settings/js/i18n/de.js",
     "settings/js/i18n/en.js",
-    "settings/js/i18n/it.js",
     "settings/js/icons.js",
     "settings/js/lamps.js",
     "settings/js/lang.js",

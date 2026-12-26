@@ -7,7 +7,7 @@ import { $ } from "./dom.js";
 
 /** Every language with a catalog in i18n/, each in its own words. The server has the same list
  *  (src/i18n.rs); how to add one: docs/i18n.md. */
-export const LANGUAGES = { de: "Deutsch", en: "English", it: "Italiano" };
+export const LANGUAGES = { de: "Deutsch", en: "English" };
 
 /** The options of a selector, with `text(code)` as the visible part. */
 export const languageOptions = (chosen, text) => Object.keys(LANGUAGES).map(l =>

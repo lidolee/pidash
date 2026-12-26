@@ -29,7 +29,7 @@ DEVICE_WAIT=30
 BOM=$'\xef\xbb\xbf'
 # Looks like a space and often comes along when a password is copied from a page or a mail.
 NBSP=$'\xc2\xa0'
-NAME_KEYS='name|nome'
+NAME_KEYS='name'
 PASSWORD_KEYS='password|passwort'
 
 log() { echo "pidash-wifi: $*" >&2; }
@@ -180,34 +180,28 @@ connect() {
     echo "$result"
 }
 
-# <result> <name>: one line each in English, German and Italian, for the top of wifi.txt.
+# <result> <name>: one line each in English and German, for the top of wifi.txt.
 words() {
     case $1 in
-        connected) printf '%s\n' "Connected to \"$2\"." "Verbunden mit \"$2\"." "Collegato a \"$2\"." ;;
+        connected) printf '%s\n' "Connected to \"$2\"." "Verbunden mit \"$2\"." ;;
         incomplete) printf '%s\n' "Please fill in both lines, Name and Password." \
-            "Bitte fülle beide Zeilen aus, Name und Password." "Compila tutte e due le righe, Name e Password." ;;
+            "Bitte fülle beide Zeilen aus, Name und Password." ;;
         bad_name) printf '%s\n' "This name is too long for a Wi-Fi network." \
-            "Dieser Name ist zu lang für ein WLAN." "Questo nome è troppo lungo per una rete Wi-Fi." ;;
+            "Dieser Name ist zu lang für ein WLAN." ;;
         bad_password) printf '%s\n' "A Wi-Fi password has 8 to 63 characters. Please check it." \
-            "Ein WLAN-Passwort hat 8 bis 63 Zeichen. Bitte prüfe es." \
-            "Una password Wi-Fi ha da 8 a 63 caratteri. Controllala." ;;
+            "Ein WLAN-Passwort hat 8 bis 63 Zeichen. Bitte prüfe es." ;;
         wrong_password) printf '%s\n' "The password for \"$2\" is wrong." \
-            "Das Passwort für \"$2\" ist falsch." "La password di \"$2\" è sbagliata." ;;
+            "Das Passwort für \"$2\" ist falsch." ;;
         not_found) printf '%s\n' "PiDash cannot find \"$2\". Check the name, and whether the router is on and near." \
-            "PiDash findet \"$2\" nicht. Prüfe den Namen und ob der Router an und in der Nähe ist." \
-            "PiDash non trova \"$2\". Controlla il nome e che il router sia acceso e vicino." ;;
+            "PiDash findet \"$2\" nicht. Prüfe den Namen und ob der Router an und in der Nähe ist." ;;
         no_address) printf '%s\n' "\"$2\" does not let PiDash in. Restart the router, then PiDash." \
-            "\"$2\" lässt PiDash nicht hinein. Starte den Router neu, dann PiDash." \
-            "\"$2\" non accetta PiDash. Riavvia il router, poi PiDash." ;;
+            "\"$2\" lässt PiDash nicht hinein. Starte den Router neu, dann PiDash." ;;
         no_device) printf '%s\n' "This device has no working Wi-Fi. Use a network cable." \
-            "Dieses Gerät hat kein funktionierendes WLAN. Nimm ein Netzwerkkabel." \
-            "Questo dispositivo non ha un Wi-Fi funzionante. Usa un cavo di rete." ;;
+            "Dieses Gerät hat kein funktionierendes WLAN. Nimm ein Netzwerkkabel." ;;
         not_saved) printf '%s\n' "PiDash cannot store the Wi-Fi: its memory card or SSD is full or damaged. The password is still in this file." \
-            "PiDash kann das WLAN nicht speichern: Die Speicherkarte oder SSD ist voll oder defekt. Das Passwort steht noch in dieser Datei." \
-            "PiDash non può salvare il Wi-Fi: la sua memoria (scheda o SSD) è piena o guasta. La password è ancora in questo file." ;;
+            "PiDash kann das WLAN nicht speichern: Die Speicherkarte oder SSD ist voll oder defekt. Das Passwort steht noch in dieser Datei." ;;
         *) printf '%s\n' "Connecting to \"$2\" did not work. Check the password and move PiDash closer to the router." \
-            "Die Verbindung mit \"$2\" hat nicht geklappt. Prüfe das Passwort und stelle PiDash näher zum Router." \
-            "Il collegamento a \"$2\" non è riuscito. Controlla la password e avvicina PiDash al router." ;;
+            "Die Verbindung mit \"$2\" hat nicht geklappt. Prüfe das Passwort und stelle PiDash näher zum Router." ;;
     esac
 }
 
