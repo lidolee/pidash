@@ -125,5 +125,5 @@ Removing a secret in a later commit does not help: it must never be committed.
 - Code, comments, commit messages and documentation are in English.
 - Comments explain a reason, a limit or a hardware quirk, not what the code already says.
 - New dependencies need a good reason.
-- Visible texts exist in English, German and Italian, see [docs/i18n.md](docs/i18n.md). If you do not speak one of them, say so in the pull request.
+- Visible texts exist in English and German, see [docs/i18n.md](docs/i18n.md). If you do not speak one of them, say so in the pull request.
 - Never commit secrets or private data. Use examples such as `192.0.2.10`, `wall-1` and "Living room".

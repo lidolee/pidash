@@ -22,12 +22,3 @@ Password:
 # Danach entfernt PiDash das Passwort aus dieser Datei und schreibt oben
 # hin, ob es geklappt hat. Wenn sich dein WLAN ändert, fülle die Datei
 # einfach neu aus.
-
-# ITALIANO
-# 1. Dopo "Name:" scrivi il nome della tua rete Wi-Fi, esattamente come
-#    lo mostra il telefono. Maiuscole e minuscole contano.
-# 2. Dopo "Password:" scrivi la password della tua rete Wi-Fi.
-# 3. Salva questo file. Espelli l'unità e rimettila in PiDash.
-# 4. Accendi PiDash. Si collega entro pochi minuti.
-# Poi PiDash toglie la password da questo file e scrive in alto com'è
-# andata. Se la tua rete Wi-Fi cambia, compila di nuovo il file.

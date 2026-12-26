@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.15.0
+Version:        0.16.0
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -850,6 +850,9 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Sat Dec 26 2026 PiDash maintainers <noreply@github.com> - 0.16.0-1
+- Italian is removed: PiDash speaks English and German.
+
 * Sat Dec 26 2026 PiDash maintainers <noreply@github.com> - 0.15.0-1
 - Player: the live picture of Live TV in the app, in step with the speakers.
 - Speaker switched off: volume and mute of PiDash also act on the TV or sound card that stands in.

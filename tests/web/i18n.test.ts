@@ -11,7 +11,7 @@ function files(dir: string, end: string): string[] {
     e.isDirectory ? files(dir + e.name + "/", end) : e.name.endsWith(end) ? [dir + e.name] : []
   );
 }
-const en = catalogue("en"), de = catalogue("de"), it = catalogue("it");
+const en = catalogue("en"), de = catalogue("de");
 const OTHERS = LANGUAGES.filter((l) => l !== "en").map((l) => [l, catalogue(l)] as const);
 const isLeaf = (v: unknown) => typeof v !== "object" || Array.isArray(v) || (v as Texts).one !== undefined;
 const leaves = (o: Texts, pre = ""): string[] => Object.entries(o).flatMap(([k, v]) => isLeaf(v) ? [pre + k] : leaves(v, pre + k + "."));
@@ -51,15 +51,6 @@ Deno.test("German: Swiss spelling, informal address", () => {
   for (const k of KEYS) {
     for (const t of forms(at(de, k))) {
       if (/[ß„]|\b(Ihr|Ihre|Ihnen|Ihrem|Ihren)\b|\.\.\./.test(t)) throw new Error(`${k}: ${t}`);
-    }
-  }
-});
-
-Deno.test("Italian: informal address, one kind of quotes and apostrophe, no article that depends on the day", () => {
-  for (const k of KEYS) {
-    for (const t of forms(at(it, k))) {
-      // "del 8 novembre" would have to be "dell’8 novembre".
-      if (/[“”„"']|\b(Lei|Suo|Sua|Suoi|Sue)\b|\.\.\.|\b(il|al|del|dal) \{(date|day|when|ts)\}/.test(t)) throw new Error(`${k}: ${t}`);
     }
   }
 });
@@ -166,7 +157,7 @@ Deno.test("history: everything the server writes down has a name in every langua
 });
 
 /* What is the same in every language: proper names, prayers, symbols. */
-const NAMES = /^(PiDash|YouTube|Shafi|Hanafi|(Al )?(Fajr|Shuruq|Dhuhr|Asr|Maghrib|Isha)|Adhan|Salawat|Barakat|Test|Radio|Sunrise TV|Europe\/Zurich|HDMI \d|DisplayPort|Google|Outlook|Apple|Deutsch|English|Italiano|IKEA DIRIGERA|Philips Hue|LUFS|DIRIGERA|Alexandria|Estedad|Google Sans|Rubik|IBM Plex Sans Arabic|Almarai|Fustat|Onest|Geist|Figtree|Rleud)$/;
+const NAMES = /^(PiDash|YouTube|Shafi|Hanafi|(Al )?(Fajr|Shuruq|Dhuhr|Asr|Maghrib|Isha)|Adhan|Salawat|Barakat|Test|Radio|Sunrise TV|Europe\/Zurich|HDMI \d|DisplayPort|Google|Outlook|Apple|Deutsch|English|IKEA DIRIGERA|Philips Hue|LUFS|DIRIGERA|Alexandria|Estedad|Google Sans|Rubik|IBM Plex Sans Arabic|Almarai|Fustat|Onest|Geist|Figtree|Rleud)$/;
 const plain = (s: string) => s.replace(/&\w+;|&#\d+;/g, " ").trim();
 
 Deno.test("html: no fixed text", () => {
@@ -225,7 +216,7 @@ Deno.test("pages: every language is filled in completely", () => {
 Deno.test("languages: every catalogue can be chosen, by its own name", async () => {
   const { LANGUAGES: NAMED, languageOptions } = await import("../../web/settings/js/lang.js");
   eq(Object.keys(NAMED).sort(), LANGUAGES);
-  eq(languageOptions("it", (l: keyof typeof NAMED) => NAMED[l]).match(/<option value="it" lang="it" selected>Italiano</g)?.length, 1);
+  eq(languageOptions("de", (l: keyof typeof NAMED) => NAMED[l]).match(/<option value="de" lang="de" selected>Deutsch</g)?.length, 1);
 });
 
 // deno-lint-ignore no-explicit-any
@@ -244,10 +235,5 @@ Deno.test("i18n.js: values, plural, server messages", () => {
   eq(said({ text: "New.", text_i18n: { code: "does_not_exist" } }, "text"), "New.", "unknown: as sent by the server");
   eq(said({ text: "x", text_i18n: { code: "clock_old", values: { date: "20 December 2026" } } }, "text").includes("20. Dezember 2026"), true, "date");
   eq(i18n.T.songs(1).startsWith("1 "), true, "the switch applies at once");
-  load("it");
-  eq([1, 2, 1_000_000].map((n) => i18n.T.agoDay(n)), ["1 giorno fa", "2 giorni fa", "1000000 giorni fa"], "Italian has a third form for millions");
-  eq(tell({ code: "settings_save", values: { why } }),
-    "Non è stato possibile salvare le impostazioni: Latitudine: 95 non va bene, sono possibili valori da -90 a 90.", "nested, Italian");
-  eq(said({ text: "x", text_i18n: { code: "clock_old_only", values: { date: "8 November 2026" } } }, "text").includes("8 novembre 2026"), true, "date, Italian");
   load("en");
 });

@@ -35,7 +35,7 @@ following is a plugin inside the same program, with a switch under **Settings â†
 Some plugins need an optional package or a device; [the table in the plugin architecture](docs/architecture/plugins.md#what-each-plugin-needs-on-the-device)
 says which.
 
-The interface speaks English, German and Italian. An [HTTP API](docs/api.md) with keys serves other programs, for example a Stream Deck.
+The interface speaks English and German. An [HTTP API](docs/api.md) with keys serves other programs, for example a Stream Deck.
 
 <p>
   <img src="docs/images/app-home.png" width="300" alt="The web app on a phone, start page: next prayer, the song that is playing with its controls, favorites and playlists">

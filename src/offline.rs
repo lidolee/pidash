@@ -246,7 +246,6 @@ mod tests {
         let texts = [
             include_str!("../web/settings/js/i18n/en.js"),
             include_str!("../web/settings/js/i18n/de.js"),
-            include_str!("../web/settings/js/i18n/it.js"),
         ];
         for text in texts.map(i18n::parse) {
             let known = text["server"]["wifi"].as_object().unwrap();

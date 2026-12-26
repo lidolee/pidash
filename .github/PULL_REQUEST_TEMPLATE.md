@@ -8,5 +8,5 @@
 
 - [ ] The checks for what I touched pass (CONTRIBUTING.md, "Checks")
 - [ ] A test covers the changed behavior, or I say why there is none
-- [ ] Visible texts exist in English, German and Italian
+- [ ] Visible texts exist in English and German
 - [ ] No secrets or private data: addresses, names, calendar links, keys

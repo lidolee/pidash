@@ -91,7 +91,7 @@ Deno.test("ATTACK: target address swapped", async () => {
 });
 
 Deno.test("browser language: the known ones, otherwise English, with the same texts", async () => {
-  for (const [lang, root, button] of [["de-CH", "de", "Weiter zu PiDash unter pidash"], ["de", "de", "Weiter zu PiDash unter pidash"], ["it-CH", "it", "Continua con PiDash su pidash"], ["fr", "en", "Continue to PiDash at pidash"], ["constructor", "en", "Continue to PiDash at pidash"], ["del", "en", "Continue to PiDash at pidash"]]) {
+  for (const [lang, root, button] of [["de-CH", "de", "Weiter zu PiDash unter pidash"], ["de", "de", "Weiter zu PiDash unter pidash"], ["it-CH", "en", "Continue to PiDash at pidash"], ["fr", "en", "Continue to PiDash at pidash"], ["constructor", "en", "Continue to PiDash at pidash"], ["del", "en", "Continue to PiDash at pidash"]]) {
     const r = await open(browser(), start("pidash"), { lang, click: false });
     same(r.root.lang, root, lang); same(r.button, button, lang);
   }

@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 
 /// Every language with a catalog. The selectors of the app have the same list
 /// (web/settings/js/lang.js).
-pub const LANGUAGES: [&str; 3] = ["en", "de", "it"];
+pub const LANGUAGES: [&str; 2] = ["en", "de"];
 
 /// Language chosen in this browser before signing in (web/settings/js/lang.js).
 fn remembered(headers: &HeaderMap) -> Option<&str> {
@@ -238,8 +238,9 @@ mod tests {
             ("", "en-GB,en;q=0.9,de;q=0.8", "en"),
             ("", "fr-CH,fr;q=0.9,de;q=0.7,en;q=0.5", "de"),
             ("", "tr", "en"),
-            ("", "it-CH,it;q=0.9,de;q=0.8,en;q=0.7", "it"),
-            ("it", "de", "it"),
+            ("", "it-CH,it;q=0.9,de;q=0.8,en;q=0.7", "de"),
+            ("", "it-CH", "en"),
+            ("it", "de", "de"),
             ("", "", "en"),
             ("en", "de", "en"),
             ("de", "en", "de"),
@@ -252,6 +253,7 @@ mod tests {
             ("", "a=1; pidash_lang=en", "en"),
             ("de", "pidash_lang=en", "de"),
             ("", "pidash_lang=xx", "de"),
+            ("", "pidash_lang=it", "de"),
         ] {
             let mut h = browser("de");
             h.insert(header::COOKIE, cookie.parse().unwrap());

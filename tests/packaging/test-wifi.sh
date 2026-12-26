@@ -69,7 +69,7 @@ left() { grep -cE '^(Name|Password): .*[^[:space:]]' "$F"; }
 check "template: mark of UTF-8, for the editors of Windows and Mac" efbbbf "$(head -c 3 "$P/image/wifi.txt" | od -An -tx1 | tr -d ' \n')"
 check "template: every line ends as on Windows" "$(wc -l <"$P/image/wifi.txt")" "$(grep -c $'\r$' "$P/image/wifi.txt")"
 check "template: exactly two lines to fill in" "Name: Password: " "$(tail -c +4 "$P/image/wifi.txt" | tr -d '\r' | grep -vE '^(#|$)' | tr -d '\n')"
-for word in ENGLISH DEUTSCH ITALIANO; do check "template: explained in $word" 1 "$(grep -c "^# $word" "$P/image/wifi.txt")"; done
+for word in ENGLISH DEUTSCH; do check "template: explained in $word" 1 "$(grep -c "^# $word" "$P/image/wifi.txt")"; done
 
 world; run
 check "no file: a fresh one is put there, nothing is connected" "0 yes " "$(cat "$T/rc") $(cmp -s "$F" "$P/image/wifi.txt" && echo yes) $(cat "$T/log")"
@@ -91,8 +91,8 @@ check "filled in: while it connects, the screen can say so" 'connecting|Casa Ros
 check "filled in: the result, readable for PiDash" 'connected|Casa Rossi| 644' "$(state) $(stat -c %a "$T/state/state")"
 check "filled in: the result names the start of the device" "$(cat /proc/sys/kernel/random/boot_id)" "$(sed -n 3p "$T/state/state")"
 check "filled in: the file is fresh again" 0 "$(left)"
-check "filled in: it says how it went, in three languages" '# Connected to "Casa Rossi".|# Verbunden mit "Casa Rossi".|# Collegato a "Casa Rossi".' "$(top | tail -n +2 | paste -sd'|')"
-check "filled in: the rest of it is the template" "" "$(diff <(tail -n +6 "$F") <(tail -c +4 "$P/image/wifi.txt"))"
+check "filled in: it says how it went, in both languages" '# Connected to "Casa Rossi".|# Verbunden mit "Casa Rossi".' "$(top 3 | tail -n +2 | paste -sd'|')"
+check "filled in: the rest of it is the template" "" "$(diff <(tail -n +5 "$F") <(tail -c +4 "$P/image/wifi.txt"))"
 check "the password is nowhere but in the profile" "$PROFILE" "$(grep -rlE 'pasta(\\s| )e' "$T/boot" "$T/state" "$T/nm" "$T/log" "$T/out")"
 check "a power cut: the profile is safe before the password leaves the file, the new file before it replaces the old one" \
     "nm/new 1|nm 1|boot/wifi.new 1|-f boot 0" "$(paste -sd'|' "$T/synced")"
@@ -142,7 +142,6 @@ world; printf 'Name: Home\rPassword: password1\r' >"$F"; reads "line ends of an 
 world; printf '\tname =  Home net \t\nPASSWORT:   two words here  \n' >"$F"; reads "other case, equals sign, spaces around" 'Home net' 'two\swords\shere'
 world; printf 'Name:\xc2\xa0Home net \xc2\xa0\nPassword: \xc2\xa0password1\xc2\xa0\n' >"$F"; reads "no-break spaces around, copied from a page" 'Home net' password1
 world; printf 'Name: "\xc2\xa0Home"\nPassword: pass\xc2\xa0word\n' >"$F"; reads "no-break spaces inside count" $'\xc2\xa0Home' $'pass\xc2\xa0word'
-world; printf 'Nome: Casa\nPassword: password1\n' >"$F"; reads "the Italian word for name" Casa password1
 world; printf 'Name: "Home"\nPassword: “password1”\n' >"$F"; reads "quotation marks around are not part of it" Home password1
 world; printf 'Name: ""Home""\nPassword: "  password1 "\n' >"$F"; reads "two pairs: one is meant; spaces inside count" '"Home"' '\s\spassword1\s'
 world; printf "Name: Mom's \"net\"\nPassword: a\"b'c d\\\\e\n" >"$F"; reads "quotation marks and backslash inside" "Mom's \"net\"" "a\"b'c\\sd\\\\e"
@@ -191,7 +190,7 @@ fails() {
     check "$1: the profile stays, NetworkManager goes on trying" "Home" "$(ssid)"
     case $(top) in *"$4"*) ok "$1: the file says so" ;; *) bad "$1: the file says: $(top)" ;; esac
 }
-fails wrong_password 1 'Error: Connection activation failed: Secrets were required, but not provided' 'La password di "Home" è sbagliata.'
+fails wrong_password 1 'Error: Connection activation failed: Secrets were required, but not provided' 'Das Passwort für "Home" ist falsch.'
 fails not_found 2 'Error: Connection activation failed: The Wi-Fi network could not be found' 'PiDash findet "Home" nicht.'
 fails no_address 2 'Error: Connection activation failed: IP configuration could not be reserved (no available address, timeout, etc.)' 'Restart the router'
 fails failed 2 'Error: Timeout expired (60 seconds)' 'did not work'

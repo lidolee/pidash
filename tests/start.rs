@@ -384,7 +384,7 @@ fn a_place_search_given_up_ends_its_questions() {
     within(5, &|| running().is_empty());
 }
 
-/// Someone sets up a new device in Italian: the wall speaks Italian too, without a further question.
+/// Someone sets up a new device in German: the wall speaks German too, without a further question.
 #[test]
 fn the_wall_takes_the_language_of_the_first_setup() {
     let dir = tempfile::tempdir().unwrap();
@@ -403,8 +403,8 @@ fn the_wall_takes_the_language_of_the_first_setup() {
         let settings: serde_json::Value = serde_json::from_str(&settings).expect("settings");
         settings["screen_language"].as_str().unwrap().to_string()
     };
-    assert_eq!(step("sound", "it-CH"), "it", "{}", device.log());
-    assert_eq!(step("done", "it-CH"), "it", "{}", device.log());
+    assert_eq!(step("sound", "de-CH"), "de", "{}", device.log());
+    assert_eq!(step("done", "de-CH"), "de", "{}", device.log());
     // Finished: opening the setup in another language changes nothing.
-    assert_eq!(step("place", "de"), "it", "{}", device.log());
+    assert_eq!(step("place", "en"), "de", "{}", device.log());
 }

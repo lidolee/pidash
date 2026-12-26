@@ -45,7 +45,7 @@ and plays it over the house speakers.
 
 - Works while you browse on the **home network** (PiDash must be
   reachable), no cloud.
-- The popup and options page follow the browser language (German or Italian, otherwise English;
+- The popup and options page follow the browser language (German, otherwise English;
   texts in `_locales/`). Error messages from PiDash itself arrive in English.
 - As soon as PiDash has an **account**, the extension needs an **API key**: create one on
   the PiDash device with `sudo pidash key add youtube` and paste it on the options page. It is stored in
