@@ -1,4 +1,4 @@
-//! Remote control of Sunrise TV: channel, programme, seeking, pause, volume.
+//! Remote control of Sunrise TV: channel, programme, seeking, pause.
 //!
 //! Everything is calculated in air time (epoch seconds), not in player positions. Live, the
 //! player counts from [`LIVE_EPOCH`]; in a recording, from [`Channel::pre`] seconds before the
@@ -31,7 +31,6 @@ pub(crate) enum Control {
     Live,
     /// Seconds forward (+) or back (-).
     Seek(f64),
-    Volume(u8),
 }
 
 /// What is on the screen right now.
@@ -233,10 +232,6 @@ async fn go(state: &Ctx, c: &Channel, t: f64, live_now: bool, rev: u64) -> Resul
 pub(crate) async fn control(state: &Ctx, what: Control) -> Result<(), AppError> {
     let sunrise = &state.sunrise;
     let closed = || AppError::Conflict("Sunrise TV is not playing".into());
-    if let Control::Volume(v) = what {
-        sunrise.set_volume(v.min(100));
-        return Ok(());
-    }
     // "−10 min" twice in quick succession: the second one counts from the result of the first.
     let _one = sunrise.seeking.lock().await;
     let now = now_ms();

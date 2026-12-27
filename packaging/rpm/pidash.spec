@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.17.0
+Version:        0.17.1
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -850,6 +850,9 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Mon Dec 28 2026 PiDash maintainers <noreply@github.com> - 0.17.1-1
+- Sources always play at full level; the volume always means the speaker, also while Sunrise TV is open.
+
 * Sat Dec 26 2026 PiDash maintainers <noreply@github.com> - 0.17.0-1
 - Calendars are connected only in the app; the file calendars.txt is no longer read.
 

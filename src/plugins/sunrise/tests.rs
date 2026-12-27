@@ -304,17 +304,30 @@ fn service_restart_does_not_end_playback() {
     let db = crate::db::open_in_memory();
     let s = opened();
     s.change(change(REPLAY, Some(381.0)), T).unwrap();
-    s.set_volume(40);
     s.save(&db, "a");
     let again = Sunrise::default();
     again.load(&db, "a");
     assert_eq!(again.opened(), Some(1));
     assert_eq!(shared(&again), shared(&s));
-    assert_eq!(again.view(None, T).volume, 40);
     // The device itself restarted: closed, and a recording does not come back unasked.
     let fresh = Sunrise::default();
     fresh.load(&db, "b");
     assert_eq!((fresh.opened(), shared(&fresh).path), (None, None));
+}
+
+/// Up to 0.17.0 Sunrise TV had a volume of its own, and it was stored.
+#[test]
+fn a_stored_volume_of_an_older_version_no_longer_counts() {
+    let db = crate::db::open_in_memory();
+    opened().save(&db, "a");
+    let mut old: serde_json::Value =
+        serde_json::from_str(&crate::db::kv_get(&db, KV).unwrap()).unwrap();
+    old["volume"] = 40.into();
+    crate::db::kv_set(&db, KV, &old.to_string());
+    let s = Sunrise::default();
+    s.load(&db, "a");
+    assert_eq!(s.opened(), Some(1), "the rest is read");
+    assert_eq!(s.view(None, T).volume, 100);
 }
 
 #[test]

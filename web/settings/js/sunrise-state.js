@@ -1,5 +1,5 @@
 /* sunrise-state.js – state of Sunrise TV and commands to it (src/plugins/sunrise.rs), on every page: as
-   long as it is open, the player and the volume show and control Sunrise TV instead
+   long as it is open, the player shows and controls Sunrise TV instead
    of the music. Card, program guide and channel list: sunrise.js. */
 import { T } from "./i18n.js";
 import { api } from "./api.js";
@@ -12,7 +12,7 @@ export const URL = "/api/v1/sunrise";
 const START_MS = 15000;
 
 /** Same shape as GET /api/v1/sunrise. */
-export const sr = { open: null, screens: 0, volume: 0, playing: {} };
+export const sr = { open: null, screens: 0, playing: {} };
 let since = 0, busy = 0, known = false;
 
 /** First answer received (even a failed one)? Before that the card draws nothing, otherwise it would grow afterwards. */

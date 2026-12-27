@@ -103,7 +103,6 @@ globalThis.pidashText = {
   "pageFailed": "This page could not be loaded.",
   "reloadPage": "Reload page",
   "volume": "Volume",
-  "tvVolume": "TV volume",
   "unmute": "Unmute",
   "mute": "Mute",
   "muted": "Muted",

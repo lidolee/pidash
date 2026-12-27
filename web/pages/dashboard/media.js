@@ -105,9 +105,9 @@ const volText=v=>v&&v.muted?T.muted:(v&&typeof v.percent==="number"?v.percent+"%
    The push carries the full state. A request that started before the last push is outdated: it
    may still carry the old source and is dropped. */
 let np=null, npPushes=0, volPushes=0;
-/* Frame around Sunrise TV (sunrise.js): its channel, program and volume. */
+/* Frame around Sunrise TV (sunrise.js): its channel and program. The volume stays that of the speaker. */
 let sunrise=null;
-export function showSunrise(s){ sunrise=s; setText($("vol-val"),s.volume+"%"); render(); }
+export function showSunrise(s){ sunrise=s; render(); }
 /* Another language was chosen: load the texts and rewrite everything without reloading the page
    (that would lose the sound). */
 let wanted="", refresh=()=>{};
@@ -133,7 +133,7 @@ function takeLanguage(lang){
   document.head.appendChild(s);
 }
 function takeNowPlaying(d){ np=d; checkUpdate(d); takeLanguage(d.lang); applyLiveTv(d); render(); }
-function takeVolume(v){ if(!sunrise) setText($("vol-val"),volText(v)); }
+function takeVolume(v){ setText($("vol-val"),volText(v)); }
 
 export function startMediaPush(more){
   refresh=more.back;
@@ -180,11 +180,12 @@ export function watchContact(){
   if(!before) lastContact=piNow()-ms/1000;
   // Every time: after midnight the text includes the day.
   setOutage(($("p-table")?T.wall.noContact:T.wall.plain.noContact)(localClock(lastContact)));
-  if(before||sunrise) return;
+  if(before) return;
+  setText($("vol-val"),"–");
+  if(sunrise) return;
   np=null;
   applyLiveTv({});
   show(T.wall.music,"–",true);
-  setText($("vol-val"),"–");
 }
 
 function show(label,name,idle){

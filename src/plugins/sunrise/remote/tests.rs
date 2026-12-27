@@ -243,16 +243,15 @@ async fn the_programme_of_a_long_day_is_complete() {
 }
 
 #[tokio::test]
-async fn only_the_volume_works_without_a_picture_or_an_open_window() {
+async fn without_an_open_window_nothing_can_be_controlled() {
     let (app, _) = app();
     assert_eq!(
         post(&app, "/control", json!("pause")).await,
         StatusCode::CONFLICT
     );
-    assert_eq!(
-        post(&app, "/control", json!({"volume": 250})).await,
-        StatusCode::NO_CONTENT
-    );
+    // The source is always at full level; there is no command for it.
+    let status = post(&app, "/control", json!({"volume": 20})).await;
+    assert!(status.is_client_error(), "{status}");
     assert_eq!(view(&app).await["volume"], 100);
     // A channel without a picture: reported and withdrawn again.
     post(&app, "/play", json!({"channel": "SV2"})).await;

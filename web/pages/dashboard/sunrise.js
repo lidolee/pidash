@@ -46,7 +46,7 @@ export function startSunrise(){
     setText(text,!d.path?T.wall.srChoose:failed?T.wall.srFailed:T.wall.srLoading);
     showSunrise({
       label:(d.paused?T.wall.paused+" \u00b7 ":"")+(p.name||"Sunrise TV"),
-      name:p.title||p.name||"–", idle:!d.path||d.paused||failed, volume:d.volume
+      name:p.title||p.name||"–", idle:!d.path||d.paused||failed
     });
   });
   load(); setInterval(load,1000);

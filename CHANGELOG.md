@@ -3,6 +3,19 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.17.1
+
+### Changed
+
+- **Sources always play at full level.** You set the volume where the sound comes out: on the speaker and on the screens.
+  Sunrise TV no longer has a volume of its own, and a level stored for it no longer counts. `POST /api/v1/sunrise/control` no longer
+  takes `volume`. New installations start with `volume_percent = 100` instead of 80; a value of your own stays.
+
+### Fixed
+
+- **The volume always means the speaker.** While Sunrise TV was open, the slider in the app and the number on the wall display showed
+  the volume of Sunrise TV (usually 100 %) and did not follow a knob or key that moves the speaker.
+
 ## 0.17.0
 
 ### Removed
