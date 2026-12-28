@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.17.1
+Version:        0.17.2
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -157,12 +157,15 @@ Obsoletes:      pidash-whatsapp < %{version}-%{release}
 # Sound: PipeWire comes from EL10, Snapcast from packaging/rpm/snapcast. Weak, because PiDash
 # also runs without speakers; dnf skips what no package source offers.
 Recommends:     pipewire
-Recommends:     pipewire-alsa
 Recommends:     pipewire-pulseaudio
 Recommends:     pipewire-utils
 Recommends:     wireplumber
 Recommends:     snapserver
 Recommends:     snapclient
+# Not weak: geb-snapclient-run.sh starts snapclient on the ALSA device "pipewire" and without it
+# falls back to PulseAudio, where the music is cut about 20 times a minute (measured, see the
+# script). Only with snapclient, so that a device without sound needs neither.
+Requires:       (pipewire-alsa if snapclient)
 # bluetoothctl and bluetoothd: pairing in the web interface, the autoconnect of the Bluetooth speaker
 # (pidash-bt-autoconnect.service, which also requires bluetooth.service) and the additional speakers.
 Recommends:     bluez
@@ -850,6 +853,11 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Mon Dec 28 2026 PiDash maintainers <noreply@github.com> - 0.17.2-1
+- snapclient plays through the ALSA device of PipeWire: the cuts in the music (about 20 a minute) did not occur in 14 minutes.
+- The audio units read /etc/pidash/audio.conf and the chosen speaker again (ignored since 0.11.0).
+- pipewire-alsa is required with snapclient; the app reloads by itself after an update.
+
 * Mon Dec 28 2026 PiDash maintainers <noreply@github.com> - 0.17.1-1
 - Sources always play at full level; the volume always means the speaker, also while Sunrise TV is open.
 

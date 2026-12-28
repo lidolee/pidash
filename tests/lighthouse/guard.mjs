@@ -49,21 +49,22 @@ const PAGES = {
   // Every step is a file of its own, loaded when it is opened.
   "/start": { file: "start.html", cls: 0.03, kb: 155, req: 30 },
   // All of them load settings/js/plugins.js (which features are off).
+  // And settings/js/new-version.js (0.17.2): the app reloads by itself after an update.
   ...Object.fromEntries([
-    ["/home", 240, 69],
-    ["/listen", 230, 68],
-    ["/devices", 200, 59],
-    ["/settings", 190, 61],
-    ["/settings/prayer", 205, 60],
-    ["/settings/calendars", 195, 57],
-    ["/settings/speakers", 185, 56],
-    ["/settings/screens", 210, 59], // also the medium font, for field names
-    ["/settings/devices", 185, 53],
-    ["/settings/features", 185, 55],
-    ["/settings/appearance", 385, 72], // every font shows itself
-    ["/settings/account", 195, 58],
-    ["/settings/system", 185, 56],
-    ["/settings/help", 205, 57],
+    ["/home", 240, 70],
+    ["/listen", 230, 69],
+    ["/devices", 200, 60],
+    ["/settings", 190, 62],
+    ["/settings/prayer", 205, 61],
+    ["/settings/calendars", 195, 58],
+    ["/settings/speakers", 185, 57],
+    ["/settings/screens", 210, 60], // also the medium font, for field names
+    ["/settings/devices", 185, 54],
+    ["/settings/features", 185, 56],
+    ["/settings/appearance", 385, 73], // every font shows itself
+    ["/settings/account", 195, 59],
+    ["/settings/system", 185, 57],
+    ["/settings/help", 205, 58],
   ].map(([p, kb, req]) => [p, { file: "settings/app.html", cls: 0.03, kb, req }])),
 };
 const TYPES = {

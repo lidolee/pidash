@@ -3,6 +3,33 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.17.2
+
+### Changed
+
+- **The app reloads by itself after an update.** It used to show a notice with a button. The notice now appears only while you are
+  typing, a dialog is open or a command is running, and the app reloads as soon as that is done.
+
+### Fixed
+
+- While the first speaker is away, its Snapcast client now stops and starts again when the
+  speaker is back. Through ALSA it kept running, so PiDash took an absent speaker for a present
+  one and set its fixed volume only once.
+- **Stuttering music with Snapcast:** `snapclient` cut into the music about 20 times a minute. That was measured on the device
+  with its Bluetooth speaker and on two screens with their own `snapclient` on USB docks, so it was not Bluetooth: it was playing
+  through PulseAudio (`--player pulse`). PiDash now starts `snapclient` on the ALSA device of PipeWire. With that the cuts did
+  not occur in 14 minutes on the device. Other machines need the same change, see
+  [audio](docs/architecture/audio.md#machines-with-their-own-snapclient).
+- **The chosen Bluetooth speaker was ignored since 0.11.0:** `geb-route`, `geb-snapclient` and `geb-snapfeed` did not trust
+  `/etc/pidash/audio.conf` and the speaker chosen in the web interface ("is not trusted" in the journal), because their sandbox
+  shows files of root under another owner. `geb-snapclient` therefore took the first Bluetooth speaker it found and, without
+  one after ten seconds, the sound card, and `PIDASH_OUTPUT=direct` did not stop `geb-route` and `geb-snapfeed`. The files are
+  read again, and the sandbox stays.
+- **The package `pipewire-alsa` is now required** whenever `snapclient` is installed. Without it PiDash still plays through
+  PulseAudio and says so in the journal.
+- **Double sound on a screen with its own `snapclient` after a power cut:** with `native_audio = true`, the wall display started
+  its browser sound when the device did not answer yet. It now asks until the device answers and stays silent until then.
+
 ## 0.17.1
 
 ### Changed

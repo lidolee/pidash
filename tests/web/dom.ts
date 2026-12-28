@@ -102,6 +102,10 @@ export class El {
   set value(v: string) {
     this.typed = v;
   }
+  /** What the HTML says; typing and `.value =` leave it alone. */
+  get defaultValue(): string {
+    return this.attrs.get("value") ?? "";
+  }
   get name() {
     return this.attrs.get("name") ?? "";
   }

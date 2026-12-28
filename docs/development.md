@@ -64,6 +64,7 @@ The tests in `tests/packaging/` need no build. Which of them CI runs is decided 
 |---|---|---|
 | `sh test-audio-conf.sh` | The parser of `/etc/pidash/audio.conf` | yes |
 | `sh test-snapclient-run.sh` | Which output the first speaker gets | yes |
+| `sh test-unit-sandbox.sh` | That the units of the audio chain trust `audio.conf` inside their own sandbox; needs a user manager (`systemd-run --user`), skipped without one | no |
 | `bash test-speaker-helper.sh` | The root helper that remembers the Bluetooth speaker chosen in the web interface | yes |
 | `bash test-boot-access.sh` | SSH keys and the account reset from the boot partition of the image | yes |
 | `bash test-wifi.sh` | Wi-Fi from `wifi.txt` on the boot partition of the image, and that an update switches it on there | yes |

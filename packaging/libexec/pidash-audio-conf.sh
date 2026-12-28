@@ -22,13 +22,48 @@
 #   PIDASH_OUTPUT  pipewire (default) or direct: PiDash writes to the Snapcast FIFO itself.
 #                  src/audio/conf.rs reads the file by the same rules.
 
+# Prints the uid under which stat shows the files of uid $1 to this process. $1 is a uid as this
+# process would name it: one that exists in its user namespace shows as itself, any other as the
+# overflow uid. (A rootless container maps its own root, "0 <host uid> 1": root there is 0.)
+#
+# The user units of the audio chain set InaccessiblePaths=. In a user unit that takes a user
+# namespace (systemd.exec(5): namespacing settings work in user services "in conjunction with
+# PrivateUsers=true"), and it maps only the user of the service: /proc/self/uid_map there is
+# "<uid> <uid> 1" (seen with systemd 257 on EL10, tests/packaging/test-unit-sandbox.sh). Every
+# uid without a mapping shows as the overflow uid (user_namespaces(7)), so a file of root has
+# the owner 65534 there and not 0.
+#
+# Without a map or an overflow uid to read, prints $1 unchanged: the check then stays as strict
+# as outside a namespace.
+# $1 = uid, $2 = uid map, $3 = file with the overflow uid (both only for tests).
+pidash_visible_uid() {
+    # Lines of the map: first uid inside, first uid outside, length (user_namespaces(7)).
+    awk -v u="$1" '
+        $1 <= u && u - $1 < $3 { print u; found = 1; exit }
+        END { exit !found }' "${2:-/proc/self/uid_map}" 2>/dev/null && return 0
+    _overflow=
+    if [ -r "${2:-/proc/self/uid_map}" ]; then
+        read -r _overflow 2>/dev/null < "${3:-/proc/sys/kernel/overflowuid}" || true
+    fi
+    case $_overflow in
+        ''|*[!0-9]*) printf '%s\n' "$1" ;;
+        *) printf '%s\n' "$_overflow" ;;
+    esac
+}
+
 # Can the file be trusted? A regular file (no symlink), owned by the expected uid (default
 # 0 = root) and not writable by group or others. A process that can only write to a directory
 # owned by pidash must not be able to plant it.
 # $1 = file, $2 = expected uid (only for tests; scripts pass nothing).
+#
+# The owner is compared as this process sees it (pidash_visible_uid). Inside the sandbox of a
+# user unit root shows as the overflow uid, like every other user that is not the one of the
+# service: there the check only tells that the file does not belong to that user. That user
+# can neither create such a file nor link to one it cannot write (fs.protected_hardlinks,
+# proc_sys_fs(5)).
 pidash_conf_trusted() {
     _f=$1
-    _uid=${2:-0}
+    _uid=$(pidash_visible_uid "${2:-0}")
     [ -f "$_f" ] && [ ! -L "$_f" ] || return 1
     [ -n "$(find "$_f" -maxdepth 0 -user "$_uid" ! -perm /022 2>/dev/null)" ]
 }

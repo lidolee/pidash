@@ -247,6 +247,7 @@ static ASSETS: &[(&str, &[u8])] = embed![
     "settings/js/menu.js",
     "settings/js/modal.js",
     "settings/js/nav.js",
+    "settings/js/new-version.js",
     "settings/js/np-picture.js",
     "settings/js/optimistic.js",
     "settings/js/own-screen.js",

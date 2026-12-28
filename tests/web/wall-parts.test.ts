@@ -25,6 +25,39 @@ wallTest("audio: the Snapweb iframe is only loaded once the snapserver answers",
   f.src = "";
 });
 
+wallTest("audio: with a native client the browser stays silent while the device does not answer yet", async () => {
+  const f = dom.get("snapaudio") as unknown as { src?: string };
+  const asked = () => open("/api/audio"), probes = () => open("http://pi:1780/").length;
+  f.src = "";
+  calls.length = 0;
+  snapaudio.startSnapAudio();
+  await clock.advance(0);
+  await asked()[0].fail(); // power cut: the server is still starting
+  await clock.advance(2000);
+  eq([f.src, probes(), asked().length], ["", 0, 2], "no Snapweb, asks again");
+  await asked()[1].reply({ error: { message: "starting" } }, 503);
+  await clock.advance(2000);
+  eq([f.src, probes(), asked().length], ["", 0, 3], "an error is no answer");
+  await asked()[2].reply({ native_audio: true });
+  await clock.advance(60_000);
+  eq([f.src, probes(), asked().length], ["", 0, 3], "the native client plays: silent for good");
+});
+
+wallTest("audio: without a native client Snapweb starts once the device has answered", async () => {
+  const f = dom.get("snapaudio") as unknown as { src?: string };
+  f.src = "";
+  calls.length = 0;
+  snapaudio.startSnapAudio();
+  await clock.advance(0);
+  await open("/api/audio")[0].fail();
+  await clock.advance(30_000); // the second try gets no answer at all
+  eq(open("/api/audio").map((c) => c.aborted), [false, true, false], "given up, asked a third time");
+  await open("/api/audio")[2].reply({ native_audio: false });
+  await open("http://pi:1780/")[0].reply("");
+  eq(f.src, "http://pi:1780/");
+  f.src = "";
+});
+
 wallTest("audio: the browser on the device itself stays silent, since the device already plays", async () => {
   const f = dom.get("snapaudio") as unknown as { src?: string };
   const loc = (globalThis as unknown as { location: { hostname: string } }).location, host = loc.hostname;

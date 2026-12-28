@@ -84,7 +84,7 @@ export const api = (() => {
     if (!raw) return null;
     try { return JSON.parse(raw); } catch(_){ return raw; }
   }
-  let running = 0;
+  let running = 0, sending = 0;   // all requests; those that change something (not GET)
   async function request(method, url, body, ctl = new AbortController()){
     const init = { method, cache: "no-store", signal: ctl.signal };
     if (body !== undefined){
@@ -98,7 +98,9 @@ export const api = (() => {
       timer = setTimeout(() => { timedOut = true; ctl.abort(); }, ms);
     };
     limit(ANSWER_MS + QUEUE_MS * Math.floor(running / QUEUE_SIZE));
+    const writes = method !== "GET";
     running++;
+    if (writes) sending++;
     try {
       let r;
       try { r = await fetch(url, init); }
@@ -116,7 +118,11 @@ export const api = (() => {
       // parse() swallows read errors (null), but an expired timeout is not an empty response.
       if (timedOut) throw new ApiError(T.errNetwork, 0);
       return data;
-    } finally { running--; clearTimeout(timer); }
+    } finally {
+      running--;
+      if (writes) sending--;
+      clearTimeout(timer);
+    }
   }
   function clearMiss(key){ if (misses.delete(key)) self.onFailing(key); }
   async function recheck(keys){
@@ -171,6 +177,9 @@ export const api = (() => {
     /** Number of running mutate() calls; while it is >0, polls and pushes must not overwrite the
      *  optimistic display with the old server state. */
     pending: () => pendingMut,
+    /** Number of running requests that change something, whoever sent them (post, put, patch, del,
+     *  mutate): a reload now would cut them off (new-version.js). */
+    sending: () => sending,
   };
   return self;
 })();

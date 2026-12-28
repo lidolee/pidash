@@ -8,8 +8,11 @@
    - Keyboard: focus the handle (tabindex=0), arrow up/down moves it.
    - If commit fails (false), the previous order is restored.
    - sortable.busy() is true while dragging or saving: rebuilds wait. */
+import { holdReload } from "./new-version.js";
+
 export const sortable = (() => {
   let active = 0;
+  holdReload(() => active > 0);   // a reload in the middle of a drag would lose the new order
   function attach(container, o){
     if (!container || container._sortable) return;
     container._sortable = true;
