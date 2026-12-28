@@ -22,6 +22,7 @@ use crate::tools::Tools;
 use crate::AppState;
 
 mod api;
+mod care;
 mod conf;
 #[cfg(feature = "audio")]
 mod fifo;
@@ -55,11 +56,7 @@ impl Snapcast {
     }
 
     fn new(server: Option<PathBuf>, buffer_ms: i64, direct: bool) -> Self {
-        let chain = Arc::new(Chain {
-            buffer_ms,
-            direct,
-            take_over: Mutex::new(None),
-        });
+        let chain = Arc::new(Chain::new(buffer_ms, direct));
         let first = Arc::new(Speaker { id: None, chain });
         Self { server, first }
     }
@@ -112,15 +109,23 @@ impl Plugin for Snapcast {
                 "/api/v1/audio/sync",
                 get(sync::api_sync_status).post(sync::api_sync_set),
             )
+            .route("/api/v1/audio/sync/{id}", delete(sync::api_sync_forget))
     }
 
     fn tasks(self: Arc<Self>, state: &Arc<AppState>) -> Vec<Task> {
-        let (state, away) = (state.clone(), state.clone());
+        let (state, away, kept) = (state.clone(), state.clone(), state.clone());
         let direct = self.first.chain.direct;
+        let chain = self.first.chain.clone();
         vec![
             Task::new("speakers", move || speakers::run(state.clone())),
             Task::new("stand-in", move || standin::run(away.clone(), direct)),
+            Task::new("clients", move || care::run(kept.clone(), chain.clone())),
         ]
+    }
+
+    /// The clients that should play along and have been gone for a while.
+    fn problem(&self, _state: &AppState) -> Option<Problem> {
+        care::problem(&self.first.chain.missing.lock())
     }
 
     /// Also before the restart that switches the plugin off: the local speaker then starts at the
@@ -146,9 +151,23 @@ struct Chain {
     direct: bool,
     /// The level `geb-bt` still has to get, from the output that was in use before.
     take_over: Mutex<Option<Level>>,
+    /// snapserver said that a client came, went or was changed: [`care`] looks at once.
+    changed: tokio::sync::Notify,
+    /// Names of the clients that have been gone for too long, from [`care`].
+    missing: Mutex<Vec<String>>,
 }
 
 impl Chain {
+    fn new(buffer_ms: i64, direct: bool) -> Self {
+        Self {
+            buffer_ms,
+            direct,
+            take_over: Mutex::new(None),
+            changed: tokio::sync::Notify::new(),
+            missing: Mutex::new(Vec::new()),
+        }
+    }
+
     /// `geb-bt` has this level. If it is the user's, the local speaker would start from it: kept
     /// at once, because Snapcast may go without a word (its package removed, snapserver down at
     /// the switch). Not the user's are the level of an announcement and whatever `geb-bt` has
@@ -414,13 +433,13 @@ mod tests {
         assert_eq!(named, PathBuf::from("snapclient"));
     }
 
-    /// Both endless tasks of the plugin are started.
+    /// All endless tasks of the plugin are started.
     #[tokio::test]
-    async fn the_plugin_runs_the_speakers_and_the_stand_in() {
+    async fn the_plugin_runs_the_speakers_the_stand_in_and_the_care_for_the_clients() {
         let app = TestApp::new();
         let tasks = app.state.plugins.find::<Snapcast>().tasks(&app.state);
         let names: Vec<_> = tasks.iter().map(|t| t.name).collect();
-        assert_eq!(names, ["speakers", "stand-in"]);
+        assert_eq!(names, ["speakers", "stand-in", "clients"]);
     }
 
     #[test]

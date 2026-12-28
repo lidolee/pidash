@@ -40,6 +40,47 @@ pub fn kv_set(db: &Db, key: &str, value: &str) {
     }
 }
 
+/// Runs `write` so that what it commits is on the disk when this returns. The database runs with
+/// `synchronous=NORMAL` ([`super::open`]), where a power cut may take the last writes back; for
+/// this one commit the connection is `FULL`, which makes SQLite sync the WAL file at the commit
+/// (and with it every write before). Costs one `fdatasync` per commit that changes something. The
+/// level cannot be changed inside a transaction, so `write` begins and ends its own.
+fn durably<T>(
+    conn: &mut rusqlite::Connection,
+    write: impl FnOnce(&mut rusqlite::Connection) -> DbResult<T>,
+) -> DbResult<T> {
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    let written = write(conn);
+    let restored = conn.pragma_update(None, "synchronous", "NORMAL");
+    written.and_then(|done| restored.map(|()| done))
+}
+
+/// Like [`try_kv_set`], and the value is on the disk when this returns ([`durably`]). Only for the
+/// few values that say what plays after a power cut. A value that is already there writes and
+/// syncs nothing.
+pub fn try_kv_set_durable(db: &Db, key: &str, value: &str) -> DbResult<()> {
+    try_kv_set_all_durable(db, &[(key, value)])
+}
+
+/// Sets all `pairs` or none of them, in one transaction with one sync ([`durably`]): several
+/// values that belong together cost what one costs, and a write that fails leaves none behind.
+pub fn try_kv_set_all_durable(db: &Db, pairs: &[(&str, &str)]) -> DbResult<()> {
+    durably(&mut db.lock(), |conn| {
+        let tx = conn.transaction()?;
+        for (key, value) in pairs {
+            tx.execute(KV_UPSERT, params![key, value])?;
+        }
+        tx.commit()
+    })
+}
+
+/// Like [`try_kv_set_durable`]; an error is only logged.
+pub fn kv_set_durable(db: &Db, key: &str, value: &str) {
+    if let Err(e) = try_kv_set_durable(db, key, value) {
+        tracing::error!(error = %e, "DB kv_set_durable");
+    }
+}
+
 /// On/off value: never set = on, "0" = off.
 pub fn try_kv_flag(db: &Db, key: &str) -> DbResult<bool> {
     Ok(try_kv_get(db, key)?.is_none_or(|v| v != "0"))
@@ -86,9 +127,118 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::db::tests::mem;
+
+    /// A database in a file, as on the device (WAL, `synchronous=NORMAL`).
+    pub(crate) fn on_disk() -> (tempfile::TempDir, Db) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("broker.db");
+        drop(crate::db::open::open_fresh(&path).unwrap());
+        let conn = crate::db::open::open_checked(&path).unwrap();
+        (dir, std::sync::Arc::new(parking_lot::Mutex::new(conn)))
+    }
+
+    fn synchronous(db: &Db) -> i64 {
+        let conn = db.lock();
+        conn.query_row("PRAGMA synchronous", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    const NORMAL: i64 = 1;
+    const FULL: i64 = 2;
+
+    /// From now on every write to `kv` notes the level of `synchronous` it runs under: a trigger
+    /// asks while the write is under way. The level cannot change before the commit of that write,
+    /// so it is the one SQLite commits it with.
+    pub(crate) fn watch_writes(db: &Db) {
+        let note = "BEGIN INSERT INTO seen SELECT synchronous FROM pragma_synchronous; END";
+        let sql = format!(
+            "CREATE TEMP TABLE seen(level INTEGER);
+             CREATE TEMP TRIGGER seen_new AFTER INSERT ON main.kv {note};
+             CREATE TEMP TRIGGER seen_changed AFTER UPDATE ON main.kv {note};"
+        );
+        db.lock().execute_batch(&sql).unwrap();
+    }
+
+    /// The levels noted since the last look ([`watch_writes`]), one per row written.
+    pub(crate) fn levels(db: &Db) -> Vec<i64> {
+        let conn = db.lock();
+        let mut rows = conn
+            .prepare("SELECT level FROM seen ORDER BY rowid")
+            .unwrap();
+        let seen = rows.query_map([], |r| r.get(0)).unwrap();
+        let seen = seen.collect::<Result<_, _>>().unwrap();
+        conn.execute("DELETE FROM seen", []).unwrap();
+        seen
+    }
+
+    /// Number of transactions in the WAL file next to the database in `dir`: a frame that ends
+    /// one carries the size of the database in bytes 4..8 of its header (SQLite file format,
+    /// "WAL File Format"). With `FULL` each of them is one sync.
+    pub(crate) fn commits(dir: &tempfile::TempDir) -> usize {
+        let wal = std::fs::read(dir.path().join("broker.db-wal")).unwrap_or_default();
+        let Some(page) = wal.get(8..12) else { return 0 };
+        let page = u32::from_be_bytes(page.try_into().unwrap()) as usize;
+        let frames = wal[32..].chunks_exact(24 + page);
+        frames.filter(|f| f[4..8] != [0; 4]).count()
+    }
+
+    #[test]
+    fn a_durable_write_is_committed_under_full_and_a_plain_one_is_not() {
+        let (dir, db) = on_disk();
+        watch_writes(&db);
+        try_kv_set_durable(&db, "ambient_source", "jazz").unwrap();
+        try_kv_set_durable(&db, "ambient_source", "blues").unwrap();
+        assert_eq!(levels(&db), [FULL, FULL], "inserted, then changed");
+        let before = commits(&dir);
+        try_kv_set_durable(&db, "ambient_source", "blues").unwrap();
+        assert_eq!(levels(&db), [] as [i64; 0], "already there: nothing");
+        assert_eq!(commits(&dir), before, "and nothing to sync");
+        try_kv_set(&db, "ambient_source", "soul").unwrap();
+        kv_set(&db, "other", "1");
+        assert_eq!(levels(&db), [NORMAL, NORMAL]);
+    }
+
+    #[test]
+    fn several_durable_values_are_one_transaction_or_none() {
+        let (dir, db) = on_disk();
+        watch_writes(&db);
+        kv_set(&db, "a", "old");
+        let before = commits(&dir);
+        try_kv_set_all_durable(&db, &[("a", "1"), ("b", "2"), ("c", "3")]).unwrap();
+        assert_eq!(levels(&db)[1..], [FULL, FULL, FULL]);
+        assert_eq!(commits(&dir), before + 1, "one commit, so one sync");
+        // One of them cannot be written: none is.
+        let refuse = "CREATE TEMP TRIGGER no_c BEFORE UPDATE ON main.kv WHEN NEW.key = 'c'
+                      BEGIN SELECT RAISE(ABORT, 'refused'); END";
+        db.lock().execute_batch(refuse).unwrap();
+        assert!(try_kv_set_all_durable(&db, &[("a", "x"), ("c", "x")]).is_err());
+        let now = |key| kv_get(&db, key);
+        assert_eq!(
+            (now("a").as_deref(), now("c").as_deref()),
+            (Some("1"), Some("3"))
+        );
+        assert_eq!(commits(&dir), before + 1);
+        assert_eq!(synchronous(&db), NORMAL);
+    }
+
+    #[test]
+    fn a_durable_write_leaves_the_connection_as_it_was() {
+        let (_dir, db) = on_disk();
+        assert_eq!(synchronous(&db), NORMAL);
+        for n in 0..20 {
+            try_kv_set_durable(&db, "ambient_source", &format!("list-{n}")).unwrap();
+            assert_eq!(synchronous(&db), NORMAL);
+        }
+        assert_eq!(kv_get(&db, "ambient_source").as_deref(), Some("list-19"));
+        // Also after a write that fails (the table is gone).
+        db.lock().execute("DROP TABLE kv", []).unwrap();
+        assert!(try_kv_set_durable(&db, "ambient_source", "x").is_err());
+        kv_set_durable(&db, "ambient_source", "x");
+        assert_eq!(synchronous(&db), NORMAL);
+    }
 
     #[test]
     fn kv_update_reads_and_writes_atomically() {

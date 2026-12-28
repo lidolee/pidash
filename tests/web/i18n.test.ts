@@ -126,6 +126,7 @@ const LOGGED: Record<string, { act?: string[]; result?: string[] }> = {
   "src/plugins/displays/recovery.rs": { result: ["ok", "no-signal", "power-on-failed", "skipped-no-signal-status", "skipped-no-network-standby"] },
   "src/plugins/prayer/problems.rs": { act: ["prayer audio played", "prayer audio not played"], result: ["ok", "failed"] },
   "src/plugins/snapcast/api.rs": { act: ["add", "remove"] },
+  "src/plugins/snapcast/care.rs": { act: ["restore-latency", "mute-double", "unmute-double", "delete-client"], result: ["ok"] },
   "src/plugins/snapcast/sync.rs": { result: [] },
   "src/plugins/sunrise/api.rs": { act: ["add", "remove"] },
 };

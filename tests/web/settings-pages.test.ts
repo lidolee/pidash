@@ -797,7 +797,7 @@ Deno.test("settings: every row of the list names its state; what does not load s
   const server: Record<string, unknown> = {
     "/api/settings": { latitude: 46.9, longitude: 7.4, place: "Bern, Switzerland", enable_fajr: true, enable_isha: true },
     "/api/v1/profile/connections": { connections: [{ provider: "google", calendars: [cal(true), cal(false)] }, { provider: "other", calendars: [cal(true)] }] },
-    "/api/v1/audio/sync": { clients: [{ connected: true, host: "a" }, { connected: true, host: "Snapweb client" }, { connected: false, host: "b" }] },
+    "/api/v1/audio/sync": { clients: [{ connected: true, host: "a", state: "connected" }, { connected: true, host: "Snapweb client", state: "double" }, { connected: false, host: "b", state: "missing" }, { connected: false, host: "Snapweb client", state: "stale" }] },
     "/api/v1/profile": { username: "alex" },
     "/api/v1/login/clients": { clients: [{ kind: "screen", name: "Kitchen" }, { kind: "device", name: "iPhone" }] },
     "/api/v1/update": { installed: "0.11.0-1.el10", check: { result: "available", available: "0.12.0-1.el10" } },

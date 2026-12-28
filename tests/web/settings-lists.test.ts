@@ -602,15 +602,46 @@ Deno.test("help: names which drive is meant", async () => {
   eq($("#sys-details").querySelectorAll(".sysdl__row").at(-1)!.textContent, "Music storage26.0 GB free");
 });
 
-Deno.test("speakers: the list says who is in sync; the numbers are under Details", async () => {
-  const { loadSync } = await import(JS + "sync.js");
-  doc.body.innerHTML = '<div id="sync-clients"></div><div id="sync-details"></div>';
-  const c = (id: string, latency_ms: number, o = {}) => ({ id, name: "S" + id, host: "h" + id, connected: true, latency_ms, ...o });
-  answer = () => ({ clients: [c("1", 20), c("2", 35), c("3", 0), c("4", 0, { host: "Snapweb client" })], baseline: { 1: { latency_ms: 20 }, 2: { latency_ms: 30 } } });
+Deno.test("speakers: the list says who plays, who is missing and whose delay is set; the numbers are under Details", async () => {
+  const { loadSync, init } = await import(JS + "sync.js");
+  doc.body.innerHTML = '<div id="sync-clients"></div><div id="sync-details"></div><input type="checkbox" id="normalize">';
+  const c = (id: string, latency_ms: number, o = {}) => ({ id, name: "S" + id, host: "h" + id, connected: true, latency_ms, state: "connected", ...o });
+  const gone = { connected: false, state: "missing" }, web = { host: "Snapweb client" };
+  let clients = [c("1", 20), c("2", 35), c("3", 0), c("4", 0, { ...web, state: "double" }), c("5", 0, gone), c("6", 0, { ...web, connected: false, state: "stale" }), c("7", 0, web), c("8", 0, { ...gone, own: true })];
+  const asked: string[] = [];
+  let refuse = false;
+  answer = (method, url) => {
+    if (method === "DELETE") { asked.push(url); if (refuse) return undefined; clients = clients.filter((x) => x.id !== "5"); return null; }
+    return { clients, baseline: { 1: { latency_ms: 20 }, 2: { latency_ms: 30 } } };
+  };
   await loadSync();
-  eq($("#sync-clients").querySelectorAll(".trk").map((r) => r.textContent), ["S1in sync", "S2out of sync", "S3connected"]);
+  const rows = () => $("#sync-clients").querySelectorAll(".trk").map((r) => r.textContent);
+  eq(rows(), ["S1delay set", "S2delay not set", "S3connected", "S5not connectedRemove", "S7connected", "S8not connected"], "a browser alone on its machine is a speaker; a muted or replaced one is not; a speaker of the device cannot be removed");
+  eq($("#sync-clients").querySelector(".list__badge")!.textContent, "4", "only those that play are counted");
   eq($("#sync-clients").textContent.includes("ms"), false);
-  eq($("#sync-details").querySelectorAll(".sr").map((r) => r.querySelector(".badge")?.textContent ?? ""), ["", "Drift +5 ms", "no baseline"]);
+  eq(/in sync|synchron/i.test($("#sync-clients").textContent), false, "nothing measures that");
+  eq($("#sync-details").querySelectorAll(".sr").map((r) => r.querySelector(".badge")?.textContent ?? ""), ["", "Drift +5 ms", "no baseline", "not connected", "no baseline", "not connected", "muted"]);
+  // Gone for good: the owner removes it after being asked, and the list follows.
+  init();
+  const button = () => $("#sync-clients").querySelector("[data-forget]")!;
+  eq([button().getAttribute("data-forget"), button().getAttribute("aria-label")], ["5", "Remove S5"]);
+  const dialog = () => doc.querySelector(".pl-modal");
+  button().click();
+  await settle();
+  eq([dialog()!.querySelector("#pl-modal-t")!.textContent, asked], ["Remove “S5”?", []], "one click removes nothing");
+  dialog()!.querySelector(".pl-modal__cancel")!.click();
+  await settle();
+  eq([dialog(), asked, rows().length], [null, [], 6], "cancelled");
+  // The device refuses: the dialog stays and says why.
+  refuse = true;
+  button().click();
+  dialog()!.querySelector(".pl-modal__ok")!.click();
+  await settle();
+  eq([dialog()!.querySelector(".pl-modal__err")!.textContent, rows().length], ["broken", 6]);
+  refuse = false;
+  dialog()!.querySelector(".pl-modal__ok")!.click();
+  await settle();
+  eq([dialog(), asked, rows().length], [null, ["/api/v1/audio/sync/5?actor=manual", "/api/v1/audio/sync/5?actor=manual"], 5]);
 });
 
 Deno.test("local ambient: only plays when a file is really running", async () => {

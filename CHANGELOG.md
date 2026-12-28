@@ -3,6 +3,37 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.18.0
+
+### Added
+
+- **PiDash looks after the players of Snapcast.** The delay set for a speaker or screen is kept by PiDash and set again
+  whenever snapserver has lost it. PiDash does not measure whether the devices play in time; Settings → Speakers therefore
+  says "delay set" where it used to say "in sync".
+- **A screen with its own player no longer plays twice.** While a native `snapclient` is connected from a machine, the
+  browser player of the same machine is muted, and unmuted again 10 seconds after the native one is gone.
+- **Speakers and screens that stopped playing along are reported** as a problem after five minutes and listed as "not
+  connected". This counts for players with a delay or a name of their own. They can be removed in Settings → Speakers; the
+  speakers of the device itself cannot.
+- Browser players that nobody set up and that were away for a week are removed from snapserver.
+- API: `GET /api/v1/audio/sync` adds `state`, `gone_s` and `own`; new `DELETE /api/v1/audio/sync/{id}`.
+
+### Changed
+
+- **Choosing another playlist or station empties the queue.** A queued song used to play later in the middle of another
+  playlist. Queueing while a station or Live TV plays is refused with a message.
+
+### Fixed
+
+- After a restart while paused, the remembered song survives shuffle and reordering, "Next" skips it, and the player shows it
+  right away.
+- A power cut during a queued song continues with the playlist song that would have followed.
+- "End of this song" no longer swallows the next Play. A new playlist without repeat starts as soon as its first song has
+  arrived.
+- A repaired song plays at once instead of after up to 10 minutes.
+- Restarts and updates keep the position. Source, pause and the speaker level around a call to prayer are written to the disk
+  at once, so a power cut right after does not bring back the old state.
+
 ## 0.17.2
 
 ### Changed

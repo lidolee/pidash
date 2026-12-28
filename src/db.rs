@@ -75,9 +75,12 @@ fn is_unique_violation(e: &rusqlite::Error) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::migrations::migrate;
     use super::*;
+
+    /// A database in a file, and what its writes cost: for whoever promises a sync.
+    pub(crate) use super::kv::tests::{commits, levels, on_disk, watch_writes};
 
     /// Fresh in-memory database (migrated, foreign keys on) for tests.
     pub(super) fn mem() -> Db {

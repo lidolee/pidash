@@ -6,6 +6,7 @@ mod announcements;
 mod core_alone;
 mod feed_timing;
 mod playlist;
+mod restart;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};

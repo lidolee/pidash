@@ -28,13 +28,18 @@ pub(crate) fn set_source(state: &AppState, src: &str, actor: &'static str) -> Re
     {
         return Err(AppError::BadRequest("unknown source".into()));
     }
-    db::try_kv_set(&state.db, db::AMBIENT_SOURCE, src)?;
     // Every source change ends "Friday Nasheed"; the Friday task sets the mark again after its own
-    // change (src/plugins/prayer/friday.rs).
-    db::try_kv_set(&state.db, KV_FRIDAY, "")?;
+    // change (src/plugins/prayer/friday.rs). All of it is stored or nothing, and durably (the one
+    // sync also covers the source to return to that `start_feed` wrote before): after a power
+    // cut, the source just chosen is the one that plays.
+    let flag = |on: bool| if on { "1" } else { "0" };
+    let mut writes = vec![(db::AMBIENT_SOURCE, src), (KV_FRIDAY, "")];
+    if let Some(p) = &playlist {
+        writes.push(("ambient_shuffle", flag(p.shuffle)));
+        writes.push(("ambient_loop", flag(p.loop_on)));
+    }
+    db::try_kv_set_all_durable(&state.db, &writes)?;
     if let Some(p) = playlist {
-        db::try_kv_set_flag(&state.db, "ambient_shuffle", p.shuffle)?;
-        db::try_kv_set_flag(&state.db, "ambient_loop", p.loop_on)?;
         state.audio.ambient_loop(p.loop_on);
     }
     db::log_event(
@@ -289,6 +294,40 @@ mod tests {
             ("radio:srf1", "", 0)
         );
         assert!(!stop_feed(&app.state, None).unwrap(), "nothing runs");
+    }
+
+    /// The database refuses the source (a trigger stands in for a write that fails): nothing of
+    /// the change is stored, neither the end of "Friday" nor the modes of the new playlist.
+    #[tokio::test]
+    async fn a_source_that_cannot_be_stored_changes_nothing() {
+        let app = app_with("radio:srf1", None);
+        let db = &app.state.db;
+        assert!(db::try_insert_playlist(db, "jazz", "Jazz", "").unwrap());
+        db::try_set_playlist_modes(db, "jazz", Some(false), Some(false)).unwrap();
+        db::try_kv_set(db, KV_FRIDAY, "nasheed").unwrap();
+        let stored = || {
+            let get = |key| db::try_kv_get(db, key).unwrap().unwrap_or_default();
+            [
+                KV_FRIDAY,
+                "ambient_shuffle",
+                "ambient_loop",
+                db::AMBIENT_SOURCE,
+            ]
+            .map(get)
+        };
+        db::try_kv_set_flag(db, "ambient_shuffle", true).unwrap();
+        db::try_kv_set_flag(db, "ambient_loop", true).unwrap();
+        let before = stored();
+        assert_eq!(before, ["nasheed", "1", "1", "radio:srf1"]);
+        let refuse = "CREATE TEMP TRIGGER refuse BEFORE UPDATE ON main.kv
+                      WHEN NEW.key = 'ambient_source' BEGIN SELECT RAISE(ABORT, 'refused'); END";
+        db.lock().execute_batch(refuse).unwrap();
+        assert!(set_source(&app.state, "jazz", "manual").is_err());
+        assert_eq!(stored(), before);
+        // And once it can be stored, all of it is.
+        db.lock().execute_batch("DROP TRIGGER refuse").unwrap();
+        set_source(&app.state, "jazz", "manual").unwrap();
+        assert_eq!(stored(), ["", "0", "0", "jazz"]);
     }
 
     #[tokio::test]

@@ -183,6 +183,9 @@ struct Playlist {
     buffered: Vec<Buffered>,
     /// Broken ambient files: do not decode them again on every tick.
     broken: BrokenFiles,
+    /// Not one file of the list could be played at the last look, and the sink is empty: when to
+    /// look again (monotonic). `None` = the list has something to play, or was not looked at yet.
+    retry_at: Option<f64>,
 }
 
 /// Player transport for ambient ONLY (announcements are unaffected): pause state, skip/previous/seek
@@ -284,6 +287,11 @@ impl Playlist {
         first.filter(|p| p.exists()).map(PathBuf::as_path)
     }
 
+    /// Nothing is loaded and `shown`, the file the player names, is the song that waits for play.
+    fn waiting_is_named(&self, shown: &str) -> bool {
+        self.buffered.is_empty() && self.target().is_some_and(|t| name_of(t) == shown)
+    }
+
     /// Position in the current track. As long as the one to resume has not been loaded, it is
     /// where that will continue: otherwise a second restart would start it over.
     fn position_ms(&self, ambient: &Sink) -> u64 {
@@ -349,6 +357,7 @@ impl Engine {
                 user_queue: VecDeque::new(),
                 buffered: Vec::new(),
                 broken: BrokenFiles::default(),
+                retry_at: None,
             },
             transport: Transport {
                 paused: false,
@@ -449,12 +458,15 @@ impl Engine {
     fn publish_preview(&mut self) {
         let list = &self.list;
         let files = self.stream.cur_stream.is_none();
+        // A picked song that the player already names as the current one (`tick_paused`) is not
+        // "up next" as well.
+        let named = list.waiting_is_named(&self.sh.now_shared.read().file);
         let now = || {
-            let target = list.queue.get(list.qidx).filter(|_| list.target_next);
+            let target = list.target().filter(|_| !named);
             let preloaded = list.buffered.iter().skip(1).map(Buffered::name);
-            let first = preloaded.chain(target.map(|p| name_of(p)));
+            let first = preloaded.chain(target.map(name_of));
             let queued = list.user_queue.iter();
-            let qidx = list.qidx + usize::from(target.is_some());
+            let qidx = list.qidx + usize::from(list.target().is_some());
             let (looping, shuffle) = (list.looping, list.shuffle);
             let next = upcoming(first, queued, &list.queue, qidx, looping, shuffle);
             next.filter(move |_| files)

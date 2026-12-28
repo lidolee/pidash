@@ -5,6 +5,10 @@ use std::time::Duration;
 use super::{decode, shuffle_vec, Engine};
 use crate::audio::queue::{next_in_queue, wants_preload};
 
+/// A list of which not one file could be played is looked at again after this many seconds: a
+/// look asks the file system about every file of the list.
+const LIST_RETRY_SECS: f64 = 1.0;
+
 impl Engine {
     /// Keeps the queue gapless (one track ahead). Broken files are skipped without blocking the
     /// loop.
@@ -12,8 +16,10 @@ impl Engine {
         self.out.ambient.play(); // resume if paused before
 
         // Drop finished tracks BEFORE filling: preloading depends on the current track.
+        let mut ended = false;
         while self.list.buffered.len() > self.out.ambient.len() {
             self.list.buffered.remove(0);
+            ended = true;
             // The next track was already buffered: wait at its beginning.
             if self.transport.stop_after && !self.out.ambient.empty() {
                 self.transport.stop_after = false;
@@ -22,8 +28,9 @@ impl Engine {
                 let _ = self.out.ambient.try_seek(Duration::ZERO);
             }
         }
-        // "Stop after this track": pause once the sink is empty.
-        if self.transport.stop_after && self.out.ambient.empty() {
+        // "Stop after this track": pause once it has ended and nothing follows in the sink. A sink
+        // that was empty before (nothing loaded yet) has no track to wait for: play loads one.
+        if self.transport.stop_after && ended && self.out.ambient.empty() {
             self.transport.stop_after = false;
             self.transport.paused = true;
         }
@@ -32,25 +39,22 @@ impl Engine {
             self.load_next(mono);
         }
         self.fill_from_user_queue();
-        self.fill_from_playlist(mono);
-        // End of the list without repeat: stop; play starts over.
-        if !self.transport.paused
-            && self.out.ambient.empty()
-            && !self.list.looping
-            && !self.list.queue.is_empty()
-            && self.list.qidx >= self.list.queue.len()
-        {
-            self.list.qidx = 0;
-            self.transport.paused = true;
+        if self.list.retry_at.is_none_or(|at| mono >= at) {
+            let broken = self.fill_from_playlist(mono);
+            self.end_of_list(broken);
+            let wait = self.nothing_playable(broken);
+            self.list.retry_at = wait.then_some(mono + LIST_RETRY_SECS);
         }
         self.apply_resume();
         let mut n = self.sh.now_shared.write();
-        n.paused = self.transport.paused;
+        // Waiting for a list without a playable file is not playing, though nobody paused.
+        let waiting = self.list.retry_at.is_some() && self.list.buffered.is_empty();
+        n.paused = self.transport.paused || waiting;
         n.stalled = false;
         if let Some(track) = self.list.buffered.first() {
             n.source = track.source.clone();
             n.file = track.name().to_string();
-        } else if !n.paused {
+        } else if !self.transport.paused {
             // Nothing to play, e.g. no music file: then the old track is no longer playing either.
             n.source.clear();
             n.file.clear();
@@ -81,8 +85,36 @@ impl Engine {
         }
     }
 
-    /// Then the playlist.
-    fn fill_from_playlist(&mut self, mono: f64) {
+    /// Did the look that found `broken` files leave nothing to play: every file of the list
+    /// failed and the sink is empty? E.g. the music folder is not there, or the first song of a new
+    /// playlist is still on its way.
+    fn nothing_playable(&self, broken: usize) -> bool {
+        let list = &self.list;
+        !self.transport.paused
+            && self.out.ambient.empty()
+            && !list.queue.is_empty()
+            && broken >= list.queue.len()
+    }
+
+    /// End of the list without repeat: stop; play starts over. If not one of its files could be
+    /// played (`broken` covers the whole list, e.g. a new playlist whose first song is still on its
+    /// way), nothing has ended: it starts as soon as a file is there.
+    fn end_of_list(&mut self, broken: usize) {
+        let list = &mut self.list;
+        if self.transport.paused
+            || !self.out.ambient.empty()
+            || list.looping
+            || list.queue.is_empty()
+            || list.qidx < list.queue.len()
+        {
+            return;
+        }
+        list.qidx = 0;
+        self.transport.paused = broken < list.queue.len();
+    }
+
+    /// Then the playlist. Returns how many of its files could not be played this time.
+    fn fill_from_playlist(&mut self, mono: f64) -> usize {
         let mut broken = 0usize;
         while !self.transport.paused
             && broken <= self.list.queue.len()
@@ -99,6 +131,7 @@ impl Engine {
                 None => break,
             }
         }
+        broken
     }
 
     /// Loads the next track of the playlist; `false` = it is broken, `None` = the list is over.

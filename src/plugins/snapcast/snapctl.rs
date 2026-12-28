@@ -1,6 +1,6 @@
 //! Small Snapcast control client: speaks the JSON-RPC control API of the local snapserver (TCP
-//! 127.0.0.1:1705). It controls the volume of the speaker of the device (Snapcast client `geb-bt`);
-//! browser clients have their own per-client volume and are not touched.
+//! 127.0.0.1:1705). It controls the volume of the speaker of the device (Snapcast client `geb-bt`).
+//! What it does to the other clients is decided in [`super::care`].
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,7 +17,7 @@ use crate::output::{duck, Level};
 use crate::AppState;
 
 const ADDR: &str = "127.0.0.1:1705";
-const BT_ID: &str = "geb-bt";
+pub(super) const BT_ID: &str = "geb-bt";
 /// How soon the level that is owed to `geb-bt` is tried again after a call to prayer stood in its
 /// way or snapserver did not take it.
 const AGAIN: Duration = Duration::from_secs(1);
@@ -168,7 +168,7 @@ async fn request_response(conn: &mut Conn, req: &[u8], id: u64) -> std::io::Resu
 /// response line. After a fast I/O error on the old connection (silent idle close, snapserver
 /// restart) it reconnects once; timeouts and errors on fresh connections give up at once and open
 /// the [`Breaker`].
-async fn rpc(method: &str, params: Option<Value>) -> Option<Value> {
+pub(super) async fn rpc(method: &str, params: Option<Value>) -> Option<Value> {
     rpc_with(method, params, true).await
 }
 
@@ -306,30 +306,29 @@ async fn set_volume_through<F: Future<Output = Option<Value>>>(
 /// = the client plays EARLIER, snapserver shortens its buffer by this value); `connected` =
 /// currently connected. For measuring and monitoring multiroom sync (geb-bt vs. Snapweb browser
 /// clients).
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ClientSync {
     pub id: String,
     /// Display name: the `config.name` assigned in snapserver (e.g. "Kitchen"), otherwise the
     /// reported host name [`Self::host`]. Snapweb shows the same name.
     pub name: String,
+    /// Has it a `config.name` of its own? Somebody gave it one, in Snapweb or through the API.
+    pub named: bool,
     pub host: String,
     pub latency_ms: i32,
     pub connected: bool,
-}
-
-/// Error when setting the latency.
-#[derive(Debug, PartialEq)]
-pub enum SetLatencyErr {
-    /// snapserver knows no client with this ID.
-    Unknown,
-    /// ID is known but not connected right now (setting the latency would be pointless).
-    NotConnected,
-    /// snapserver not reachable, or it rejected the call.
-    Rpc,
+    /// `host.ip`: the address the client connected from.
+    pub ip: String,
+    /// `lastSeen.sec`: snapserver stamps it at every time message of a connected client and when
+    /// it disconnects (`server/server.cpp` in 0.35.0). 0 = snapserver does not say.
+    pub last_seen: i64,
+    /// `config.volume` of the client itself, whatever its group is.
+    pub percent: u8,
+    pub muted: bool,
 }
 
 /// Extracts the clients from a `Server.GetStatus` response.
-fn parse_clients(v: &Value) -> Vec<ClientSync> {
+pub(super) fn parse_clients(v: &Value) -> Vec<ClientSync> {
     let mut out = Vec::new();
     let Some(groups) = v["result"]["server"]["groups"].as_array() else {
         return out;
@@ -351,17 +350,20 @@ fn parse_clients(v: &Value) -> Vec<ClientSync> {
                 .unwrap_or("")
                 .trim()
                 .to_string();
-            let name = if cfg_name.is_empty() {
-                host.clone()
-            } else {
-                cfg_name
-            };
+            let named = !cfg_name.is_empty();
+            let name = if named { cfg_name } else { host.clone() };
+            let (percent, muted) = own_volume(c).unwrap_or((100, false));
             out.push(ClientSync {
                 id,
                 name,
+                named,
                 host,
                 latency_ms: c["config"]["latency"].as_i64().unwrap_or(0) as i32,
                 connected: c["connected"].as_bool().unwrap_or(false),
+                ip: c["host"]["ip"].as_str().unwrap_or("").trim().to_string(),
+                last_seen: c["lastSeen"]["sec"].as_i64().unwrap_or(0),
+                percent,
+                muted,
             });
         }
     }
@@ -379,30 +381,6 @@ pub async fn clients_status() -> Option<Vec<ClientSync>> {
 pub async fn bt_connected() -> Option<bool> {
     let clients = clients_status().await?;
     Some(clients.iter().any(|c| c.id == BT_ID && c.connected))
-}
-
-/// Sets a client's output latency (ms). Only for IDs that the server knows AND that are connected;
-/// no IDs are hard-coded because the clients change (geb-bt, Snapweb UUIDs of the displays). Does
-/// NOT clamp; limits belong in the caller's calibration logic.
-pub async fn set_latency(id: &str, ms: i32) -> Result<(), SetLatencyErr> {
-    let clients = clients_status().await.ok_or(SetLatencyErr::Rpc)?;
-    match clients.iter().find(|c| c.id == id) {
-        None => return Err(SetLatencyErr::Unknown),
-        Some(c) if !c.connected => return Err(SetLatencyErr::NotConnected),
-        _ => {}
-    }
-    let ok = rpc(
-        "Client.SetLatency",
-        Some(json!({ "id": id, "latency": ms })),
-    )
-    .await
-    .map(|v| v.get("result").is_some())
-    .unwrap_or(false);
-    if ok {
-        Ok(())
-    } else {
-        Err(SetLatencyErr::Rpc)
-    }
 }
 
 /// The group of a client and the client itself in a `Server.GetStatus` response.
@@ -492,6 +470,21 @@ async fn watch_once(state: &Arc<AppState>, chain: &Chain) -> std::io::Result<()>
     follow(state, chain, stream, AGAIN, set).await
 }
 
+/// Does this line of snapserver say that a client came, went or was changed behind our back? Then
+/// [`super::care`] looks at once instead of at its next round. Also the answer to
+/// `Server.GetStatus`: the watcher asks for it whenever it has connected, so after every restart
+/// of snapserver.
+fn concerns_clients(line: &Value) -> bool {
+    const METHODS: [&str; 4] = [
+        "Client.OnConnect",
+        "Client.OnDisconnect",
+        "Client.OnLatencyChanged",
+        "Server.OnUpdate",
+    ];
+    let method = line["method"].as_str();
+    method.is_some_and(|m| METHODS.contains(&m)) || line["result"]["server"].is_object()
+}
+
 /// What `geb-bt` is told to have now.
 fn seen(state: &AppState, chain: &Chain, percent: u8, muted: bool) {
     state.set_bt(percent, muted, true);
@@ -541,6 +534,9 @@ async fn follow<F: Future<Output = bool>>(
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             continue;
         };
+        if concerns_clients(&v) {
+            chain.changed.notify_one();
+        }
         if let Some((p, m)) = volume_from_status(&v, BT_ID) {
             // Response to our Server.GetStatus.
             known = true;
@@ -577,9 +573,9 @@ async fn follow<F: Future<Output = bool>>(
 #[cfg(test)]
 mod tests {
     use super::{
-        after_failure, is_response_for, parse_clients, read_until_id, set_volume_through,
-        volume_from_status, AfterFailure, Breaker, ClientSync, BREAKER_OPEN, CONNECT_TIMEOUT,
-        RPC_IO_TIMEOUT,
+        after_failure, concerns_clients, is_response_for, parse_clients, read_until_id,
+        set_volume_through, volume_from_status, AfterFailure, Breaker, ClientSync, BREAKER_OPEN,
+        CONNECT_TIMEOUT, RPC_IO_TIMEOUT,
     };
     use serde_json::json;
     use std::time::{Duration, Instant};
@@ -649,8 +645,9 @@ mod tests {
             "result": { "server": { "groups": [
                 { "clients": [
                     { "id": "geb-bt", "connected": true,
-                      "host": { "name": "pidash" },
-                      "config": { "latency": 140, "volume": { "percent": 50, "muted": false } } }
+                      "host": { "name": "pidash", "ip": "127.0.0.1" },
+                      "lastSeen": { "sec": 1488025696, "usec": 578142 },
+                      "config": { "latency": 140, "volume": { "percent": 50, "muted": true } } }
                 ]},
                 { "clients": [
                     { "id": "uuid-wall-2", "connected": true,
@@ -676,10 +673,21 @@ mod tests {
                 id: "geb-bt".into(),
                 // No config.name -> falls back to the host name.
                 name: "pidash".into(),
+                named: false,
                 host: "pidash".into(),
                 latency_ms: 140,
                 connected: true,
+                ip: "127.0.0.1".into(),
+                last_seen: 1488025696,
+                percent: 50,
+                muted: true,
             }
+        );
+        // Without the fields: nothing known about the address and the time, and not muted.
+        let bare = cs.iter().find(|c| c.id == "uuid-stale").unwrap();
+        assert_eq!(
+            (bare.ip.as_str(), bare.last_seen, bare.percent, bare.muted),
+            ("", 0, 100, false)
         );
         // The stale client is read but marked as disconnected (set_latency rejects it).
         let stale = cs.iter().find(|c| c.id == "uuid-stale").unwrap();
@@ -690,6 +698,7 @@ mod tests {
         assert!(wall.latency_ms == 0 && wall.connected);
         assert_eq!(wall.name, "wall-2");
         assert_eq!(wall.host, "Snapweb client");
+        assert!(wall.named && !stale.named && !bt.named);
         assert_eq!(
             cs.iter().find(|c| c.id == "uuid-wall-1").unwrap().name,
             "wall-1"
@@ -703,6 +712,28 @@ mod tests {
         // A client without an id is skipped.
         let v = json!({ "result": { "server": { "groups": [ { "clients": [ { "connected": true } ] } ] } } });
         assert!(parse_clients(&v).is_empty());
+    }
+
+    /// The lines after which the care for the clients looks again, as snapserver 0.35.0 documents
+    /// them (`doc/json_rpc_api/control.md`).
+    #[test]
+    fn a_client_that_comes_goes_or_changes_concerns_the_care() {
+        let said = |method: &str| json!({"jsonrpc": "2.0", "method": method, "params": {}});
+        for method in [
+            "Client.OnConnect",
+            "Client.OnDisconnect",
+            "Client.OnLatencyChanged",
+            "Server.OnUpdate",
+        ] {
+            assert!(concerns_clients(&said(method)), "{method}");
+        }
+        for method in ["Client.OnVolumeChanged", "Group.OnMute", "Stream.OnUpdate"] {
+            assert!(!concerns_clients(&said(method)), "{method}");
+        }
+        assert!(concerns_clients(&one_group(false, (35, false))));
+        assert!(!concerns_clients(
+            &json!({"id": 3, "result": {"latency": 10}})
+        ));
     }
 
     /// A `Server.GetStatus` response: `geb-bt` in one group with the kitchen and the hall.
@@ -821,11 +852,8 @@ mod tests {
 
         /// The first `refusals` orders fail.
         async fn refusing(app: &TestApp, owed: Option<Level>, refusals: usize) -> Self {
-            let chain = Arc::new(Chain {
-                buffer_ms: 1000,
-                direct: false,
-                take_over: parking_lot::Mutex::new(owed),
-            });
+            let chain = Arc::new(Chain::new(1000, false));
+            *chain.take_over.lock() = owed;
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let stream = tokio::net::TcpStream::connect(listener.local_addr().unwrap());
             let (stream, own) = (stream.await.unwrap(), listener.accept().await.unwrap().0);

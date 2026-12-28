@@ -1,5 +1,6 @@
 DELETE /api/v1/audio/queue
 DELETE /api/v1/audio/queue/{index}
+DELETE /api/v1/audio/sync/{id}
 DELETE /api/v1/bluetooth/search
 DELETE /api/v1/bluetooth/speaker
 DELETE /api/v1/devices/desk

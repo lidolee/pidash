@@ -111,6 +111,7 @@ async fn api_queue_add(
     JsonBody(b): JsonBody<QueueAddReq>,
 ) -> ApiResult {
     let yt = YtId::parse(&b.yt_id).map_err(|_| AppError::BadRequest("invalid video id".into()))?;
+    refuse_queue_on_a_stream(&state)?;
     let path = player::library_file(yt.as_str())
         .ok_or_else(|| AppError::NotFound("This song is not saved yet".into()))?;
     state.audio.queue_add(path, b.next);
@@ -125,6 +126,16 @@ async fn api_queue_add(
         "intern",
     );
     Ok((StatusCode::OK, "ok").into_response())
+}
+
+/// A station and Live TV have no queue: the song would wait unseen and play first in whatever is
+/// chosen next.
+fn refuse_queue_on_a_stream(state: &AppState) -> Result<(), AppError> {
+    if state.plan.read().stream.is_none() {
+        return Ok(());
+    }
+    let text = "The queue is only for playlists, not while a station or Live TV plays";
+    Err(AppError::Conflict(text.into()))
 }
 
 /// `?yt=` = video of the entry: the engine only removes it if it is still at that position
@@ -289,6 +300,35 @@ mod tests {
     use crate::test_support::{request, TestApp};
     use axum::http::{Method, StatusCode};
     use serde_json::json;
+
+    /// A station has no queue: adding to it says so instead of keeping the song for whatever is
+    /// chosen next. The engine gets no command, and nothing is logged as done.
+    #[tokio::test]
+    async fn queueing_is_refused_while_a_station_plays() {
+        let mut a = TestApp::new();
+        let add = Some(json!({ "yt_id": "aaaaaaaaaaa", "next": true }));
+        for source in ["radio:srf1", "livetv:aaaaaaaaaaa"] {
+            {
+                let mut plan = a.state.plan.write();
+                plan.source = source.into();
+                plan.stream = Some(source.into());
+            }
+            let uri = "/api/v1/audio/queue?actor=manual";
+            let (s, v) = request(&a.router, Method::POST, uri, add.clone()).await;
+            assert_eq!(s, StatusCode::CONFLICT, "{source}");
+            assert_eq!(v["error"]["code"], "queue_stream", "{source}: {v}");
+            assert!(a.audio_rx.try_recv().is_err(), "{source}");
+            assert!(db::list_events(&a.state.db, 9, None, None).is_empty());
+        }
+        // A playlist plays: the answer is about the song again.
+        a.state.plan.write().stream = None;
+        let uri = "/api/v1/audio/queue";
+        let (s, v) = request(&a.router, Method::POST, uri, add).await;
+        assert_eq!(
+            (s, &v["error"]["code"]),
+            (StatusCode::NOT_FOUND, &json!("song_missing"))
+        );
+    }
 
     #[tokio::test]
     async fn normalize_is_only_logged_on_change() {

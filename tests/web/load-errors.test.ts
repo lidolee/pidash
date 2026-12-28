@@ -58,7 +58,7 @@ Deno.test("speakers: the level setting cannot be used before its state is known"
 
 Deno.test("speakers: one failed poll changes nothing; without a speaker the details are empty too", async () => {
   const { loadSync } = await import(JS + "sync.js");
-  const speaker = { id: "1", name: "Kitchen", host: "h", connected: true, latency_ms: 20 };
+  const speaker = { id: "1", name: "Kitchen", host: "h", connected: true, latency_ms: 20, state: "connected" };
   server.answer = () => ({ clients: [speaker], baseline: {} });
   await loadSync();
   server.answer = down;
@@ -69,7 +69,7 @@ Deno.test("speakers: one failed poll changes nothing; without a speaker the deta
   eq([texts("#sync-clients .trk__title"), texts("#sync-details .sr")], [[], []], "it lasts");
   server.answer = () => ({ clients: [speaker], baseline: {} });
   await loadSync();
-  server.answer = () => ({ clients: [{ ...speaker, connected: false }], baseline: {} });
+  server.answer = () => ({ clients: [{ ...speaker, connected: false, state: "stale" }], baseline: {} });
   await loadSync();
   eq([texts("#sync-clients .trk__title"), $("#sync-details").textContent], [[], ""]);
 });
@@ -181,7 +181,7 @@ Deno.test("status: without a speaker nothing 'works', and the hint says what to 
   await clock.advance(60_000);
   eq(now()[1], ["No speaker for the call"], "the device says it itself: once is enough");
   problems = [];
-  clients = [{ id: "1", host: "h", connected: true }];
+  clients = [{ id: "1", host: "h", connected: true, state: "connected" }];
   await clock.advance(60_000);
   eq(now(), ["Online", [], []]);
 });

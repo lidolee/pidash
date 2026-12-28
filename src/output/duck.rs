@@ -65,7 +65,7 @@ pub(crate) fn playing(db: &Db) -> bool {
 /// in the middle of an announcement. What that run still owes the user ([`KV_ACTIVE`]) stays.
 pub(crate) fn none_plays(db: &Db) {
     if on(db, KV_PLAYING) {
-        db::kv_set(db, KV_PLAYING, "0");
+        db::kv_set_durable(db, KV_PLAYING, "0");
     }
 }
 
@@ -214,7 +214,10 @@ impl<S: Speaker> Duck<S> {
 
     async fn signal(&mut self, on: bool) {
         if self.id.is_empty() && self.active != on {
-            self.save(KV_PLAYING, if on { "1" } else { "0" });
+            // Not synced by itself: the durable write that follows covers it ([`Self::remember`],
+            // or the end of what is owed), and after a power cut the mark is cleared before anyone
+            // reads it ([`none_plays`]).
+            db::kv_set(&self.db, KV_PLAYING, if on { "1" } else { "0" });
         }
         self.active = on;
         if !on {
@@ -274,16 +277,26 @@ impl<S: Speaker> Duck<S> {
         !std::mem::replace(&mut self.failing, true)
     }
 
+    /// Stores the level to return to before the speaker gets ours. Durable, since a power cut
+    /// during a call must not lose it, and all of it in one transaction: one sync, and nobody
+    /// reads half of it.
     fn remember(&mut self, l: Level) {
         self.before = Some(l);
-        let muted = if l.muted { "1" } else { "0" };
-        self.save(KV_PREV, &l.percent.to_string());
-        self.save(KV_PREV_MUTED, muted);
-        self.save(KV_ACTIVE, "1");
+        let [prev, muted, active] = [KV_PREV, KV_PREV_MUTED, KV_ACTIVE].map(|k| key(k, &self.id));
+        let percent = l.percent.to_string();
+        let writes = [
+            (prev.as_str(), percent.as_str()),
+            (muted.as_str(), if l.muted { "1" } else { "0" }),
+            (active.as_str(), "1"),
+        ];
+        if let Err(e) = db::try_kv_set_all_durable(&self.db, &writes) {
+            tracing::error!(error = %e, "btduck: could not store the level to return to");
+        }
     }
 
+    /// Durable: a power cut during a call must not lose the level to return to.
     fn save(&self, k: &str, value: &str) {
-        db::kv_set(&self.db, &key(k, &self.id), value);
+        db::kv_set_durable(&self.db, &key(k, &self.id), value);
     }
 }
 
@@ -466,6 +479,39 @@ mod tests {
             assert_eq!(spk.level(), before);
             assert!(!d.pending());
         }
+    }
+
+    /// Before the speaker gets the level of the call, the one to return to is on the disk: all
+    /// its values in one transaction, which is one sync. The mark that a call plays is written
+    /// before, the plain way, and that sync covers it.
+    #[tokio::test]
+    async fn the_level_to_return_to_costs_one_sync() {
+        use crate::db::tests::{commits, levels, on_disk, watch_writes};
+        const NORMAL: i64 = 1;
+        const FULL: i64 = 2;
+        let (dir, db) = on_disk();
+        let spk = Fake::new(l(35, true));
+        let mut d = Duck::new(db.clone(), "", spk.clone());
+        watch_writes(&db);
+        let before = commits(&dir);
+        d.signal(true).await;
+        assert_eq!(spk.level(), DUCKED);
+        assert_eq!(remembered(&db, ""), Some(l(35, true)));
+        assert_eq!(levels(&db), [NORMAL, FULL, FULL, FULL]);
+        assert_eq!(
+            commits(&dir),
+            before + 2,
+            "the mark, then one for the level"
+        );
+        d.signal(true).await; // Heartbeat
+        assert_eq!(commits(&dir), before + 2, "nothing new to store");
+        d.signal(false).await;
+        assert_eq!(spk.level(), l(35, true));
+        assert_eq!(
+            levels(&db),
+            [NORMAL, FULL],
+            "the mark, then nothing is owed"
+        );
     }
 
     #[tokio::test]

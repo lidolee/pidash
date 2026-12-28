@@ -20,7 +20,7 @@ const notLoaded = () => api.failing().filter(k => WATCHED[k]);
 async function silence(list){
   if (isOff("snapcast") || list.some(p => p.id === "speaker")) return [];
   const got = await fetchSpeakers("status-speakers").catch(() => null);
-  return got && !got.clients.length ? [{ level: "warn", text: T.noSpeakers, hint: T.start.causes.no_speaker[1] }] : [];
+  return got && !got.playing.length ? [{ level: "warn", text: T.noSpeakers, hint: T.start.causes.no_speaker[1] }] : [];
 }
 
 let online = true;
