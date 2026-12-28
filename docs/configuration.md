@@ -38,7 +38,7 @@ version, or by the defaults if there is none. `/usr/share/pidash/pidash.toml.exa
 | `enable_friday_morning`, `friday_morning_time` | `true`, `"06:00"` | Recording on Friday morning |
 | `enable_friday_after_dhuhr`, `friday_after_dhuhr_minutes`, `friday_after_dhuhr_playlist` | `true`, `60`, `"nasheed"` | Switch to a playlist after Dhuhr on Fridays; minutes 0 to 720 |
 | `show_mecca_live`, `mecca_url`, `mecca_friday_until` | `true`, a YouTube channel, `"16:00"` | Silent live picture from Mecca during the call to prayer and on Fridays |
-| `volume_percent` | `80` | Volume of PiDash's own output |
+| `volume_percent` | `100` | Level of PiDash as a source. Leave it at 100 and set the volume on the speakers and screens; below 10 counts as 100 |
 | `native_audio` | `false` | Browsers stay silent because the screens run their own `snapclient`, see [audio](architecture/audio.md#browsers) |
 
 A new device starts without a place: coordinates 0/0, time zone UTC and `high_latitude` on. The setup asks for the

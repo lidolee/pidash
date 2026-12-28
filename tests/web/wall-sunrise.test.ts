@@ -25,6 +25,7 @@ wallTest("Sunrise TV: reports its picture area, listens only to the page around 
   });
   const { startSunrise } = await import("../../web/pages/dashboard/sunrise.js");
   startSunrise();
+  dom.get("vol-val").textContent = "35%";
   dom.doc.createElement = create;
   const place = { pidash: "frame", x: 10, y: 20, w: 800, h: 450, radius: 12 };
   /** The next request, answered with this state; returns the text in the picture area. */
@@ -47,7 +48,19 @@ wallTest("Sunrise TV: reports its picture area, listens only to the page around 
   await t.step("texts and media row", async () => {
     eq([dom.get("prayers").classes.has("ltv"), dom.get("app").classes.has("tv")], [true, true]);
     eq(await state({}), "Loading …");
-    eq([dom.get("np-title").textContent, dom.get("np-src-name").textContent, dom.get("vol-val").textContent], ["SRF 1", "Tagesschau", "70%"]);
+    eq([dom.get("np-title").textContent, dom.get("np-src-name").textContent, dom.get("vol-val").textContent], ["SRF 1", "Tagesschau", "35%"], "the volume is that of the speaker, not of the picture");
+    const { loadMedia, watchContact } = await import("../../web/pages/dashboard/media.js");
+    loadMedia();
+    await clock.advance(0);
+    await open("/api/v1/volume").at(-1)!.reply({ percent: 30, muted: false });
+    eq(dom.get("vol-val").textContent, "30%", "and follows it while Sunrise TV is open");
+    await clock.advance(1000);
+    await open("/api/v1/sunrise").at(-1)!.fail();
+    await clock.advance(25_000);
+    watchContact();
+    eq([dom.get("np-src-name").textContent, dom.get("vol-val").textContent], ["Tagesschau", "–"], "no contact: the picture goes on, the level is unknown");
+    await state({});
+    watchContact();
     eq(await state({ path: null }), "Choose a channel in PiDash");
     eq((await state({ failed: true, pos: null })).startsWith("This channel does not play."), true, "on every screen");
     eq(await state({ failed: true }), "Loading …", "it plays on another screen");

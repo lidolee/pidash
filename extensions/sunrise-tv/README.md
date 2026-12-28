@@ -2,7 +2,8 @@
 
 Chrome extension (Manifest V3) for the PCs behind the wall screens. PiDash → Live TV →
 **Sunrise TV** shows the real Sunrise TV in the picture area of the wall on every screen, in
-sync. Channel, programme, seeking, pause and volume are controlled in PiDash. A click on
+sync. Channel, programme, seeking and pause are controlled in PiDash;
+the volume is set on the screen. A click on
 the picture shows Sunrise's own page for a minute, for example to log in.
 
 Each screen plays Sunrise TV itself, with the login stored in that browser. The extension

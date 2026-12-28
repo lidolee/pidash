@@ -212,7 +212,7 @@ impl Default for Settings {
             mecca_url: "https://www.youtube.com/@SaudiQuranTv/live".to_string(),
             mecca_friday_until: "16:00".to_string(),
 
-            volume_percent: 80,
+            volume_percent: 100,
             native_audio: false,
         }
     }
@@ -376,10 +376,10 @@ impl Settings {
 
     /// Level of the audio engine. It no longer has a control of its own (only the speaker
     /// volume does): a stored value below 10 would make the adhan inaudible too and therefore
-    /// counts as the default of 80.
+    /// counts as the default, full level.
     pub fn volume(&self) -> f32 {
         let p = match self.volume_percent {
-            0..=9 => 80,
+            0..=9 => 100,
             p => p.min(100),
         };
         f32::from(p) / 100.0
@@ -661,7 +661,7 @@ mod tests {
 
     #[test]
     fn almost_muted_master_counts_as_default() {
-        for (stored, want) in [(0, 0.8), (9, 0.8), (10, 0.1), (55, 0.55), (250, 1.0)] {
+        for (stored, want) in [(0, 1.0), (9, 1.0), (10, 0.1), (55, 0.55), (250, 1.0)] {
             let s = Settings {
                 volume_percent: stored,
                 ..Settings::default()

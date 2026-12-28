@@ -74,8 +74,6 @@ struct Inner {
     since: Option<Instant>,
     shared: Shared,
     screens: HashMap<String, Instant>,
-    /// 0–100, `None` = full.
-    volume: Option<u8>,
     resume: Option<Resume>,
     recording: Option<Recording>,
     saved: Option<Saved>,
@@ -88,7 +86,6 @@ struct Saved {
     boot: String,
     open: Option<i64>,
     shared: Shared,
-    volume: Option<u8>,
     /// Page and position while the call to prayer interrupts.
     resume: Option<(String, Option<f64>)>,
     #[serde(default)]
@@ -228,12 +225,16 @@ fn outdated(installed: &str) -> Option<bool> {
     Some(version(installed)? < version(offer)?)
 }
 
+/// A source is never turned down: how loud it is, the device that plays it decides.
+const FULL: u8 = 100;
+
 #[derive(Serialize)]
 pub(crate) struct View {
     open: Option<i64>,
     /// Wall displays currently playing along.
     screens: usize,
     now: i64,
+    /// Always [`FULL`]. The extension on the wall displays sets its player to it.
     volume: u8,
     #[serde(flatten)]
     shared: Shared,
@@ -283,17 +284,13 @@ impl Sunrise {
             open: g.open,
             screens: g.screens.len(),
             now,
-            volume: g.volume.unwrap_or(100),
+            volume: FULL,
             shared: g.shared.clone(),
         }
     }
 
     fn shared(&self) -> Shared {
         self.inner.lock().shared.clone()
-    }
-
-    fn set_volume(&self, v: u8) {
-        self.inner.lock().volume = Some(v);
     }
 
     /// Command from PiDash; the wall displays follow on their next poll.
@@ -394,7 +391,6 @@ impl Sunrise {
                 boot: boot.into(),
                 open: g.open,
                 shared: g.shared.clone(),
-                volume: g.volume,
                 resume: g.resume.as_ref().map(|r| (r.path.clone(), r.pos)),
                 recording: g.recording.clone(),
             };
@@ -415,7 +411,6 @@ impl Sunrise {
             return;
         };
         let mut g = self.inner.lock();
-        g.volume = s.volume;
         if s.boot == boot && !boot.is_empty() {
             g.open = s.open;
             g.since = s.open.map(|_| Instant::now());

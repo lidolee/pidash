@@ -149,7 +149,11 @@ impl Rig {
         };
         let (tx, rx) = unbounded_channel();
         let (duck_tx, duck) = unbounded_channel();
-        let settings = Settings::default();
+        // Not the default of 100: a level that is ignored or applied twice would not show there.
+        let settings = Settings {
+            volume_percent: 80,
+            ..Settings::default()
+        };
         let base = event(&settings, "Dhuhr") as f64 + offset;
         let sh = Handles {
             rx,
@@ -312,7 +316,7 @@ fn nearly_muted_master_does_not_make_the_adhan_inaudible() {
     r.engine.sh.settings.write().volume_percent = 1;
     r.until("adhan playing", playing);
     r.tick();
-    assert!((r.engine.out.events.volume() - 0.8).abs() < 1e-6);
+    assert!((r.engine.out.events.volume() - 1.0).abs() < 1e-6);
 }
 
 #[test]

@@ -746,11 +746,11 @@ Deno.test("Sunrise TV: player and header show and control it on every page, then
   eq(bar(), music, "radio with the current song");
   s = { ...s, open: 1, playing: { channel: "SV1", name: "SRF 1", title: "Tagesschau", live: true } };
   await loadSunrise();
-  eq(bar(), ["Sunrise TV · SRF 1", "Tagesschau", "Pause", 60]);
+  eq(bar(), ["Sunrise TV · SRF 1", "Tagesschau", "Pause", 20]);
   eq(["np-prev", "np-next", "np-shuffle", "np-loop"].map((id) => $("#" + id).disabled), [true, true, true, true]);
   applyVolumeSnapshot({ bt_percent: 25, bt_ok: true });
   applyNowPlaying({ source: "radio:a", title: "Station", stream_title: "Song", paused: true });
-  eq(bar().slice(1), ["Tagesschau", "Pause", 60], "the music reports in the background");
+  eq(bar().slice(1), ["Tagesschau", "Pause", 25], "the music reports in the background, the volume stays that of the speaker");
   sent.length = 0;
   $("#mp-play").click();
   eq($("#mp-play").title, "Play", "at once");
@@ -761,7 +761,7 @@ Deno.test("Sunrise TV: player and header show and control it on every page, then
   $("#np-stop").click();
   await flush();
   eq(sent.map((x) => [x[1].split("/v1/")[1], x[2]]), [
-    ["sunrise/control", "pause"], ["sunrise/control", { volume: 70 }], ["sunrise/close", undefined],
+    ["sunrise/control", "pause"], ["volume?actor=manual", { percent: 70, muted: false }], ["sunrise/close", undefined],
   ]);
   eq(bar().slice(0, 3), music.slice(0, 3), "back");
 });

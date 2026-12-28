@@ -374,7 +374,7 @@ the picture one minute before a call to prayer and opens it again afterwards.
 | `GET /api/v1/sunrise/channels` | `[{"id","name","number","now"}]` |
 | `GET /api/v1/sunrise/programme?channel=&from=&to=` | Program guide from `from` to `to` (epoch seconds; without `to` 24 hours, at most 25), up to now, at most eight days back |
 | `POST /api/v1/sunrise/play` | `{"channel","event"?}`: live, or a program from the start |
-| `POST /api/v1/sunrise/control` | `"pause"`, `"play"`, `"start"`, `"live"`, `{"seek":seconds}` or `{"volume":0–100}` |
+| `POST /api/v1/sunrise/control` | `"pause"`, `"play"`, `"start"`, `"live"` or `{"seek":seconds}` |
 | `POST /api/v1/sunrise/channels`, `/failed`, `/state` | Reports from the extension |
 | `POST /api/v1/sunrise/extension` | `{"version"}` of the extension → `{"update"}`: whether PiDash serves a newer one |
 

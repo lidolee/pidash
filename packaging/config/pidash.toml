@@ -39,4 +39,4 @@ friday_morning_time = "06:00"
 friday_after_dhuhr_minutes = 60
 
 # --- Audio ---
-volume_percent = 80
+volume_percent = 100
