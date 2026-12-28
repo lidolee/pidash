@@ -85,7 +85,7 @@ pub struct Timing {
     /// A pipeline must run this long to earn another fast re-resolution after an abort.
     pub stable: Duration,
     /// Interval of the silent attempts once the fast ones are used up: as long as the source
-    /// stays selected, PiDash does not give up.
+    /// stays selected, PiDash does not give up. See also [`Pipeline::retry_within`].
     pub slow_retry: Duration,
     /// This long without PCM = the pipeline hangs -> restart.
     pub stall: Duration,
@@ -159,6 +159,8 @@ pub struct Pipeline {
     /// PCM goes to the engine (audio build) instead of being discarded.
     pcm_to_engine: bool,
     timing: Timing,
+    /// See [`Pipeline::retry_within`].
+    retry_within: Mutex<Option<Duration>>,
     status: RwLock<Option<Status>>,
     /// yt-dlp results per id (see [`ResolveCache`]).
     cache: Mutex<ResolveCache>,
@@ -183,6 +185,7 @@ impl Pipeline {
             tap,
             pcm_to_engine,
             timing,
+            retry_within: Mutex::new(None),
             status: RwLock::new(None),
             cache: Mutex::new(ResolveCache::default()),
             click: Mutex::new((0, String::new())),
@@ -212,6 +215,19 @@ impl Pipeline {
             c.1 = id.to_string();
         }
         self.wake();
+    }
+
+    /// While the picture is urgent: the silent attempts follow each other after `at_most` instead
+    /// of [`Timing::slow_retry`]. Also applies to a wait that has already begun; `None` = no
+    /// longer urgent.
+    pub fn retry_within(&self, at_most: Option<Duration>) {
+        *self.retry_within.lock() = at_most;
+    }
+
+    /// Interval of the silent attempts now.
+    fn slow_retry(&self) -> Duration {
+        let slow = self.timing.slow_retry;
+        self.retry_within.lock().map_or(slow, |d| d.min(slow))
     }
 
     /// Is there a usable stored resolution for `id` (start without yt-dlp)?

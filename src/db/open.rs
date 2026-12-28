@@ -316,7 +316,7 @@ mod tests {
 
         let copy = Connection::open(&target).unwrap();
         assert!(quick_check(&copy).unwrap().is_empty());
-        assert_eq!(user_version(&copy), 11);
+        assert_eq!(user_version(&copy), 12);
         let v: String = copy
             .query_row("SELECT value FROM kv WHERE key='k'", [], |r| r.get(0))
             .unwrap();

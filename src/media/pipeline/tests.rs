@@ -664,6 +664,49 @@ async fn silent_attempts_continue_after_the_fast_ones() {
     assert!((t[n] - t[n - 1]) / 1_000_000 >= 895, "slow interval");
 }
 
+/// While the owner calls it urgent, the silent attempts follow sooner, also in a wait that has
+/// already begun; afterwards the slow interval is back.
+#[tokio::test]
+async fn silent_attempts_follow_sooner_while_it_is_urgent() {
+    let f = Fixture::start();
+    f.ctl("ytfail", ALWAYS);
+    f.play();
+    f.wait_halted().await;
+    let n = f.count("ytcalls");
+    f.live.retry_within(Some(Duration::from_millis(300)));
+    wait_until("sooner", || f.count("ytcalls") >= n + 3).await;
+    let t = f.call_times();
+    for w in t[n..].windows(2) {
+        assert!((w[1] - w[0]) / 1_000_000 >= 295, "not without a pause");
+    }
+    assert!(f.live.status().unwrap().halted, "still silent");
+    f.live.retry_within(None);
+    // An attempt may just have begun.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    f.wait_halted().await;
+}
+
+/// Urgent never means later than usual.
+#[test]
+fn urgent_only_shortens_the_slow_interval() {
+    let tools = Tools::default();
+    let p = Pipeline::new(
+        Arc::new(Feed::new()),
+        PathBuf::new(),
+        tools,
+        false,
+        timing(),
+    );
+    let slow = timing().slow_retry;
+    assert_eq!(p.slow_retry(), slow);
+    p.retry_within(Some(slow / 2));
+    assert_eq!(p.slow_retry(), slow / 2);
+    p.retry_within(Some(slow * 2));
+    assert_eq!(p.slow_retry(), slow);
+    p.retry_within(None);
+    assert_eq!(p.slow_retry(), slow);
+}
+
 /// A station that ran stably restarts immediately after EVERY abort, not only after the first
 /// one since the click.
 #[tokio::test]

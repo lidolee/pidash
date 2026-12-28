@@ -132,6 +132,7 @@ impl Engine {
         let mut n = self.sh.now_shared.write();
         n.paused = true;
         n.stalled = false;
+        n.gave_up = false;
         // Switched while paused (live TV was stopped): the old source is no longer the one shown.
         if !n.source.is_empty() && n.source != self.list.cur_source {
             n.source = self.list.cur_source.clone();

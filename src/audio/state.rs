@@ -53,6 +53,9 @@ pub struct NowPlaying {
     pub user_paused: bool,
     /// Radio without audio: the station is gone and the engine is reconnecting.
     pub stalled: bool,
+    /// Radio that failed for good: only the slow attempts are left
+    /// ([`super::radio::RadioSupervisor::gave_up`]). Never set while paused or for another source.
+    pub gave_up: bool,
     /// Playback position in the current track (ms, from rodio's `Sink::get_pos`, which starts at 0
     /// for each track and does not count pauses). Radio/empty: 0.
     pub position_ms: u64,

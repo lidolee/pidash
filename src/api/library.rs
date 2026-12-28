@@ -30,7 +30,7 @@ use axum::Json;
 use serde::Serialize;
 
 use super::audio::MAX_PLAYLISTS;
-use crate::db::{self, PlaceholderTrack, Playlist, PlaylistId};
+use crate::db::{self, Origin, PlaceholderTrack, Playlist, PlaylistId};
 use crate::error::AppError;
 use crate::media::link::Link;
 use crate::AppState;
@@ -301,7 +301,7 @@ async fn api_import(
                 duration: None,
             })
             .collect();
-        let added = db::sync_playlist_tracks(&state.db, &id, false, &placeholders)?.len();
+        let added = db::sync_playlist_tracks(&state.db, &id, Origin::ByHand, &placeholders)?.len();
         result.added += added;
         result.existing += e.videos.len() - added;
         // Further YouTube playlists: append their songs, the source stays as it is.

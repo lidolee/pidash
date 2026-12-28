@@ -104,8 +104,8 @@ pub use self::command::{AudioCmd, AudioHandle};
 pub use self::conf::{conf, first_speaker, mac};
 pub use self::health::{AudioStatus, Fault, Outcome, Record};
 pub use self::plan::{
-    local_file, loudness_gain, media_dir, rebuild_plan, try_rebuild_plan, try_rebuild_plan_for,
-    FAVORITES_SOURCE,
+    local_file, loudness_gain, media_dir, rebuild_plan, try_has_file, try_rebuild_plan,
+    try_rebuild_plan_for, FAVORITES_SOURCE,
 };
 #[cfg(test)]
 pub use self::state::UpNext;

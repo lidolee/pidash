@@ -263,22 +263,34 @@ pub struct PlaceholderTrack {
     pub duration: Option<i64>,
 }
 
-/// Atomic sync step for playlist imports, all in one transaction: with `replace` drop the tracks
-/// that are not in `entries`, append the missing ones as placeholders (`file=''`), and write a
-/// dense order (0..n-1). `replace` takes the order from `entries`; otherwise the existing tracks
-/// keep theirs and the new ones follow at the end. If anything fails, the old state remains.
+/// Where the entries of [`sync_playlist_tracks`] come from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Origin {
+    /// The user added them: they go to the end and no sync removes them.
+    ByHand,
+    /// They are what the playlist's own address lists. Only a `complete` listing sets the order
+    /// and removes songs.
+    Source { complete: bool },
+}
+
+/// Atomic sync step for playlist imports, all in one transaction: append the missing `entries` as
+/// placeholders (`file=''`) and write a dense order (0..n-1). A complete listing of the source
+/// first drops the tracks that came from the source and are not in `entries`, and sets the order
+/// ([`merge_order`]); otherwise the existing tracks keep theirs and the new ones follow at the
+/// end. If anything fails, the old state remains.
 ///
 /// Returns the yt_ids added by this run (in input order, without duplicates); only these need
 /// a download.
 ///
 /// Tracks that stay keep their row, and with it file, favorite and history: what is playing goes
-/// on. With `replace` the failed ones among them get new attempts.
+/// on. With a complete listing the failed ones among them get new attempts.
 pub fn sync_playlist_tracks(
     db: &Db,
     playlist_id: &str,
-    replace: bool,
+    origin: Origin,
     entries: &[PlaceholderTrack],
 ) -> DbResult<Vec<String>> {
+    let replace = origin == Origin::Source { complete: true };
     let mut seen = HashSet::new();
     let entries: Vec<&PlaceholderTrack> = entries
         .iter()
@@ -287,7 +299,7 @@ pub fn sync_playlist_tracks(
     let mut conn = db.lock();
     let tx = conn.transaction()?;
     if replace {
-        drop_tracks_except(&tx, playlist_id, &seen)?;
+        drop_source_tracks_except(&tx, playlist_id, &seen)?;
         retry_failed_on(&tx, playlist_id)?;
     }
     let existing: Vec<String> = tracks_for_on(&tx, playlist_id)?
@@ -305,8 +317,17 @@ pub fn sync_playlist_tracks(
         upsert_track_on(&tx, playlist_id, &e.yt_id, title, "", 0, e.duration)?;
         fresh.push(e.yt_id.clone());
     }
+    match origin {
+        // Also those that were there: from now on the user wants them.
+        Origin::ByHand => set_from_source_on(&tx, playlist_id, seen.iter().copied(), false)?,
+        // Only the new ones: a song added by hand stays one when the source lists it, too.
+        Origin::Source { .. } => {
+            set_from_source_on(&tx, playlist_id, fresh.iter().map(String::as_str), true)?
+        }
+    }
     let order: Vec<String> = if replace {
-        entries.iter().map(|e| e.yt_id.clone()).collect()
+        let listed: Vec<String> = entries.iter().map(|e| e.yt_id.clone()).collect();
+        merge_order(&existing, listed)
     } else {
         existing.iter().chain(&fresh).cloned().collect()
     };
@@ -315,8 +336,46 @@ pub fn sync_playlist_tracks(
     Ok(fresh)
 }
 
-fn drop_tracks_except(conn: &Connection, playlist_id: &str, keep: &HashSet<&str>) -> DbResult<()> {
-    let mut delete = conn.prepare("DELETE FROM tracks WHERE playlist_id=?1 AND yt_id=?2")?;
+/// The order of the source, `listed`, with the other songs of `existing` put in: each stays right
+/// behind the song it followed, or at the top.
+fn merge_order(existing: &[String], listed: Vec<String>) -> Vec<String> {
+    let mut order = listed;
+    let mut next = 0;
+    for id in existing {
+        let at = order.iter().position(|o| o == id).unwrap_or_else(|| {
+            order.insert(next, id.clone());
+            next
+        });
+        next = at + 1;
+    }
+    order
+}
+
+/// Records whether tracks came from the address of the playlist (`tracks.from_source`).
+fn set_from_source_on<'a>(
+    conn: &Connection,
+    playlist_id: &str,
+    yt_ids: impl Iterator<Item = &'a str>,
+    from_source: bool,
+) -> DbResult<()> {
+    let mut stmt = conn.prepare(
+        "UPDATE tracks SET from_source=?3 \
+         WHERE playlist_id=?1 AND yt_id=?2 AND from_source IS NOT ?3",
+    )?;
+    for yt_id in yt_ids {
+        stmt.execute(params![playlist_id, yt_id, from_source as i64])?;
+    }
+    Ok(())
+}
+
+/// Drops the tracks that came from the source and are not in `keep`.
+fn drop_source_tracks_except(
+    conn: &Connection,
+    playlist_id: &str,
+    keep: &HashSet<&str>,
+) -> DbResult<()> {
+    let mut delete =
+        conn.prepare("DELETE FROM tracks WHERE playlist_id=?1 AND yt_id=?2 AND from_source=1")?;
     for t in tracks_for_on(conn, playlist_id)? {
         if !keep.contains(t.yt_id.as_str()) {
             delete.execute(params![playlist_id, t.yt_id])?;
@@ -411,8 +470,9 @@ mod tests {
         upsert_track(&db, "p", "b", None, "b.mp3", 1, None);
         try_set_track_favorite(&db, "p", "a", true).unwrap();
         try_set_track_favorite(&db, "p", "b", true).unwrap();
+        mark_from_source(&db, "p", &["a", "b"]);
         // b is gone from the URL, a stays, c is new.
-        sync_playlist_tracks(&db, "p", true, &[ph("c"), ph("a")]).unwrap();
+        sync_playlist_tracks(&db, "p", COMPLETE, &[ph("c"), ph("a")]).unwrap();
         let t = try_tracks_for(&db, "p").unwrap();
         let fav: Vec<(&str, bool)> = t.iter().map(|t| (t.yt_id.as_str(), t.favorite)).collect();
         assert_eq!(fav, [("c", false), ("a", true)]);
@@ -567,6 +627,21 @@ mod tests {
 
     // ---------- Atomic sync ----------
 
+    const COMPLETE: Origin = Origin::Source { complete: true };
+
+    fn mark_from_source(db: &Db, p: &str, ids: &[&str]) {
+        set_from_source_on(&db.lock(), p, ids.iter().copied(), true).unwrap();
+    }
+
+    fn from_source(db: &Db, p: &str) -> Vec<(String, bool)> {
+        let conn = db.lock();
+        let mut stmt = conn
+            .prepare("SELECT yt_id, from_source FROM tracks WHERE playlist_id=?1 ORDER BY yt_id")
+            .unwrap();
+        let rows = stmt.query_map([p], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    }
+
     fn ph(id: &str) -> PlaceholderTrack {
         PlaceholderTrack {
             yt_id: id.into(),
@@ -582,8 +657,13 @@ mod tests {
         upsert_track(&db, "p", "a", Some("A"), "a.mp3", 1, None);
         upsert_track(&db, "p", "b", Some("B"), "b.mp3", 1, None);
         try_set_track_order(&db, "p", &["b".into(), "a".into()]).unwrap();
-        let fresh =
-            sync_playlist_tracks(&db, "p", false, &[ph("a"), ph("c"), ph("c"), ph("d")]).unwrap();
+        let fresh = sync_playlist_tracks(
+            &db,
+            "p",
+            Origin::ByHand,
+            &[ph("a"), ph("c"), ph("c"), ph("d")],
+        )
+        .unwrap();
         assert_eq!(fresh, ["c", "d"], "only new ones, no duplicates");
         let t = try_tracks_for(&db, "p").unwrap();
         let ids: Vec<&str> = t.iter().map(|t| t.yt_id.as_str()).collect();
@@ -603,13 +683,14 @@ mod tests {
         upsert_track(&db, "p", "a", Some("Real A"), "a.mp3", 7, Some(9));
         upsert_track(&db, "p", "b", None, "", 0, None);
         upsert_track(&db, "p", "gone", None, "gone.mp3", 1, None);
+        mark_from_source(&db, "p", &["a", "b", "gone"]);
         for _ in 0..MAX_DOWNLOAD_ATTEMPTS {
             crate::db::try_record_download_failure(&db, "b", "broken").unwrap();
         }
         db.lock()
             .execute("UPDATE tracks SET last_played=42 WHERE yt_id='a'", [])
             .unwrap();
-        let fresh = sync_playlist_tracks(&db, "p", true, &[ph("b"), ph("c"), ph("a")]).unwrap();
+        let fresh = sync_playlist_tracks(&db, "p", COMPLETE, &[ph("b"), ph("c"), ph("a")]).unwrap();
         assert_eq!(fresh, ["c"], "only the new one needs a download");
         let t = try_tracks_for(&db, "p").unwrap();
         let ids: Vec<&str> = t.iter().map(|t| t.yt_id.as_str()).collect();
@@ -634,11 +715,12 @@ mod tests {
     }
 
     #[test]
-    fn sync_playlist_tracks_replace_replaces_everything() {
+    fn complete_listing_replaces_everything_from_the_source() {
         let db = mem();
         insert_playlist(&db, "p", "P", "u");
         upsert_track(&db, "p", "old", Some("Old"), "old.mp3", 1, None);
-        let fresh = sync_playlist_tracks(&db, "p", true, &[ph("x"), ph("y")]).unwrap();
+        mark_from_source(&db, "p", &["old"]);
+        let fresh = sync_playlist_tracks(&db, "p", COMPLETE, &[ph("x"), ph("y")]).unwrap();
         assert_eq!(fresh, ["x", "y"]);
         let ids: Vec<String> = try_tracks_for(&db, "p")
             .unwrap()
@@ -654,7 +736,8 @@ mod tests {
         let db = with_failing_trigger("tracks", "NEW.yt_id = 'y' AND NEW.position IS NOT NULL");
         insert_playlist(&db, "p", "P", "u");
         upsert_track(&db, "p", "old", Some("Old"), "old.mp3", 1, None);
-        let r = sync_playlist_tracks(&db, "p", true, &[ph("x"), ph("y")]);
+        mark_from_source(&db, "p", &["old"]);
+        let r = sync_playlist_tracks(&db, "p", COMPLETE, &[ph("x"), ph("y")]);
         assert!(r.is_err());
         // Old state fully kept: neither deleted nor half replaced.
         let ids: Vec<String> = try_tracks_for(&db, "p")
@@ -663,6 +746,49 @@ mod tests {
             .map(|t| t.yt_id)
             .collect();
         assert_eq!(ids, ["old"]);
+    }
+
+    /// Who added a song last by hand or first from the source decides whether a sync may drop it.
+    #[test]
+    fn sync_records_where_a_song_came_from() {
+        let db = mem();
+        insert_playlist(&db, "p", "P", "u");
+        insert_playlist(&db, "q", "Q", "u");
+        let partial = Origin::Source { complete: false };
+        sync_playlist_tracks(&db, "p", Origin::ByHand, &[ph("hand")]).unwrap();
+        sync_playlist_tracks(&db, "p", partial, &[ph("a"), ph("b"), ph("hand")]).unwrap();
+        sync_playlist_tracks(&db, "q", COMPLETE, &[ph("b")]).unwrap();
+        let marks = |p| from_source(&db, p);
+        let of = |list: &[(&str, bool)]| -> Vec<(String, bool)> {
+            list.iter().map(|(id, m)| (id.to_string(), *m)).collect()
+        };
+        assert_eq!(marks("p"), of(&[("a", true), ("b", true), ("hand", false)]));
+        // Added by hand although the source had brought it: only in this playlist.
+        sync_playlist_tracks(&db, "p", Origin::ByHand, &[ph("b")]).unwrap();
+        assert_eq!(
+            marks("p"),
+            of(&[("a", true), ("b", false), ("hand", false)])
+        );
+        assert_eq!(marks("q"), of(&[("b", true)]));
+        sync_playlist_tracks(&db, "p", COMPLETE, &[ph("c")]).unwrap();
+        assert_eq!(
+            marks("p"),
+            of(&[("b", false), ("c", true), ("hand", false)])
+        );
+    }
+
+    #[test]
+    fn merge_order_keeps_other_songs_behind_the_one_they_followed() {
+        let merged = |existing: &str, listed: &str| {
+            let ids = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
+            merge_order(&ids(existing), ids(listed)).concat()
+        };
+        assert_eq!(merged("aXYb", "ba"), "baXY");
+        assert_eq!(merged("Xab", "nab"), "Xnab", "at the top");
+        assert_eq!(merged("abX", "abn"), "abXn");
+        assert_eq!(merged("XY", "ab"), "XYab", "nothing in common");
+        assert_eq!(merged("ab", "ba"), "ba");
+        assert_eq!(merged("", "ab"), "ab");
     }
 
     // ---------- last_played on upsert ----------

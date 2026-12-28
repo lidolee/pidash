@@ -3,7 +3,10 @@
 //! end of video).
 //!
 //! Exactly one source plays at any time ([`db::AMBIENT_SOURCE`]); one with a feed
-//! ([`crate::media::MediaSource`]) is one of them.
+//! ([`crate::media::MediaSource`]) is one of them. A station or a source with a feed that fails
+//! for good gives way to what played before it ([`fallback`]).
+
+pub(crate) mod fallback;
 
 use crate::error::AppError;
 use crate::plugins::Plugins;
@@ -19,6 +22,18 @@ pub(crate) const KV_FRIDAY: &str = "friday_playlist_active";
 /// modes; the others have none, so the global state stays. Does NOT rebuild the plan; the caller
 /// does that once at the end.
 pub(crate) fn set_source(state: &AppState, src: &str, actor: &'static str) -> Result<(), AppError> {
+    set_source_from(state, src, actor, None).map(|_| ())
+}
+
+/// [`set_source`], with `from` only while that is still the stored source: looked up in the
+/// transaction that stores the new one, so a choice someone made in between is never overwritten.
+/// `false`: another source is stored by now, and nothing was changed.
+fn set_source_from(
+    state: &AppState,
+    src: &str,
+    actor: &'static str,
+    from: Option<&str>,
+) -> Result<bool, AppError> {
     let playlist = db::try_get_playlist(&state.db, src)?;
     if src != "local"
         && src != audio::FAVORITES_SOURCE
@@ -33,12 +48,19 @@ pub(crate) fn set_source(state: &AppState, src: &str, actor: &'static str) -> Re
     // sync also covers the source to return to that `start_feed` wrote before): after a power
     // cut, the source just chosen is the one that plays.
     let flag = |on: bool| if on { "1" } else { "0" };
+    let before = before_station(state, src)?;
     let mut writes = vec![(db::AMBIENT_SOURCE, src), (KV_FRIDAY, "")];
+    if let Some(before) = &before {
+        writes.push((fallback::KV_BEFORE_STATION, before));
+    }
     if let Some(p) = &playlist {
         writes.push(("ambient_shuffle", flag(p.shuffle)));
         writes.push(("ambient_loop", flag(p.loop_on)));
     }
-    db::try_kv_set_all_durable(&state.db, &writes)?;
+    let still = from.map(|from| (db::AMBIENT_SOURCE, from));
+    if !db::try_kv_set_all_durable_if(&state.db, still, &writes)? {
+        return Ok(false);
+    }
     if let Some(p) = playlist {
         state.audio.ambient_loop(p.loop_on);
     }
@@ -51,7 +73,27 @@ pub(crate) fn set_source(state: &AppState, src: &str, actor: &'static str) -> Re
         Some("ok"),
         "intern",
     );
-    Ok(())
+    Ok(true)
+}
+
+/// Does `src` play from files (the device's own file, the favorites, a playlist)?
+fn plays_files(state: &AppState, src: &str) -> bool {
+    radio::station(src).is_none() && !has_feed(state, src)
+}
+
+/// What to remember for the station `src` that is being chosen: the source that plays now, or,
+/// if that has a feed, the one before it. Only one that plays from files counts, so a station
+/// chosen after another station keeps what was remembered for the first. `None`: nothing to store.
+fn before_station(state: &AppState, src: &str) -> Result<Option<String>, AppError> {
+    if radio::station(src).is_none() {
+        return Ok(None);
+    }
+    let current = db::ambient_source(&state.db)?;
+    let before = match has_feed(state, &current) {
+        true => db::try_kv_get(&state.db, KV_PREV_SOURCE)?.unwrap_or_default(),
+        false => current,
+    };
+    Ok(Some(before).filter(|b| !b.is_empty() && plays_files(state, b)))
 }
 
 /// Changes the source as the API does (rebuild the plan, notify clients); also for background
@@ -61,10 +103,23 @@ pub(crate) fn switch_source(
     src: &str,
     actor: &'static str,
 ) -> Result<(), AppError> {
-    set_source(state, src, actor)?;
+    switch_source_from(state, src, actor, None).map(|_| ())
+}
+
+/// [`switch_source`], with `from` only while that is still the stored source
+/// ([`set_source_from`]). `false`: nothing was changed.
+fn switch_source_from(
+    state: &AppState,
+    src: &str,
+    actor: &'static str,
+    from: Option<&str>,
+) -> Result<bool, AppError> {
+    if !set_source_from(state, src, actor, from)? {
+        return Ok(false);
+    }
     audio::try_rebuild_plan(&state.db, &state.plan)?;
     state.notify_playlists_changed("ambient");
-    Ok(())
+    Ok(true)
 }
 
 /// Something that a source with a feed can play?
@@ -328,6 +383,29 @@ mod tests {
         db.lock().execute_batch("DROP TRIGGER refuse").unwrap();
         set_source(&app.state, "jazz", "manual").unwrap();
         assert_eq!(stored(), ["", "0", "0", "jazz"]);
+    }
+
+    /// A change that is meant for one source only does nothing once another one is stored.
+    #[tokio::test]
+    async fn a_change_meant_for_one_source_never_overwrites_another() {
+        let app = app_with("radio:srf1", None);
+        let db = &app.state.db;
+        assert!(db::try_insert_playlist(db, "jazz", "Jazz", "").unwrap());
+        db::try_kv_set(db, KV_FRIDAY, "nasheed").unwrap();
+        let version = app.state.plan.read().version;
+        // Someone chose live TV in the meantime.
+        let done = switch_source_from(&app.state, "jazz", "automatic", Some("livetv:x"));
+        assert!(!done.unwrap());
+        assert_eq!(outcome(&app).0, "radio:srf1");
+        assert_eq!(
+            db::try_kv_get(db, KV_FRIDAY).unwrap().as_deref(),
+            Some("nasheed")
+        );
+        assert_eq!(app.state.plan.read().version, version, "the plan stays");
+        let done = switch_source_from(&app.state, "jazz", "automatic", Some("radio:srf1"));
+        assert!(done.unwrap());
+        assert_eq!(outcome(&app).0, "jazz");
+        assert_eq!(app.state.plan.read().source, "jazz");
     }
 
     #[tokio::test]

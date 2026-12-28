@@ -33,6 +33,9 @@ restart. A single worker (`src/plugins/youtube/worker.rs`) loads one video after
 5. Store it in the library.
 
 Reading a YouTube playlist adds at most its first 100 videos. The database key `ambient_max_tracks` changes that number.
+The limit counts for new songs: reading the playlist again keeps what is already there, so a playlist can grow beyond it.
+Reading it again removes the songs that came from it and are no longer in it. Songs added by hand stay, and so do those from
+before PiDash recorded where a song came from (`tracks.from_source`).
 
 ### Errors
 

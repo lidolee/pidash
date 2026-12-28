@@ -3,6 +3,23 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.18.1
+
+### Added
+
+- **A station or Live TV that cannot be played is reported** as a problem as soon as PiDash is down to its slow attempts.
+  After ten minutes without a break in that state PiDash returns to what played before: from Live TV to the station or
+  playlist, from a station to the playlist. Shorter outages, a restart of the router for example, heal by themselves as
+  before. Nothing is switched while paused or during a call to prayer.
+
+### Fixed
+
+- **Reading a YouTube playlist again keeps the songs added by hand.** It used to remove every song that is not in the
+  playlist on YouTube. Songs from before this version all count as added by hand and are never removed by it. A song that
+  slid behind the limit of 100 on YouTube is no longer removed either.
+- **The picture from Mecca keeps trying during a call to prayer**, once a minute after the quick attempts, instead of
+  waiting 15 minutes and missing the call.
+
 ## 0.18.0
 
 ### Added

@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.18.0
+Version:        0.18.1
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -853,6 +853,11 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Tue Dec 29 2026 PiDash maintainers <noreply@github.com> - 0.18.1-1
+- A station or Live TV that cannot be played is reported; after ten minutes PiDash returns to the previous source.
+- Reading a YouTube playlist again keeps the songs added by hand.
+- The picture from Mecca keeps trying during a call to prayer.
+
 * Mon Dec 28 2026 PiDash maintainers <noreply@github.com> - 0.18.0-1
 - PiDash keeps the delays of the Snapcast clients and sets them again; a browser player next to a native one is muted.
 - Clients that stopped playing along are reported; a source change empties the queue.

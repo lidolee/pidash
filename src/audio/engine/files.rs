@@ -51,6 +51,7 @@ impl Engine {
         let waiting = self.list.retry_at.is_some() && self.list.buffered.is_empty();
         n.paused = self.transport.paused || waiting;
         n.stalled = false;
+        n.gave_up = false;
         if let Some(track) = self.list.buffered.first() {
             n.source = track.source.clone();
             n.file = track.name().to_string();

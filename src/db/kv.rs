@@ -65,12 +65,34 @@ pub fn try_kv_set_durable(db: &Db, key: &str, value: &str) -> DbResult<()> {
 /// Sets all `pairs` or none of them, in one transaction with one sync ([`durably`]): several
 /// values that belong together cost what one costs, and a write that fails leaves none behind.
 pub fn try_kv_set_all_durable(db: &Db, pairs: &[(&str, &str)]) -> DbResult<()> {
+    try_kv_set_all_durable_if(db, None, pairs).map(|_| ())
+}
+
+/// Like [`try_kv_set_all_durable`], but with `only_if`, a key and a value, only while that key
+/// still holds that value. Looked up in the transaction that writes, so nobody can change it in
+/// between. `false`: it holds something else, and nothing was written.
+pub fn try_kv_set_all_durable_if(
+    db: &Db,
+    only_if: Option<(&str, &str)>,
+    pairs: &[(&str, &str)],
+) -> DbResult<bool> {
     durably(&mut db.lock(), |conn| {
         let tx = conn.transaction()?;
+        if let Some((key, expected)) = only_if {
+            let held: Option<String> = tx
+                .query_row("SELECT value FROM kv WHERE key=?1", params![key], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            if held.as_deref() != Some(expected) {
+                return Ok(false);
+            }
+        }
         for (key, value) in pairs {
             tx.execute(KV_UPSERT, params![key, value])?;
         }
-        tx.commit()
+        tx.commit()?;
+        Ok(true)
     })
 }
 
@@ -130,6 +152,30 @@ where
 pub(crate) mod tests {
     use super::*;
     use crate::db::tests::mem;
+
+    /// A guarded write stores all of it while the key holds what is expected, else nothing.
+    #[test]
+    fn a_guarded_write_is_all_or_nothing() {
+        let db = mem();
+        let get = |key| try_kv_get(&db, key).unwrap();
+        let write = |only_if| {
+            try_kv_set_all_durable_if(&db, only_if, &[("a", "new"), ("b", "too")]).unwrap()
+        };
+        assert!(!write(Some(("a", "old"))), "the key is not there at all");
+        assert_eq!((get("a"), get("b")), (None, None));
+        try_kv_set(&db, "a", "other").unwrap();
+        assert!(!write(Some(("a", "old"))), "it holds something else");
+        assert_eq!((get("a").as_deref(), get("b")), (Some("other"), None));
+        try_kv_set(&db, "a", "old").unwrap();
+        assert!(write(Some(("a", "old"))));
+        assert_eq!(
+            (get("a").as_deref(), get("b").as_deref()),
+            (Some("new"), Some("too"))
+        );
+        try_kv_set(&db, "a", "anything").unwrap();
+        assert!(write(None), "without a guard it always writes");
+        assert_eq!(get("a").as_deref(), Some("new"));
+    }
 
     /// A database in a file, as on the device (WAL, `synchronous=NORMAL`).
     pub(crate) fn on_disk() -> (tempfile::TempDir, Db) {

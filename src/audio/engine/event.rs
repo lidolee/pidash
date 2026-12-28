@@ -128,6 +128,8 @@ impl Engine {
             };
             let mut n = self.sh.now_shared.write();
             n.source.clear();
+            // What was said of the old source does not hold for the new one.
+            n.gave_up = false;
             // Without a music file nothing plays afterwards either.
             if let Some(file) = file {
                 n.source.push_str(&self.list.cur_source);

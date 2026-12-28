@@ -249,58 +249,135 @@ fn nothing_is_fetched_when_off_with_a_foreign_address_or_a_wrong_clock() {
     assert!(!wants(&state), "YouTube only");
 }
 
+/// A device whose pipeline runs without yt-dlp: every attempt fails, the fast ones within
+/// milliseconds.
+struct Failing {
+    state: Arc<AppState>,
+    /// Time of the Dhuhr on [`FRI`].
+    dhuhr: i64,
+    run: tokio::task::JoinHandle<()>,
+    _dir: tempfile::TempDir,
+}
+
+impl Failing {
+    fn start() -> Self {
+        let none = PathBuf::from("/does/not/exist");
+        let dir = tempfile::tempdir().unwrap();
+        let timing = Timing {
+            backoff_min: Duration::from_millis(1),
+            poll: Duration::from_millis(20),
+            slow_retry: SLOW_RETRY,
+            ..Timing::default()
+        };
+        let own = Pipeline::new(
+            Arc::new(Feed::new()),
+            dir.path().into(),
+            Tools::for_test(none.clone(), none),
+            false,
+            timing,
+        );
+        let own = Mecca::over(own, Duration::from_millis(200));
+        let state = TestApp::with_plugin(Arc::new(own)).state;
+        let morning = at(ZH, FRI, 10, 0, 0);
+        let dhuhr = state
+            .plugins
+            .announcements(&state.settings.read(), morning)
+            .into_iter()
+            .find(|e| e.label == "Dhuhr" && e.epoch > morning.timestamp())
+            .unwrap()
+            .epoch;
+        let (tv, st) = (of(&state).mecca.tv.clone(), state.clone());
+        let want = move || of(&st).mecca.now.lock().want.clone();
+        Self {
+            state,
+            dhuhr,
+            run: tokio::spawn(tv.run(want, |_| {})),
+            _dir: dir,
+        }
+    }
+    /// One check, `secs` after the Dhuhr.
+    fn step(&self, secs: i64) {
+        let t = DateTime::from_timestamp(self.dhuhr + secs, 0).unwrap();
+        step(&self.state, t, || true);
+    }
+    fn attempts(&self) -> u32 {
+        let status = of(&self.state).mecca.tv.status();
+        status.map_or(0, |s| s.restarts)
+    }
+    async fn wait(&self, n: u32) {
+        let t0 = Instant::now();
+        while self.attempts() < n {
+            assert!(t0.elapsed() < Duration::from_secs(10), "{n} attempts");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+    /// No further attempt follows soon.
+    async fn rests(&self, what: &str) {
+        let n = self.attempts();
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!(self.attempts(), n, "{what}");
+    }
+}
+
+impl Drop for Failing {
+    fn drop(&mut self) {
+        self.run.abort();
+    }
+}
+
 /// No success since Fajr on a Friday: the next call to prayer does not wait for the slow
 /// interval.
 #[tokio::test]
 async fn a_new_series_of_attempts_starts_before_the_call_to_prayer() {
-    let none = PathBuf::from("/does/not/exist");
-    let dir = tempfile::tempdir().unwrap();
-    let timing = Timing {
-        backoff_min: Duration::from_millis(1),
-        ..Timing::default()
-    };
-    let tools = Tools::for_test(none.clone(), none);
-    let own = Pipeline::new(
-        Arc::new(Feed::new()),
-        dir.path().into(),
-        tools,
-        false,
-        timing,
-    );
-    let state = TestApp::with_plugin(Arc::new(Mecca::over(own))).state;
-    let tv = of(&state).mecca.tv.clone();
-    let dhuhr = state
-        .plugins
-        .announcements(&state.settings.read(), at(ZH, FRI, 10, 0, 0))
-        .into_iter()
-        .find(|e| e.label == "Dhuhr" && e.epoch > at(ZH, FRI, 10, 0, 0).timestamp())
-        .unwrap()
-        .epoch;
-    let t = |n| DateTime::from_timestamp(dhuhr + n, 0).unwrap();
-    step(&state, t(-3600), || true);
-    let st = state.clone();
-    let run = tokio::spawn(
-        tv.clone()
-            .run(move || of(&st).mecca.now.lock().want.clone(), |_| {}),
-    );
-    let restarts = || tv.status().map_or(0, |s| s.restarts);
-    let wait = |n: u32| {
-        let tv = tv.clone();
-        async move {
-            let t0 = Instant::now();
-            while tv.status().map_or(0, |s| s.restarts) < n {
-                assert!(t0.elapsed() < Duration::from_secs(10), "{n} attempts");
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        }
-    };
-    wait(5).await;
-    step(&state, t(-1800), || true);
-    tokio::time::sleep(Duration::from_millis(700)).await;
-    assert_eq!(restarts(), 5, "slow interval");
-    step(&state, t(-LEAD), || true);
-    wait(6).await;
-    run.abort();
+    let f = Failing::start();
+    f.step(-3600);
+    f.wait(5).await;
+    f.step(-1800);
+    f.rests("slow interval").await;
+    f.step(-LEAD);
+    f.wait(6).await;
+}
+
+/// The fast attempts before a call are used up: more follow until the call is over, and only
+/// then the slow interval of the Friday is back.
+#[tokio::test]
+async fn attempts_go_on_until_the_call_to_prayer_is_over() {
+    let f = Failing::start();
+    f.step(-LEAD);
+    f.wait(5 + 2).await;
+    event(&f.state, Some("Dhuhr"));
+    f.step(LATE + 1);
+    f.wait(f.attempts() + 2).await;
+    event(&f.state, None);
+    f.step(400);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    f.rests("slow interval again").await;
+}
+
+/// One attempt per minute lets several follow the fast ones even in the shortest call, and leaves
+/// live TV most of the calls per hour.
+#[test]
+fn the_interval_around_a_call_suits_its_length_and_the_hourly_cap() {
+    let mecca = Mecca::new(PathBuf::new(), Tools::default());
+    assert_eq!(mecca.call_retry, CALL_RETRY);
+    // From the lead to the end: the shipped adhans take 183 s and 225 s (Fajr), the salawat 26 s.
+    let fast = 2 + 4 + 8 + 16;
+    let slow = |adhan: i64| (LEAD + adhan + 5 + 26 - fast) / CALL_RETRY.as_secs() as i64;
+    assert_eq!((slow(183), slow(225)), (5, 5));
+    let cap = crate::tools::ytgate::MAX_PER_HOUR as i64;
+    assert!(5 + slow(225) <= cap / 4);
+}
+
+/// A call that nobody saw coming (a test on a Friday) does not wait for the slow interval either.
+#[tokio::test]
+async fn a_call_without_notice_ends_the_slow_interval() {
+    let f = Failing::start();
+    f.step(-3600);
+    f.wait(5).await;
+    f.rests("slow interval").await;
+    event(&f.state, Some("Dhuhr"));
+    f.step(-3500);
+    f.wait(6).await;
 }
 
 /// Failure (no yt-dlp, no network, blocked): nothing reported, the call to prayer unaffected.

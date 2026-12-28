@@ -220,7 +220,9 @@ Snapcast client `geb-bt` while the Snapcast plugin is on. They answer 503 if tha
 For `/api/v1/audio/calibrate` and the details of `/api/v1/audio/sync` see
 [multiroom-sync.md](architecture/multiroom-sync.md#endpoints); for what PiDash does to the clients on its own,
 [Clients of snapserver](architecture/audio.md#clients-of-snapserver). `GET /api/v1/problems` lists clients that
-were set up and have been missing for 5 minutes under the id `listeners`.
+were set up and have been missing for 5 minutes under the id `listeners`. A station or live TV that has failed
+for good and has nothing to give way to is listed under the id `source`; see
+[A station or live TV that fails for good](architecture/audio.md#a-station-or-live-tv-that-fails-for-good).
 
 ## Music library
 
@@ -234,7 +236,7 @@ How downloads work: [media-library.md](media-library.md).
 | `POST /api/v1/playlists/reorder` | `{"order":["id",…]}` |
 | `POST /api/v1/playlists/{id}/rename` | `{"name"}` |
 | `POST /api/v1/playlists/{id}/modes` | `{"shuffle"?,"loop"?}` |
-| `POST /api/v1/playlists/{id}/sync` | Reads the YouTube playlist again → `sync started` |
+| `POST /api/v1/playlists/{id}/sync` | Reads the YouTube playlist again → `sync started`. Songs that left it are removed, songs added by hand stay |
 | `GET /api/v1/playlists/{id}/tracks` | → `[{"yt_id","title","file","bytes","duration","favorite","thumb",…}]`; `dl_error` if the download failed |
 | `POST /api/v1/playlists/{id}/add` | `{"url"}`: adds a YouTube video or playlist |
 | `POST /api/v1/playlists/{id}/order` | `{"order":["yt_id",…]}` |
