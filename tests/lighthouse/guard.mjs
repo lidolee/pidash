@@ -3,7 +3,7 @@
 //
 // It fails on accessibility, best practices, SEO, layout shifts, amount of data, number of requests,
 // and on a performance score below 100. Performance is the only value that depends on how busy the
-// machine is, so a page below 100 is measured again (TRIES in all) and its best run counts.
+// machine is, so a page below 100 is measured again at the end, alone (TRIES in all), and the last run counts.
 //
 // The network is the one PiDash is used in: a device at home, reached over the home network, never
 // over a mobile network. Lighthouse's own figures for a wired or wireless home connection are used
@@ -203,8 +203,9 @@ function check(report, budget) {
       .map((id) => `${id} ${audits[id].displayValue}`);
     errors.push(`performance ${perf}: ${times.join(", ")}`);
   }
-  // `slow` alone (nothing else failed) is worth another run: the other values do not change.
-  return { errors, slow: slow && errors.length === 1, info: `cls ${cls.toFixed(3)} · ${kb} KiB · ${net.length} requests · performance ${perf}` };
+  // A run on a busy machine says nothing about the rest either: on the wall display, how much moves depends
+  // on when things arrive. So it is measured again, and every value counts from the last run.
+  return { errors, slow, info: `cls ${cls.toFixed(3)} · ${kb} KiB · ${net.length} requests · performance ${perf}` };
 }
 
 const server = http.createServer(serve);
@@ -222,20 +223,28 @@ const queue = Object.keys(PAGES).filter((p) => !wanted.length || wanted.includes
   .flatMap((p) => LANGUAGES.flatMap((lang) => Array(RUNS).fill([p, lang])));
 let failed = queue.length === 0;
 
-// Two pages at a time: the checked values do not depend on the load.
+/** Measures a page and says what came out; `false` = the machine was too busy, and `again` allows another run. */
+async function measure([page, lang], again) {
+  const [address, screen] = page.split(" ");
+  const { errors, slow, info } = check(await lighthouse(base + address, lang, screen), PAGES[page]);
+  if (slow && again) return false;
+  console.log(`${errors.length ? "FAILED" : "ok    "} ${page} ${lang}  ${info}`);
+  for (const e of errors) console.log(process.env.GITHUB_ACTIONS ? `::error title=Lighthouse ${page} ${lang}::${e}` : `       ${e}`);
+  failed ||= errors.length > 0;
+  return true;
+}
+
+// Two pages at a time; what was slow then is measured again at the end, one by one.
+const slow = [];
 await Promise.all([0, 1].map(async () => {
   while (queue.length) {
-    const [page, lang] = queue.shift();
-    const [address, screen] = page.split(" ");
-    let errors, slow, info;
-    for (let run = 0; run < TRIES && (run === 0 || slow); run++) {
-      ({ errors, slow, info } = check(await lighthouse(base + address, lang, screen), PAGES[page]));
-    }
-    console.log(`${errors.length ? "FAILED" : "ok    "} ${page} ${lang}  ${info}`);
-    for (const e of errors) console.log(process.env.GITHUB_ACTIONS ? `::error title=Lighthouse ${page} ${lang}::${e}` : `       ${e}`);
-    failed ||= errors.length > 0;
+    const job = queue.shift();
+    if (!(await measure(job, true))) slow.push(job);
   }
 }));
+for (const job of slow) {
+  for (let run = 2; run <= TRIES && !(await measure(job, run < TRIES)); run++);
+}
 if (unknown.size) console.log("404 (missing in api.json or web/):", [...unknown].join(" "));
 server.close();
 snapweb.close();

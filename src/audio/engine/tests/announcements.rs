@@ -18,7 +18,7 @@ fn friday(offset: f64, minutes: i64) -> Rig {
     let mut r = Rig::cold(0.0, every_sound);
     let noon = chrono::DateTime::parse_from_rfc3339("2026-11-06T12:00:00Z").unwrap();
     let noon = noon.with_timezone(&chrono::Utc);
-    let mut settings = Settings::default();
+    let mut settings = r.engine.sh.settings.read().clone();
     let day = every_plugin().announcements(&settings, noon);
     let near = noon.timestamp() - 43_200..noon.timestamp();
     let fajr = day
