@@ -351,11 +351,11 @@ async fn main() {
     // Pings the systemd watchdog only while DB and engine heartbeat are healthy.
     tokio::spawn(health::watchdog_loop(state.clone()));
 
-    serve(build_router(state, host_allow)).await;
+    serve(build_router(state.clone(), host_allow), &state).await;
 }
 
 /// Listens until the shutdown and then ends the process.
-async fn serve(app: axum::Router) {
+async fn serve(app: axum::Router, state: &AppState) {
     let addr = format!("0.0.0.0:{}", env_config::global().port());
     let listener = match tokio::net::TcpListener::bind(&addr).await {
         Ok(listener) => listener,
@@ -386,18 +386,32 @@ async fn serve(app: axum::Router) {
         () = overdue => tracing::info!("open connections cut"),
     }
 
-    // Exit at once after the graceful shutdown (SIGINT). Otherwise the runtime drop of
-    // #[tokio::main] waits for the spawn_blocking(join) of the endless audio thread
-    // (supervise_audio), and Ctrl-C hangs. Under systemd (SIGTERM, no handler) the process
-    // ends immediately anyway. Nothing needs flushing: TOML writes are atomic per change, and
-    // the SQLite DB runs in WAL mode.
+    // Exit at once after the graceful shutdown (SIGINT, or SIGTERM from systemd). Otherwise the
+    // runtime drop of #[tokio::main] waits for the spawn_blocking(join) of the endless audio
+    // thread (supervise_audio), and Ctrl-C hangs. Only the player has something to store: where
+    // the song is. TOML writes are atomic per change, and the SQLite DB runs in WAL mode.
     let _ = health::sd_notify("STOPPING=1");
+    player::save_at_shutdown(state);
     std::process::exit(0);
 }
 
 /// How long requests may still take after the signal.
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// Ctrl-C, or the SIGTERM with which systemd stops and restarts the service.
 async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+    use tokio::signal::unix::{signal, SignalKind};
+    let terminated = async {
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => term.recv().await,
+            Err(e) => {
+                tracing::warn!(error = %e, "no SIGTERM handler, the position is not stored on stop");
+                std::future::pending().await
+            }
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminated => {}
+    }
 }

@@ -8,8 +8,12 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use serde_json::json;
+use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
 
+use serde_json::{json, Value};
+
+use super::care::{self, State as ClientState};
 use super::{snapctl, speakers};
 use crate::db::{self};
 use crate::error::AppError;
@@ -86,21 +90,41 @@ struct CalibrateDto {
 #[derive(serde::Serialize)]
 struct ClientSyncDto {
     connected: bool,
+    /// Seconds since snapserver last saw a client that is not connected; `null` if it is
+    /// connected or snapserver does not say.
+    gone_s: Option<i64>,
     host: String,
     id: String,
     latency_ms: i32,
     /// Display name (snapserver config.name, falling back to the host name).
     name: String,
+    /// A speaker PiDash plays through itself ([`own_speakers`]): cannot be removed.
+    own: bool,
+    state: ClientState,
 }
 
-impl From<snapctl::ClientSync> for ClientSyncDto {
-    fn from(c: snapctl::ClientSync) -> Self {
-        Self {
-            connected: c.connected,
-            host: c.host,
-            id: c.id,
-            latency_ms: c.latency_ms,
-            name: c.name,
+/// The clients as the API lists them at the time `now` (epoch seconds). `own`: see
+/// [`own_speakers`].
+fn listed(clients: &[snapctl::ClientSync], own: &BTreeSet<String>, now: i64) -> Vec<ClientSyncDto> {
+    let one = |c: &snapctl::ClientSync| ClientSyncDto {
+        connected: c.connected,
+        gone_s: care::gone_s(c, now),
+        host: c.host.clone(),
+        id: c.id.clone(),
+        latency_ms: c.latency_ms,
+        name: c.name.clone(),
+        own: own.contains(&c.id),
+        state: care::state_of(c, clients),
+    };
+    clients.iter().map(one).collect()
+}
+
+/// The names the owner gave the speakers of the device: they all report the same host name.
+pub(super) fn name_speakers(db: &db::Db, clients: &mut [snapctl::ClientSync]) {
+    for s in speakers::list(db) {
+        let id = s.id();
+        if let Some(c) = clients.iter_mut().find(|c| c.id == id) {
+            c.name = s.name;
         }
     }
 }
@@ -122,16 +146,10 @@ const KV_BASELINE_CORRUPT: &str = "sync_baseline.corrupt";
 /// last calibration baseline.
 pub(super) async fn api_sync_status(State(state): State<Arc<AppState>>) -> ApiResult {
     let mut clients = snapctl::clients_status().await.ok_or_else(offline)?;
-    // All speakers on the device report the same host name.
-    for s in speakers::list(&state.db) {
-        let id = s.id();
-        if let Some(c) = clients.iter_mut().find(|c| c.id == id) {
-            c.name = s.name;
-        }
-    }
+    name_speakers(&state.db, &mut clients);
     let baseline = db::try_kv_get(&state.db, KV_BASELINE)?
         .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok());
-    let clients = clients.into_iter().map(ClientSyncDto::from).collect();
+    let clients = listed(&clients, &own_speakers(&state.db), db::now());
     Ok(Json(SyncStatusDto { baseline, clients }).into_response())
 }
 
@@ -153,13 +171,13 @@ struct LatencySetDto {
 const MIN_BUFFER_MS: i64 = 200;
 
 /// Largest output latency for a client of a snapserver with this buffer.
-fn max_latency(buffer_ms: i64) -> i64 {
+pub(super) fn max_latency(buffer_ms: i64) -> i64 {
     (buffer_ms - MIN_BUFFER_MS).max(0)
 }
 
-/// Sets the output latency of a client after the acoustic measurement. The caller computes
-/// it: new = current + (arrival − earliest arrival). Values outside
-/// `0..=`[`max_latency`] are rejected.
+/// Sets the output latency of a client after the acoustic measurement and makes it the target
+/// that PiDash keeps for this client. The caller computes it: new = current + (arrival −
+/// earliest arrival). Values outside `0..=`[`max_latency`] are rejected.
 pub(super) async fn api_sync_set(
     State(state): State<Arc<AppState>>,
     Query(ap): Query<ActorParam>,
@@ -172,37 +190,123 @@ pub(super) async fn api_sync_set(
             "latency_ms must be 0..={max} (buffer {buffer} ms)"
         )));
     }
-    match snapctl::set_latency(&b.id, b.latency_ms).await {
-        Ok(()) => {
-            db::log_event(
-                &state.db,
-                declared_actor(&ap),
-                "audio",
-                "set-latency",
-                Some(&b.id),
-                Some(&format!("{} ms", b.latency_ms)),
-                "intern",
-            );
-            // The snapserver already has the latency; the baseline is only a reference, so a
-            // failure to store it is logged and nothing more.
-            if let Err(e) = update_baseline(&state.db, &b.id, b.latency_ms) {
-                tracing::error!(error = %e, client = %b.id, "Could not store the sync baseline");
-            }
-            Ok((
-                StatusCode::OK,
-                Json(LatencySetDto {
-                    id: b.id,
-                    latency_ms: b.latency_ms,
-                }),
-            )
-                .into_response())
-        }
-        Err(snapctl::SetLatencyErr::Unknown) => Err(AppError::NotFound("unknown client ID".into())),
-        Err(snapctl::SetLatencyErr::NotConnected) => {
-            Err(AppError::Conflict("client not connected".into()))
-        }
-        Err(snapctl::SetLatencyErr::Rpc) => Err(offline()),
+    set_through(snapctl::rpc, &state.db, &b.id, b.latency_ms).await?;
+    let (actor, id) = (declared_actor(&ap), Some(b.id.as_str()));
+    let set = format!("{} ms", b.latency_ms);
+    db::log_event(
+        &state.db,
+        actor,
+        "audio",
+        "set-latency",
+        id,
+        Some(&set),
+        "intern",
+    );
+    let (id, latency_ms) = (b.id, b.latency_ms);
+    Ok(Json(LatencySetDto { id, latency_ms }).into_response())
+}
+
+/// The client `id` among those snapserver knows through `call`. 404 if it does not know it, 503
+/// if it does not answer.
+async fn known<F: Future<Output = Option<Value>>>(
+    call: &impl Fn(&'static str, Option<Value>) -> F,
+    id: &str,
+) -> Result<snapctl::ClientSync, AppError> {
+    let status = call("Server.GetStatus", None).await.ok_or_else(offline)?;
+    let mut clients = snapctl::parse_clients(&status).into_iter();
+    let unknown = || AppError::NotFound("unknown client ID".into());
+    clients.find(|c| c.id == id).ok_or_else(unknown)
+}
+
+/// Did snapserver do it? 503 otherwise.
+async fn ordered<F: Future<Output = Option<Value>>>(
+    call: &impl Fn(&'static str, Option<Value>) -> F,
+    method: &'static str,
+    params: Value,
+) -> Result<(), AppError> {
+    let answer = call(method, Some(params)).await;
+    let done = answer.is_some_and(|v| v.get("result").is_some());
+    done.then_some(()).ok_or_else(offline)
+}
+
+/// Makes `ms` the latency of the connected client `id`, through `call` (seam for tests). The
+/// target is stored BEFORE snapserver gets the value: [`care`] sets whatever is stored, so a
+/// value that reached snapserver alone would be taken back, and one that reached only the
+/// database is set in its next round.
+async fn set_through<F: Future<Output = Option<Value>>>(
+    call: impl Fn(&'static str, Option<Value>) -> F,
+    db: &db::Db,
+    id: &str,
+    ms: i32,
+) -> Result<(), AppError> {
+    if !known(&call, id).await?.connected {
+        return Err(AppError::Conflict("client not connected".into()));
     }
+    update_baseline(db, id, ms)?;
+    let params = json!({ "id": id, "latency": ms });
+    ordered(&call, "Client.SetLatency", params).await
+}
+
+/// Removes a client that will not come back from snapserver. A connected one cannot be removed,
+/// it would be back at once; the speakers of the device cannot either ([`own_speaker`]). What was
+/// measured for the client stays stored, as when [`care`] deletes one: a click must not throw a
+/// measurement away, and the value is set again if the client returns.
+pub(super) async fn api_sync_forget(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Query(ap): Query<ActorParam>,
+) -> Result<StatusCode, AppError> {
+    forget_through(snapctl::rpc, &state.db, &id).await?;
+    let (actor, id) = (declared_actor(&ap), Some(id.as_str()));
+    db::log_event(
+        &state.db,
+        actor,
+        "audio",
+        "forget-client",
+        id,
+        Some("ok"),
+        "intern",
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The ids of the speakers PiDash plays through itself: the first one, and the further ones of
+/// the device.
+fn own_speakers(db: &db::Db) -> BTreeSet<String> {
+    let more = speakers::list(db).into_iter().map(|s| s.id());
+    more.chain([snapctl::BT_ID.to_string()]).collect()
+}
+
+/// [`api_sync_forget`] through `call` (seam for tests).
+async fn forget_through<F: Future<Output = Option<Value>>>(
+    call: impl Fn(&'static str, Option<Value>) -> F,
+    db: &db::Db,
+    id: &str,
+) -> Result<(), AppError> {
+    if own_speakers(db).contains(id) {
+        let own = "this speaker belongs to the device";
+        return Err(AppError::Conflict(own.into()));
+    }
+    if known(&call, id).await?.connected {
+        return Err(AppError::Conflict("client is connected".into()));
+    }
+    ordered(&call, "Server.DeleteClient", json!({ "id": id })).await
+}
+
+/// The target latency per client id out of a stored baseline. Entries without a number, and a
+/// baseline that cannot be read, name no target.
+fn parse_targets(raw: Option<&str>) -> HashMap<String, i32> {
+    let map = raw.and_then(|r| serde_json::from_str::<serde_json::Map<_, _>>(r).ok());
+    let target = |(id, v): (String, Value)| {
+        let ms = v["latency_ms"].as_i64()?;
+        Some((id, i32::try_from(ms).ok()?))
+    };
+    map.into_iter().flatten().filter_map(target).collect()
+}
+
+/// The latency every client should have, as last set through the API.
+pub(super) fn targets(db: &db::Db) -> HashMap<String, i32> {
+    parse_targets(db::kv_get(db, KV_BASELINE).as_deref())
 }
 
 /// The kv writes for a new baseline, derived from the old value: sets entry `id` to
@@ -241,10 +345,10 @@ fn baseline_writes(
     writes
 }
 
-/// Stores the latency per client as baseline (kv `sync_baseline`, JSON map
+/// Stores the latency per client as its target (kv `sync_baseline`, JSON map
 /// id -> {latency_ms, ts}). Read, change and write happen under ONE lock, so two parallel
 /// calibrations cannot lose an update.
-fn update_baseline(db: &db::Db, id: &str, latency_ms: i32) -> db::DbResult<()> {
+pub(super) fn update_baseline(db: &db::Db, id: &str, latency_ms: i32) -> db::DbResult<()> {
     let ts = db::now();
     db::try_kv_update(db, KV_BASELINE, |old| {
         baseline_writes(old, id, latency_ms, ts)
@@ -254,7 +358,6 @@ fn update_baseline(db: &db::Db, id: &str, latency_ms: i32) -> db::DbResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
 
     #[test]
     fn too_close_is_symmetric_and_includes_the_limit() {
@@ -315,26 +418,166 @@ mod tests {
 
     #[test]
     fn sync_status_dto_json_is_stable() {
-        let clients = vec![snapctl::ClientSync {
-            id: "geb-bt".into(),
-            name: "Bluetooth Speaker".into(),
-            host: "pi".into(),
-            latency_ms: 7,
-            connected: true,
-        }];
+        let clients = [
+            snapctl::ClientSync {
+                id: "geb-bt".into(),
+                name: "Bluetooth Speaker".into(),
+                host: "pi".into(),
+                latency_ms: 7,
+                connected: true,
+                ip: "127.0.0.1".into(),
+                last_seen: 900,
+                ..Default::default()
+            },
+            snapctl::ClientSync {
+                id: "tv".into(),
+                name: "Hall".into(),
+                host: "tv".into(),
+                ip: "10.0.0.5".into(),
+                last_seen: 900,
+                ..Default::default()
+            },
+        ];
         let baseline = Some(json!({ "geb-bt": { "latency_ms": 7, "ts": 1000 } }));
+        let own = BTreeSet::from(["geb-bt".to_string()]);
+        let dto = SyncStatusDto {
+            baseline: baseline.clone(),
+            clients: listed(&clients, &own, 1000),
+        };
+        let want = json!({ "baseline": baseline, "clients": [
+            { "connected": true, "gone_s": null, "host": "pi", "id": "geb-bt", "latency_ms": 7,
+              "name": "Bluetooth Speaker", "own": true, "state": "connected" },
+            { "connected": false, "gone_s": 100, "host": "tv", "id": "tv", "latency_ms": 0,
+              "name": "Hall", "own": false, "state": "missing" },
+        ]});
+        assert_eq!(serde_json::to_string(&dto).unwrap(), want.to_string());
+    }
+
+    #[test]
+    fn a_further_speaker_of_the_device_is_listed_under_the_name_the_owner_gave_it() {
+        let db = db::open_in_memory();
+        let id = speakers::add(&db, "AA:BB:CC:DD:EE:FF", "Bathroom")
+            .unwrap()
+            .id();
+        let client = |id: &str| snapctl::ClientSync {
+            id: id.into(),
+            name: "pi".into(),
+            ..Default::default()
+        };
+        let mut clients = [client(&id), client("geb-bt")];
+        name_speakers(&db, &mut clients);
+        assert_eq!(clients.map(|c| c.name), ["Bathroom", "pi"]);
+    }
+
+    // ----------------- Setting and forgetting, on a snapserver of the test -----------------
+
+    use super::super::care::tests::{away, client, Fake};
+
+    fn status(e: Result<(), AppError>) -> StatusCode {
+        e.map_or_else(|e| e.into_response().status(), |()| StatusCode::OK)
+    }
+
+    #[tokio::test]
+    async fn a_latency_set_through_the_api_is_the_target_from_then_on() {
+        let db = db::open_in_memory();
+        let hall = away(client("hall", "hall", "10.0.0.6"), 60);
+        let fake = Fake::new(vec![client("tv", "tv", "10.0.0.5"), hall]);
+        let set = |id: &'static str, ms| set_through(|m, p| fake.call(m, p), &db, id, ms);
+        assert_eq!(status(set("tv", 120).await), StatusCode::OK);
+        let order = format!("Client.SetLatency {}", json!({"id": "tv", "latency": 120}));
+        assert_eq!(fake.orders(), [order]);
+        assert_eq!(targets(&db), HashMap::from([("tv".to_string(), 120)]));
+
+        assert_eq!(status(set("nobody", 5).await), StatusCode::NOT_FOUND);
+        assert_eq!(status(set("hall", 5).await), StatusCode::CONFLICT);
+        assert_eq!(fake.orders(), [] as [&str; 0]);
+        assert_eq!(targets(&db).len(), 1, "no target for what was refused");
+
+        // snapserver does not take it: the target stands, and the care sets it later.
+        *fake.refuses.lock() = "Client.SetLatency";
         assert_eq!(
-            serde_json::to_string(&SyncStatusDto {
-                baseline: baseline.clone(),
-                clients: clients
-                    .clone()
-                    .into_iter()
-                    .map(ClientSyncDto::from)
-                    .collect(),
-            })
-            .unwrap(),
-            serde_json::to_string(&json!({ "clients": clients, "baseline": baseline })).unwrap(),
+            status(set("tv", 130).await),
+            StatusCode::SERVICE_UNAVAILABLE
         );
+        assert_eq!(targets(&db)["tv"], 130);
+        *fake.refuses.lock() = "Server.GetStatus";
+        assert_eq!(
+            status(set("tv", 140).await),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(targets(&db)["tv"], 130);
+    }
+
+    #[tokio::test]
+    async fn a_client_that_is_gone_for_good_can_be_removed_and_its_target_stays() {
+        let db = db::open_in_memory();
+        update_baseline(&db, "tv", 120).unwrap();
+        update_baseline(&db, "hall", 100).unwrap();
+        let hall = away(client("hall", "hall", "10.0.0.6"), 60);
+        let fake = Fake::new(vec![client("tv", "tv", "10.0.0.5"), hall]);
+        let forget = |id: &'static str| forget_through(|m, p| fake.call(m, p), &db, id);
+        assert_eq!(status(forget("tv").await), StatusCode::CONFLICT);
+        assert_eq!(status(forget("nobody").await), StatusCode::NOT_FOUND);
+        assert_eq!(fake.orders(), [] as [&str; 0]);
+        *fake.refuses.lock() = "Server.DeleteClient";
+        assert_eq!(
+            status(forget("hall").await),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        *fake.refuses.lock() = "";
+        fake.orders();
+        assert_eq!(status(forget("hall").await), StatusCode::OK);
+        let order = format!("Server.DeleteClient {}", json!({"id": "hall"}));
+        assert_eq!(fake.orders(), [order]);
+        // What was measured for it is kept: it is set again if the client ever comes back.
+        let kept = HashMap::from([("tv".to_string(), 120), ("hall".to_string(), 100)]);
+        assert_eq!(targets(&db), kept);
+        assert_eq!(status(forget("hall").await), StatusCode::NOT_FOUND);
+    }
+
+    /// The speakers PiDash plays through itself are not for removing here, connected or not: the
+    /// device starts them again, and they would come back without what was set for them.
+    #[tokio::test]
+    async fn the_speakers_of_the_device_cannot_be_removed() {
+        let db = db::open_in_memory();
+        let more = speakers::add(&db, "AA:BB:CC:DD:EE:FF", "Bathroom").unwrap();
+        let (more, left) = (more.id(), "geb-bt-112233445566");
+        assert_eq!(
+            own_speakers(&db),
+            BTreeSet::from(["geb-bt".into(), more.clone()])
+        );
+        update_baseline(&db, "geb-bt", 140).unwrap();
+        let pi = |id: &str| away(client(id, "pi", "127.0.0.1"), 60);
+        let fake = Fake::new(vec![pi("geb-bt"), pi(&more), pi(left)]);
+        for id in ["geb-bt", more.as_str()] {
+            let refused = forget_through(|m, p| fake.call(m, p), &db, id).await;
+            let refused = refused.unwrap_err();
+            assert_eq!(refused.to_string(), "this speaker belongs to the device");
+            assert_eq!(status(Err(refused)), StatusCode::CONFLICT, "{id}");
+        }
+        assert_eq!(
+            fake.orders(),
+            [] as [&str; 0],
+            "snapserver is not even asked"
+        );
+        assert_eq!(targets(&db)["geb-bt"], 140);
+        // The app can say it in its language.
+        let found = crate::i18n::find("this speaker belongs to the device").unwrap();
+        assert_eq!(found["code"], "client_own");
+        // One that the owner took away from the device is a leftover like any other.
+        let gone = forget_through(|m, p| fake.call(m, p), &db, left).await;
+        assert_eq!(status(gone), StatusCode::OK);
+    }
+
+    #[test]
+    fn the_targets_are_the_numbers_of_the_baseline() {
+        assert!(parse_targets(None).is_empty());
+        assert!(parse_targets(Some("{broken")).is_empty());
+        assert!(parse_targets(Some("[1]")).is_empty());
+        let raw = json!({"a": {"latency_ms": 140, "ts": 1}, "b": {"ts": 2}, "c": 7,
+                         "d": {"latency_ms": "12"}, "e": {"latency_ms": 99999999999i64}});
+        let want = HashMap::from([("a".to_string(), 140)]);
+        assert_eq!(parse_targets(Some(&raw.to_string())), want);
     }
 
     #[test]

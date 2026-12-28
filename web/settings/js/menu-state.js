@@ -21,7 +21,7 @@ function calendars({ connections }){
   const from = [...new Set(connections.map(c => NAMES[c.provider] || T.con.calendar))];
   return [from.join(", ") || t.noCalendar, shown ? t.shown(shown) : ""];
 }
-const speakers = ({ clients }) => [clients.length ? t.connected(clients.length) : T.noSpeakers];
+const speakers = ({ playing }) => [playing.length ? t.connected(playing.length) : T.noSpeakers];
 /* Without Snapcast there is one speaker, the one of the device: its level, if it answers. */
 const speaker = v => [v ? T.percent(v.percent) : T.speakersOffline];
 function login({ clients }){

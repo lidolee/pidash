@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::{shuffle_vec, Engine, DUCK};
 use crate::audio::events::{ambient_gain, sleep_fade};
 use crate::audio::lineup::Scan;
-use crate::audio::queue::{decide_jump, jump_queue, plan_contains, JumpDecision};
+use crate::audio::queue::{decide_jump, jump_queue, name_of, plan_contains, JumpDecision};
 
 impl Engine {
     /// No announcement: play ambient, faded around the next and the last one. The order matters:
@@ -83,7 +83,7 @@ impl Engine {
         // depending on the format; ignore that.
         if self.stream.cur_stream.is_none() {
             if self.transport.skip_req {
-                self.out.ambient.skip_one();
+                self.skip();
                 // "Next" plays the next track even when paused.
                 self.transport.set_paused(false);
                 self.transport.stop_after = false;
@@ -98,6 +98,18 @@ impl Engine {
         self.transport.skip_req = false;
         self.transport.prev_req = false;
         self.transport.seek_req = None;
+    }
+
+    /// "Next": ends the current track, or passes over the one that was picked but is not loaded
+    /// yet (after a restart in the paused state), so that the one after it plays.
+    fn skip(&mut self) {
+        if self.list.target().is_some() {
+            self.list.qidx += 1;
+            self.list.target_next = false;
+            self.list.resume = None;
+        } else {
+            self.out.ambient.skip_one();
+        }
     }
 
     /// Seeks in the current track. An empty sink would keep the order for whatever is loaded next;
@@ -124,6 +136,11 @@ impl Engine {
         if !n.source.is_empty() && n.source != self.list.cur_source {
             n.source = self.list.cur_source.clone();
             n.file.clear();
+        }
+        // A song that waits for the first play (after a restart in the paused state) is named.
+        if let Some(target) = self.list.target().filter(|_| self.list.buffered.is_empty()) {
+            n.source = self.list.cur_source.clone();
+            n.file = name_of(target).to_string();
         }
         // The position stays visible (also after a seek while paused).
         n.position_ms = if self.stream.cur_stream.is_some() {

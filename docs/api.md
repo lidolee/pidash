@@ -195,7 +195,7 @@ Snapcast client `geb-bt` while the Snapcast plugin is on. They answer 503 if tha
 | `GET /api/v1/audio/nowplaying` | → what is playing, including `source`, `title`, `position`, `duration`, `paused`, `event`, `livetv`, `mecca` |
 | `POST /api/v1/audio/transport` | `{"action","position"?,"on"?}` → `ok`. `action`: `play`, `pause`, `next`, `prev`, `stop`, `loop`, `seek` (`position` in seconds) |
 | `GET /api/v1/audio/queue` | → `{"items":[{"yt_id","title","duration","queued","queue_index"}],"rev"}` |
-| `POST /api/v1/audio/queue` | `{"yt_id","next"?}` → `ok`; 404 if the song is not saved |
+| `POST /api/v1/audio/queue` | `{"yt_id","next"?}` → `ok`; 404 if the song is not saved; 409 while a station or Live TV plays (they have no queue). A change of the source empties the queue |
 | `DELETE /api/v1/audio/queue` | Clears the queue |
 | `DELETE /api/v1/audio/queue/{index}?yt=<id>` | Removes one entry |
 | `GET /api/v1/audio/recent?limit=` | Recently played, 30 by default, at most 200 |
@@ -213,9 +213,14 @@ Snapcast client `geb-bt` while the Snapcast plugin is on. They answer 503 if tha
 | `POST /api/v1/speakers` | `{"mac","name"}` → 201 `{"id"}`; 400, 409 |
 | `DELETE /api/v1/speakers/{id}` | → 204 |
 | `POST /api/v1/speakers/{id}/volume` | Like `POST /api/v1/volume` |
+| `GET /api/v1/audio/sync` | The clients of snapserver `{"baseline":{"<id>":{"latency_ms","ts"}}\|null,"clients":[{"connected","gone_s","host","id","latency_ms","name","own","state"}]}`; `state`: `connected`, `double`, `missing`, `stale`; `own`: a speaker of the device itself; 503 |
+| `POST /api/v1/audio/sync` | `{"id","latency_ms"}` sets the latency of a connected client and stores it as the value PiDash keeps for it → `{"id","latency_ms"}`; 400, 404, 409, 503 |
+| `DELETE /api/v1/audio/sync/{id}` | Removes a client that is not connected; its stored latency stays → 204; 404, 409 also for a speaker of the device (`own`), 503 |
 
-For `/api/v1/audio/calibrate` and `/api/v1/audio/sync` see
-[multiroom-sync.md](architecture/multiroom-sync.md#endpoints).
+For `/api/v1/audio/calibrate` and the details of `/api/v1/audio/sync` see
+[multiroom-sync.md](architecture/multiroom-sync.md#endpoints); for what PiDash does to the clients on its own,
+[Clients of snapserver](architecture/audio.md#clients-of-snapserver). `GET /api/v1/problems` lists clients that
+were set up and have been missing for 5 minutes under the id `listeners`.
 
 ## Music library
 

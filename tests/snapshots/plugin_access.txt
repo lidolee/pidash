@@ -1,3 +1,4 @@
+DELETE /api/v1/audio/sync/{id}: owner, API key
 DELETE /api/v1/devices/desk: owner
 DELETE /api/v1/devices/hue: owner
 DELETE /api/v1/devices/ikea: owner

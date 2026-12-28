@@ -1894,14 +1894,20 @@
     "name": "Living room",
     "host": "speaker-1",
     "connected": true,
-    "latency_ms": 20
+    "gone_s": null,
+    "latency_ms": 20,
+    "own": false,
+    "state": "connected"
    },
    {
     "id": "02:00:00:00:00:02",
     "name": "Kitchen",
     "host": "speaker-2",
     "connected": true,
-    "latency_ms": 35
+    "gone_s": null,
+    "latency_ms": 35,
+    "own": false,
+    "state": "connected"
    }
   ],
   "baseline": {

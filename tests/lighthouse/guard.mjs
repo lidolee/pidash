@@ -57,7 +57,7 @@ const PAGES = {
     ["/settings", 190, 62],
     ["/settings/prayer", 205, 61],
     ["/settings/calendars", 195, 58],
-    ["/settings/speakers", 185, 57],
+    ["/settings/speakers", 185, 58], // also modal.js: removing a player asks first
     ["/settings/screens", 210, 60], // also the medium font, for field names
     ["/settings/devices", 185, 54],
     ["/settings/features", 185, 56],

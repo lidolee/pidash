@@ -197,6 +197,48 @@ each time a cut in the music, and on the same screens not at all in the first mi
 reason is given under [Volume](#volume). To play on one output only, set `PIPEWIRE_NODE` to the name of its node, as
 `packaging/libexec/geb-snapclient-run.sh` does.
 
+## Clients of snapserver
+
+snapserver keeps a list of every client that ever connected, with its latency, volume and the time it last
+saw it. PiDash looks at this list every 10 seconds, and at once when snapserver reports that a client came,
+went or was changed (`src/plugins/snapcast/care.rs`). What snapserver has is read anew at every look, so a
+restart of PiDash or snapserver, a power cut and a reconnect are handled the same way. The only thing PiDash
+keeps between two looks is for how long it has itself seen a client in a state; that is in memory, so every
+wait below starts anew when PiDash restarts.
+
+Some clients are *set up*: they have a stored latency, a name of their own in snapserver (`config.name`), or
+they are a further speaker of the device. A phone that once opened Snapweb is not.
+
+- **Latency.** The latency measured for a client ([multiroom-sync.md](multiroom-sync.md)) is stored in the
+  database of PiDash, key `sync_baseline`. Whenever a connected client has another value in snapserver, PiDash
+  sets the stored one again with `Client.SetLatency`. A client without a stored value is left alone, and so is
+  a stored value that no longer fits into the buffer of snapserver. Setting a latency through the API stores
+  it first and then sets it. A stored latency is never deleted with its client.
+- **Twice on one machine.** If a native `snapclient` and a Snapweb client (host name `Snapweb client`) are
+  connected from the same address, that machine would play twice. PiDash mutes the Snapweb client with
+  `Client.SetVolume` and remembers its id (key `snapcast_muted_doubles`). Once the native client has not been
+  connected for 10 seconds without a break, it unmutes the ones it remembers; a native client that drops for a
+  moment changes nothing. A Snapweb client that somebody else muted is never unmuted and never counts as muted
+  by PiDash, with or without a native client next to it.
+- **Gone.** A client that is not connected is *missing* if it is a native client, or a Snapweb client on a
+  machine where nothing else plays. A missing client that is set up is listed by the app after 5 minutes as
+  the problem `listeners` (“Not playing along: …”). The 5 minutes count from when PiDash first saw it
+  missing, so after a restart the device has that long to come back. `geb-bt` is not part of it: the problem
+  `speaker` reports the speaker of the device. Settings → Speakers lists a missing client as not connected,
+  with a button that removes it from snapserver after a confirmation (`Server.DeleteClient`). The speakers of
+  the device have no such button.
+- **Old browser clients.** A Snapweb client that is not set up is deleted with `Server.DeleteClient` once
+  snapserver has not seen it for 7 days and PiDash has itself seen it not connected for 7 days without a
+  break, as long as the clock of the device is trusted. A browser that lost its storage comes back under a new
+  id, so the old ones would otherwise pile up. The time of snapserver alone is not enough: after the device
+  was off for a week, every client that has not come back yet looks that old.
+
+Each of these steps is written to the history (`restore-latency`, `mute-double`, `unmute-double`,
+`delete-client`).
+
+PiDash does not measure whether the clients play in time. Settings → Speakers therefore only says whether a
+client is connected and whether its latency is the stored one.
+
 ## Direct output
 
 With `PIDASH_OUTPUT=direct` in `/etc/pidash/audio.conf`, PiDash writes to the FIFO itself

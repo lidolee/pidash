@@ -320,20 +320,50 @@ fn an_open_page_does_not_hold_up_the_end() {
         assert!(Instant::now() < end, "no stream: {}", head());
         std::thread::sleep(Duration::from_millis(50));
     }
-    let pid = device.child.id().to_string();
-    let asked = Command::new("kill").args(["-INT", &pid]).status();
-    assert!(asked.expect("kill").success());
-    let end = Instant::now() + Duration::from_secs(10);
-    let exit = loop {
-        if let Some(exit) = device.child.try_wait().unwrap() {
-            break exit;
-        }
-        assert!(Instant::now() < end, "still running:\n{}", device.log());
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let exit = ended_by(&mut device, "-INT");
     let _ = page.kill();
     let _ = page.wait();
     assert_eq!(exit.code(), Some(0), "{}", device.log());
+}
+
+/// Sends the signal and waits for the end of the program.
+fn ended_by(device: &mut Device, signal: &str) -> std::process::ExitStatus {
+    let pid = device.child.id().to_string();
+    let asked = Command::new("kill").args([signal, &pid]).status();
+    assert!(asked.expect("kill").success());
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(exit) = device.child.try_wait().unwrap() {
+            return exit;
+        }
+        assert!(Instant::now() < end, "still running:\n{}", device.log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// What the program has stored under `key` (table `kv` of its database).
+fn stored(dir: &Path, key: &str) -> Option<String> {
+    let db = rusqlite::Connection::open(dir.join("broker.db")).expect("database");
+    let value = db.query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0));
+    match value {
+        Err(rusqlite::Error::QueryReturnedNoRows) => None,
+        value => Some(value.expect("kv")),
+    }
+}
+
+/// systemd stops and restarts the service with SIGTERM: the program ends by itself and stores the
+/// state of the player on its way out, instead of being cut off. On an empty device no song
+/// plays, so there is no position to store; what the saving leaves then is that the music was not
+/// paused, which nothing writes while the program runs.
+#[test]
+fn a_stop_by_systemd_is_an_orderly_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = Device::start(dir.path(), &tools());
+    assert_eq!(stored(dir.path(), "ambient_paused"), None);
+    let exit = ended_by(&mut device, "-TERM");
+    assert_eq!(exit.code(), Some(0), "{}", device.log());
+    let paused = stored(dir.path(), "ambient_paused");
+    assert_eq!(paused.as_deref(), Some("0"), "{}", device.log());
 }
 
 /// The provider finds "Zurigo" only in Italian, no "Zuerich", and nothing with a letter missing.

@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.17.2
+Version:        0.18.0
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -853,6 +853,11 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Mon Dec 28 2026 PiDash maintainers <noreply@github.com> - 0.18.0-1
+- PiDash keeps the delays of the Snapcast clients and sets them again; a browser player next to a native one is muted.
+- Clients that stopped playing along are reported; a source change empties the queue.
+- Source, pause and position survive a restart and a power cut.
+
 * Mon Dec 28 2026 PiDash maintainers <noreply@github.com> - 0.17.2-1
 - snapclient plays through the ALSA device of PipeWire: the cuts in the music (about 20 a minute) did not occur in 14 minutes.
 - The audio units read /etc/pidash/audio.conf and the chosen speaker again (ignored since 0.11.0).

@@ -59,18 +59,33 @@ curl -X POST -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json'
 | Endpoint | Success | Errors |
 |---|---|---|
 | `POST /api/v1/audio/calibrate` | 202 `{"duration_s":0.813,"status":"calibration click started"}` | 409 too close to an event |
-| `GET /api/v1/audio/sync` | 200 `{"baseline":{"<id>":{"latency_ms","ts"}}\|null,"clients":[{"connected","host","id","latency_ms","name"}]}` | 503 snapserver not reachable |
+| `GET /api/v1/audio/sync` | 200 `{"baseline":{"<id>":{"latency_ms","ts"}}\|null,"clients":[{"connected","gone_s","host","id","latency_ms","name","own","state"}]}` | 503 snapserver not reachable |
 | `POST /api/v1/audio/sync` `{"id","latency_ms"}` | 200 `{"id","latency_ms"}` | 400 outside the limits above, 404 unknown client, 409 not connected, 503 |
+| `DELETE /api/v1/audio/sync/{id}` | 204 | 404 unknown client, 409 connected or a speaker of the device, 503 |
+
+`state` is `connected`, `double` (a Snapweb client that PiDash mutes because a native client plays on the same
+machine), `missing` (not connected, and nothing plays in its place) or `stale` (a Snapweb client that is not
+connected while its machine plays through another client). `gone_s` is the number of seconds since snapserver
+last saw a client that is not connected, otherwise `null`. `own` is `true` for the speakers PiDash plays
+through itself (`geb-bt` and the further speakers of the device). See
+[Clients of snapserver](audio.md#clients-of-snapserver).
+
+After a 503 from `POST` the value may already be stored; PiDash then sets it as soon as snapserver answers.
+`DELETE` removes a client that is not connected from snapserver. Its stored latency stays, and is set again
+if the client ever returns. A speaker of the device (`own`) cannot be removed.
 
 `duration_s` is the length in seconds. The answer also has it as `dauer_s`; that name is deprecated.
 
 ## Where the values live
 
 - snapserver stores the latency of each client in `/var/lib/snapserver/server.json`.
-- PiDash stores the last value it set as a baseline in its database (key `sync_baseline`).
+- PiDash stores the value set through the API in its database (key `sync_baseline`, called baseline). That
+  one counts: if a connected client has another latency in snapserver, for example after snapserver lost its
+  state, PiDash sets the stored value again within seconds. A client that never got a value through the API
+  keeps whatever snapserver has.
 
-Settings → Speakers shows both, so you notice when they differ, for example after snapserver lost its state.
-PiDash never resets a latency on its own.
+Settings → Speakers shows both. It does not show whether the clients play in time: that is only known after a
+measurement as described above.
 
-PiDash talks to snapserver over JSON-RPC on `127.0.0.1:1705` with `Server.GetStatus` and `Client.SetLatency`
-(`src/plugins/snapcast/snapctl.rs`).
+PiDash talks to snapserver over JSON-RPC on `127.0.0.1:1705` with `Server.GetStatus`, `Client.SetLatency`,
+`Client.SetVolume` and `Server.DeleteClient` (`src/plugins/snapcast/snapctl.rs`, `care.rs`).
