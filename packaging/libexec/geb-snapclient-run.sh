@@ -17,6 +17,9 @@ export XDG_RUNTIME_DIR
 pidash_load_audio_conf /etc/pidash/audio.conf || true
 pidash_load_speaker /var/lib/pidash-speaker/speaker.conf
 
+# The ALSA device "pipewire", from the package pipewire-alsa.
+ALSA_PIPEWIRE=/etc/alsa/conf.d/50-pipewire.conf
+
 PATTERN="bluez_output[^\"]*"
 [ -n "${PIDASH_BT_MAC:-}" ] && PATTERN="$(pidash_bt_node_prefix "$PIDASH_BT_MAC")[^\"]*"
 
@@ -62,4 +65,48 @@ BTID=$(pw-cli ls Node 2>/dev/null | awk -v n="$BT" '
 [ -n "$BTID" ] && wpctl set-mute "$BTID" 0 2>/dev/null
 # Server as a URL (tcp://<host>:1704), since upstream has deprecated --host. The URL must be
 # the LAST argument ("snapclient [options...] [url]").
-exec /usr/bin/snapclient --player pulse --soundcard "$BT" --hostID geb-bt --mixer software tcp://127.0.0.1:1704
+#
+# Through the ALSA device of PipeWire, not through PulseAudio. Measured with --player pulse on
+# three machines (this device on a Bluetooth speaker, two x86 screens on USB docks): snapclient
+# re-synced about 20 times a minute, each one a cut in the music. With --player alsa
+# --soundcard pipewire that did not occur in 14 minutes on this device, nor in the first minutes
+# on the two screens. So it is the way of playing, not Bluetooth.
+# From the sources: pipewire-pulse reports the time of a stream in steps of one quantum (PipeWire,
+# module-protocol-pulse/pulse-server.c, timing info), libpulse interpolates between them, and
+# snapclient syncs hard once the median of 100 measurements is off by more than 5 ms (Snapcast
+# v0.35.0, client/stream.cpp).
+# dont-fallback, linger: while the speaker is away, wait for it instead of playing on another
+# output, which would echo or feed back into Snapcast.
+if [ -e "$ALSA_PIPEWIRE" ]; then
+  PIPEWIRE_NODE="$BT"
+  PIPEWIRE_PROPS='{ node.dont-fallback=true node.linger=true }'
+  export PIPEWIRE_NODE PIPEWIRE_PROPS
+  set -- --player alsa --soundcard pipewire
+else
+  # The package requires pipewire-alsa whenever snapclient is installed (pidash.spec).
+  echo "geb-snapclient: warning: $ALSA_PIPEWIRE is missing (package pipewire-alsa), playing through PulseAudio: expect cuts in the music" >&2
+  set -- --player pulse --soundcard "$BT"
+fi
+# The client runs only while its output exists: PiDash takes "geb-bt is connected to snapserver"
+# as "the speaker is there" (src/plugins/snapcast/snapctl.rs, bt_connected), and the volume above
+# is set once per start. Measured on the device: through ALSA snapclient keeps running, and stays
+# connected, while the Bluetooth speaker is away. So watch the node and end the client when it
+# has been missing twice in a row; systemd starts this script again, which waits for the output.
+present() { pw-cli ls Node 2>/dev/null | grep -qF "node.name = \"$BT\""; }
+/usr/bin/snapclient "$@" --hostID geb-bt --mixer software tcp://127.0.0.1:1704 &
+CLIENT=$!
+stop_client() { kill "$CLIENT" 2>/dev/null; wait "$CLIENT" 2>/dev/null; }
+trap 'stop_client; exit 0' TERM INT
+missing=0
+while kill -0 "$CLIENT" 2>/dev/null; do
+  if present; then missing=0; else missing=$((missing + 1)); fi
+  if [ "$missing" -ge 2 ]; then
+    echo "geb-snapclient: output $BT is gone, stopping the client" >&2
+    stop_client
+    exit 1
+  fi
+  # In the background, so that a signal ends the wait at once.
+  sleep 2 &
+  wait $!
+done
+wait "$CLIENT"

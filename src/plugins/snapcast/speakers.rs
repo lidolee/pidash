@@ -6,6 +6,7 @@
 //! The first speaker and the call to prayer depend on none of this.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,6 +32,8 @@ const STEP: Duration = Duration::from_secs(3);
 /// How long a snapclient must run to count as healthy.
 const STABLE: Duration = Duration::from_secs(60);
 const CONNECT: Duration = Duration::from_secs(30);
+/// The ALSA device "pipewire", from the package pipewire-alsa.
+const ALSA_PIPEWIRE: &str = "/etc/alsa/conf.d/50-pipewire.conf";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Speaker {
@@ -128,7 +131,15 @@ pub async fn run(state: Arc<AppState>) {
     if !available() {
         return std::future::pending().await;
     }
-    let mut runner = Runner::new(Programs::default());
+    let alsa = Path::new(ALSA_PIPEWIRE).exists();
+    if !alsa {
+        // The package requires pipewire-alsa whenever snapclient is installed (pidash.spec).
+        tracing::warn!(
+            missing = ALSA_PIPEWIRE,
+            "Speaker: pipewire-alsa is missing, playing through PulseAudio: expect cuts in the music"
+        );
+    }
+    let mut runner = Runner::new(Programs::default(), alsa);
     let mut tick = tokio::time::interval(STEP);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -168,15 +179,18 @@ impl Slot {
 
 struct Runner {
     tools: Programs,
+    /// Play through [`ALSA_PIPEWIRE`]; without it through PulseAudio.
+    alsa: bool,
     slots: HashMap<String, Slot>,
     /// The running connection attempt: only one at a time, because searching occupies the radio.
     connecting: Option<JoinHandle<()>>,
 }
 
 impl Runner {
-    fn new(tools: Programs) -> Self {
+    fn new(tools: Programs, alsa: bool) -> Self {
         Self {
             tools,
+            alsa,
             slots: HashMap::new(),
             connecting: None,
         }
@@ -212,7 +226,7 @@ impl Runner {
                     slot.connect_wait.reset();
                     slot.connect_at = Instant::now();
                     if slot.client.is_none() && slot.start_at <= Instant::now() {
-                        slot.start(&self.tools, s, node).await;
+                        slot.start(&self.tools, self.alsa, s, node).await;
                     }
                 }
                 None if !praying
@@ -257,17 +271,23 @@ impl Slot {
         self.client = None;
     }
 
-    async fn start(&mut self, tools: &Programs, s: &Speaker, node: &Node) {
+    async fn start(&mut self, tools: &Programs, alsa: bool, s: &Speaker, node: &Node) {
         // As with the first speaker: volume and mute are controlled in Snapcast, the hardware
         // level is fixed and open. The node may have been muted while it was the local output.
         let _ = tools.ask("wpctl", &["set-volume", &node.id, "0.80"]).await;
         let _ = tools.ask("wpctl", &["set-mute", &node.id, "0"]).await;
         let id = s.id();
+        // Why ALSA, and what the two variables do: packaging/libexec/geb-snapclient-run.sh.
+        let (player, card) = if alsa {
+            ("alsa", "pipewire")
+        } else {
+            ("pulse", node.name.as_str())
+        };
         let args = [
             "--player",
-            "pulse",
+            player,
             "--soundcard",
-            &node.name,
+            card,
             "--hostID",
             &id,
             "--mixer",
@@ -276,6 +296,11 @@ impl Slot {
         ];
         let spawned = tools
             .command("snapclient", &args)
+            .env("PIPEWIRE_NODE", &node.name)
+            .env(
+                "PIPEWIRE_PROPS",
+                "{ node.dont-fallback=true node.linger=true }",
+            )
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -358,6 +383,10 @@ mod tests {
 
     impl Fakes {
         fn new() -> (Self, Runner) {
+            Self::with(false)
+        }
+
+        fn with(alsa: bool) -> (Self, Runner) {
             let dir = tempfile::tempdir().unwrap();
             let at = dir.path().display();
             for (name, body) in [
@@ -366,7 +395,7 @@ mod tests {
                 (
                     "snapclient",
                     format!(
-                        "echo snapclient $4 $6 $$ >> {at}/log\n[ -e {at}/crash ] && exit 1\nexec sleep 300"
+                        "echo snapclient $4 $6 $$ >> {at}/log\necho played $2 $4 $PIPEWIRE_NODE $PIPEWIRE_PROPS >> {at}/log\n[ -e {at}/crash ] && exit 1\nexec sleep 300"
                     ),
                 ),
                 (
@@ -376,7 +405,7 @@ mod tests {
             ] {
                 crate::test_support::write_script(&dir.path().join(name), &body);
             }
-            let runner = Runner::new(Programs::fake(dir.path()));
+            let runner = Runner::new(Programs::fake(dir.path()), alsa);
             let fakes = Self(dir);
             fakes.nodes(&[]);
             (fakes, runner)
@@ -469,6 +498,23 @@ mod tests {
             fakes.lines("connect").is_empty(),
             "never during the call to prayer"
         );
+    }
+
+    #[tokio::test]
+    async fn plays_through_alsa_on_its_own_node_only() {
+        for (alsa, how) in [
+            (true, "alsa pipewire".to_string()),
+            (false, format!("pulse {NODE_A}")),
+        ] {
+            let (fakes, mut r) = Fakes::with(alsa);
+            fakes.nodes(&["bluez_output.00_00_00_00_00_00.1", NODE_A]);
+            r.step(&[speaker(A)], false).await;
+            let props = "{ node.dont-fallback=true node.linger=true }";
+            assert_eq!(
+                fakes.wait("played", 1).await,
+                [format!("played {how} {NODE_A} {props}")]
+            );
+        }
     }
 
     #[tokio::test]

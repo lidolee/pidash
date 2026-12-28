@@ -86,6 +86,26 @@ In Snapcast a speaker is also silent while its group is muted, for example in th
 When it unmutes the speaker, it unmutes the group too and mutes the other speakers of the group one by one, so that they stay
 as they were.
 
+`snapclient` plays through the ALSA device `pipewire` (package `pipewire-alsa`, which the package requires together with
+`snapclient`), pinned to the node of the speaker by `PIPEWIRE_NODE`. `node.dont-fallback` keeps the sound off every other
+output while the speaker is away. Without the ALSA device it plays through PulseAudio and logs a warning
+(`journalctl --user-unit geb-snapclient`, as the user `pidash`).
+
+Why not PulseAudio (`--player pulse`), as before 0.17.2:
+
+- **Measured.** With `--player pulse`, `snapclient` re-synced about 20 times a minute on each of three machines: this device
+  on its Bluetooth speaker and two x86 screens on USB docks. Every re-sync is a cut in the music. It was therefore not caused
+  by Bluetooth. With `--player alsa --soundcard pipewire` no re-sync occurred in 14 minutes on the device, and none in the
+  first minutes after the change on the two screens (before: about 20 a minute). Nothing longer has been measured.
+- **From the sources.** `pipewire-pulse` reports the time of a stream in steps of one quantum (PipeWire,
+  `module-protocol-pulse/pulse-server.c`, timing info), `libpulse` interpolates between those steps, and `snapclient` syncs
+  hard once the median of 100 measurements is off by more than 5 ms (Snapcast v0.35.0, `client/stream.cpp`).
+
+The user units of the chain cannot reach `/var/lib/pidash` (`InaccessiblePaths=`). In a unit of a user that takes a user
+namespace in which only `pidash` has a number; files of root, such as `/etc/pidash/audio.conf`, show there with the owner
+65534 (`user_namespaces(7)`). `packaging/libexec/pidash-audio-conf.sh` therefore compares the owner as the process sees it
+(`pidash_visible_uid`); `tests/packaging/test-unit-sandbox.sh` proves it in a real service.
+
 The script sets the node of the speaker to 0.80 and unmutes it before it starts `snapclient`: from then on
 level and mute are those of `geb-bt` in snapserver, and nothing else touches the node. The same holds for the
 nodes of further speakers (`src/plugins/snapcast/speakers.rs`).
@@ -159,8 +179,23 @@ The wall display loads Snapweb, the web player of Snapcast, in a hidden frame st
 - **No sound on the device itself.** A page opened as `localhost` stays silent, because `geb-snapclient`
   already plays there.
 - **Native clients.** If the screens run their own `snapclient`, set `native_audio = true` in the
-  [settings](../configuration.md#settings). Then no browser loads the frame. Reload open pages afterwards. If
-  the page cannot read the setting, it loads the frame: double sound is better than none.
+  [settings](../configuration.md#settings). Then no browser loads the frame. Reload open pages afterwards. A
+  page that cannot read the setting asks again and stays silent until it has an answer: only the answer
+  `native_audio = false` loads the frame. See [below](#machines-with-their-own-snapclient) for how to start
+  that `snapclient`.
+
+### Machines with their own snapclient
+
+Start it with the ALSA device of PipeWire, which the package `pipewire-alsa` provides:
+
+```
+snapclient --player alsa --soundcard pipewire tcp://<device>:1704
+```
+
+Not with `--player pulse`: on PipeWire that re-synced about 20 times a minute on the two screens it was measured on,
+each time a cut in the music, and on the same screens not at all in the first minutes with the line above. The
+reason is given under [Volume](#volume). To play on one output only, set `PIPEWIRE_NODE` to the name of its node, as
+`packaging/libexec/geb-snapclient-run.sh` does.
 
 ## Direct output
 

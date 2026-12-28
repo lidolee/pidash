@@ -9,6 +9,7 @@ import { LI, listIcon, rowIcon, svg } from "./icons.js";
 import { showLoadError } from "./load-error.js";
 import { setMsg } from "./message.js";
 import { pageVisible } from "./nav.js";
+import { holdReload, reloadWhenFree } from "./new-version.js";
 import { isOff, works } from "./plugins.js";
 
 const URL = "/api/v1/plugins", PAGE = "/settings/features", PLACE = "pd-features";
@@ -77,6 +78,9 @@ async function send(){
   }
 }
 
+/** Is a switch still on its way? */
+const unsent = () => applying || wanted.size > 0;
+
 /** Until everything is switched and the service is back. */
 async function apply(){
   if (applying) return;
@@ -93,9 +97,9 @@ async function apply(){
   }
   applying = false;
   setMsg(refused, refused && "err");
-  // Not if nothing has changed. Elsewhere someone may be typing: there the notice of an update
-  // offers to reload.
-  if (!list.some(p => p.on === isOff(p.id)) || !pageVisible(PAGE)) return;
+  if (!list.some(p => p.on === isOff(p.id))) return;   // nothing has changed
+  // Elsewhere someone may be typing: there the reload waits until nothing is lost.
+  if (!pageVisible(PAGE)) return reloadWhenFree();
   draft(PLACE, { focus: document.activeElement?.id, top: $("scroll").scrollTop });
   location.reload();
 }
@@ -122,6 +126,8 @@ export function init(){
     render();
     apply();
   });
-  // No notice to reload (pages/app.js): this page does so by itself once everything is switched.
-  addEventListener("pidash:updated", () => { if (applying && pageVisible(PAGE)) $("page-hint")?.remove(); });
+  // A switch that is not sent or not applied yet must survive an update, whatever page is shown.
+  holdReload(unsent);
+  // Not now (new-version.js): this page reloads by itself once everything is switched.
+  addEventListener("pidash:updated", e => { if (applying && pageVisible(PAGE)) e.preventDefault(); });
 }

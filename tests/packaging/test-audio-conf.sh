@@ -96,6 +96,27 @@ else
     ok "wrong owner: skipped (running as root)"
 fi
 
+# 8b) the owner as this process sees it. Inside a user namespace (a user unit with
+#     InaccessiblePaths=) only the mapped uids keep their number, every other one shows as the
+#     overflow uid. test-unit-sandbox.sh proves the same with a real service.
+echo 65534 > "$T/overflow"
+printf '         0          0 4294967295\n' > "$T/map-all"
+printf '      1000       1000          1\n' > "$T/map-self"
+printf '         0     100000      65536\n' > "$T/map-shift"
+check "all users mapped: root is 0" "0" "$(pidash_visible_uid 0 "$T/map-all" "$T/overflow")"
+check "all users mapped: the user keeps its number" "1000" "$(pidash_visible_uid 1000 "$T/map-all" "$T/overflow")"
+check "only the user mapped: root shows as the overflow uid" "65534" "$(pidash_visible_uid 0 "$T/map-self" "$T/overflow")"
+check "only the user mapped: the user keeps its number" "1000" "$(pidash_visible_uid 1000 "$T/map-self" "$T/overflow")"
+# A rootless container: its root is another uid outside, and still 0 to every process in it.
+check "shifted range: root inside is 0" "0" "$(pidash_visible_uid 0 "$T/map-shift" "$T/overflow")"
+check "shifted range: a uid inside keeps its number" "5" "$(pidash_visible_uid 5 "$T/map-shift" "$T/overflow")"
+check "shifted range: just past its end" "65534" "$(pidash_visible_uid 65536 "$T/map-shift" "$T/overflow")"
+check "shifted range: the number outside is no uid here" "65534" "$(pidash_visible_uid 100005 "$T/map-shift" "$T/overflow")"
+check "no map to read: the uid as it is" "0" "$(pidash_visible_uid 0 "$T/no-map" "$T/overflow")"
+check "no overflow uid to read: the uid as it is" "0" "$(pidash_visible_uid 0 "$T/map-self" "$T/no-overflow")"
+echo '65534; id' > "$T/overflow-bad"
+check "an overflow uid that is no number: the uid as it is" "0" "$(pidash_visible_uid 0 "$T/map-self" "$T/overflow-bad")"
+
 # 9) symlink -> ignored
 mk "$T/real.conf" 'PIDASH_BT_MAC=11:22:33:44:55:66'
 ln -s "$T/real.conf" "$T/link.conf"

@@ -551,6 +551,26 @@ fn bluez_comes_with_the_package_that_calls_bluetoothctl() {
     assert!(include_str!("../packaging/image/setup.sh").contains(" bluez "));
 }
 
+/// geb-snapclient-run.sh and src/plugins/snapcast/speakers.rs play through the ALSA device of
+/// PipeWire and fall back to PulseAudio without it, where the music is cut (the measurements are
+/// in the script). So the package that starts snapclient must bring that device whenever
+/// snapclient is there; a weak dependency can be left out.
+#[test]
+fn the_alsa_device_of_pipewire_comes_with_snapclient() {
+    let spec = include_str!("../packaging/rpm/pidash.spec");
+    let main = spec.split("%package").next().unwrap();
+    let words = |l: &str| l.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let lines: Vec<_> = main
+        .lines()
+        .filter(|l| !l.starts_with('#') && l.contains("pipewire-alsa"))
+        .map(words)
+        .collect();
+    assert_eq!(
+        lines,
+        [["Requires:", "(pipewire-alsa", "if", "snapclient)"]]
+    );
+}
+
 /// The image enables it (packaging/image/setup.sh). `wifi.txt` keeps its byte order mark and the
 /// line ends of Windows, so that every editor shows it properly.
 #[test]

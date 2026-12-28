@@ -15,6 +15,7 @@ import { ambientReady, nameSource, syncToggles } from "../ambient.js";
 import { startLive } from "../live.js";
 import { initDevices } from "../devices-state.js";
 import { initSunriseState } from "../sunrise-state.js";
+import { initNewVersion } from "../new-version.js";
 
 const AREAS = {
   home: () => import("./home.js"),
@@ -39,11 +40,6 @@ async function show(path){
 /** A lazily loaded module is missing: usually the page is from before an update and its files are
  *  gone. */
 const stale = () => askReload(T.pageFailed);
-/** PiDash was updated: reload at once in the background, otherwise ask. */
-function updated(){
-  if (document.hidden) location.reload();
-  else askReload(T.updated);
-}
 function askReload(text){
   hint(esc(text) + ' <button type="button" class="btn btn--sm" data-reload>' + esc(T.reloadPage) + "</button>");
 }
@@ -70,7 +66,7 @@ onClick(e => { if (!e.target.closest("[data-reload]")) return false; location.re
 onClick(handleRowClick, true);
 document.addEventListener("keydown", handleRowKey);
 addEventListener("pidash:stale", stale);
-addEventListener("pidash:updated", updated);
+initNewVersion(() => askReload(T.updated));
 initNav(show);
 ambientReady().then(() => { syncToggles(); nameSource(); });
 startLive();

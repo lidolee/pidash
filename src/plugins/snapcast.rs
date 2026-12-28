@@ -531,6 +531,11 @@ mod tests {
         let script = script
             .replace("/usr/libexec/pidash/", &format!("{}/", here.display()))
             .replace("/etc/pidash/audio.conf", "/nonexistent/audio.conf")
+            // The way that names the node among the arguments, whatever this machine has.
+            .replace(
+                "/etc/alsa/conf.d/50-pipewire.conf",
+                "/nonexistent/alsa.conf",
+            )
             .replace("/usr/bin/snapclient", "echo");
         let run = fake.dir().join("run.sh");
         crate::test_support::write_script(&run, &script);

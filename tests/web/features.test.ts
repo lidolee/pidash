@@ -148,3 +148,21 @@ Deno.test("features: not loaded: reason and a retry button", async () => {
   await page.show();
   eq(doc.querySelectorAll("#features [data-retry]").length, 1);
 });
+
+Deno.test("features: a switch not sent yet holds the reload after an update, also from another page", async () => {
+  const { initNewVersion, reloadWhenFree } = await import(JS + "new-version.js");
+  await open([plugin("weather")]);
+  initNewVersion(() => {});
+  down = true;
+  await flip("weather", false);
+  (globalThis as unknown as { showPage(p: string): void }).showPage("/settings/prayer");
+  reloadWhenFree(); // as after an update
+  await clock.advance(5000);
+  eq([sent.length, reloads], [0, 0], "still to send");
+  back();
+  await clock.advance(1000);
+  eq([sent, reloads], [[["weather", false]], 0], "sent, the service restarts");
+  back();
+  await clock.advance(2000);
+  eq(reloads, 1, "switched: the page from before is reloaded");
+});

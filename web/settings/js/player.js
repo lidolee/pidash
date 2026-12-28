@@ -123,7 +123,7 @@ export function applyNowPlaying(data){
   repaint();
   const key = (np.source || "") + "/" + (np.yt_id || "");
   if (key !== lastNpKey){ lastNpKey = key; lists.track(); }
-  if (prevRev && np.ui_rev && np.ui_rev !== prevRev) dispatchEvent(new Event("pidash:updated"));
+  if (prevRev && np.ui_rev && np.ui_rev !== prevRev) dispatchEvent(new Event("pidash:updated", { cancelable: true }));
   // Source changed elsewhere (Stream Deck, another browser).
   if (prevSource !== undefined && np.source !== prevSource)
     loadAmbient().then(() => { syncToggles(); nameSource(); lists.reload(); });
