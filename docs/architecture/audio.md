@@ -252,6 +252,31 @@ speaker (at most 6), named `geb-bt-<address>`, reconnects it when needed and app
 call to prayer (`src/plugins/snapcast/speakers.rs`). Pair each speaker with `bluetoothctl` first, then add it with
 `POST /api/v1/speakers`. How many speakers an adapter can really serve depends on the adapter.
 
+## A station or live TV that fails for good
+
+A station whose address is dead or whose stream keeps breaking off is called again after 1, 2, 4, 8, 16 and 32
+seconds, then once a minute (`src/audio/radio.rs`); 10 seconds of sound start the row anew. With the first wait of
+a full minute, the seventh failure in a row, the station has failed for good: about a minute after a dead address,
+about three minutes if every attempt first hangs for 15 to 20 seconds. Live TV says the same of itself once its fast attempts are used
+up (`halted`, `src/media/pipeline/supervisor.rs`). Both keep trying slowly.
+
+As soon as the selected source has failed for good, it is silent and `GET /api/v1/problems` lists it under the id
+`source`, until sound arrives again or something else is chosen; not while the music is paused, and not during an
+announcement, when something is heard. The source stays selected and keeps trying: after a restart of the router
+it comes back by itself.
+
+Only once it has failed for good for 10 minutes without a break does it give way (`src/playback/fallback.rs`,
+which looks every 2 seconds). That is twice the longest slow interval of live TV, 5 minutes, and about ten calls of
+a station. Sound, a pause, another source and an announcement each start the 10 minutes anew, so nothing changes
+right after a call to prayer. Then what played before is selected again, as by a click: the queue is emptied and
+the list starts anew. For live TV that is the source it returns to on stop; for a station, the playlist, the
+favorites or the local file that played when it was chosen (kv `radio_prev_source`), and only if a file of it
+exists. A playlist that was deleted since is replaced by the local file. Live TV can lead back to a station and
+that station, after 10 minutes of its own, to files; never further and never in circles. A source chosen by hand
+in the same moment stays: the change is stored only while the failed source is still the stored one.
+
+If nothing can take over, the source stays selected and silent, and the problem stays.
+
 ## Prayer sounds
 
 The package `pidash-sounds` installs recordings in `/usr/share/pidash/assets`. Your own files in

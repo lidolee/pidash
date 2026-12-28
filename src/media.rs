@@ -25,6 +25,8 @@ pub(crate) trait MediaSource: Send + Sync + 'static {
     fn resumes(&self, db: &Db, id: &str) -> bool;
     /// Someone selected `id`, or left these sources (`None`): wakes the pipeline.
     fn selected(&self, id: Option<&str>);
+    /// Has `id`, which is selected, failed for good? Only slow, silent attempts are left.
+    fn gave_up(&self, id: &str) -> bool;
 }
 
 /// The id of `source` among the sources that start with `prefix`. An id has the shape of a

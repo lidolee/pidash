@@ -144,6 +144,16 @@ async fn settle(app: &TestApp, dir: &Path, want: &str) {
     }
 }
 
+/// Waits until the tools were started once more than the `seen` times read by [`argv`].
+async fn started_again(dir: &Path, seen: usize) {
+    let t0 = std::time::Instant::now();
+    let lines = || std::fs::read_to_string(dir.join("argv")).map_or(0, |s| s.lines().count());
+    while lines() <= seen {
+        assert!(t0.elapsed() < Duration::from_secs(20), "no tool started");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 async fn post(app: &TestApp, uri: &str, body: Value) -> String {
     let (status, answer) = request(&app.router, Method::POST, uri, Some(body)).await;
     said(status, &answer)
@@ -215,14 +225,15 @@ async fn the_fetching_routes_answer_and_start_exactly_this() {
     assert_eq!(argv(dir, &mut seen), [vec![list_b], download(b)].concat());
     run.abort();
 
-    // Sync brings the playlist back in line with its address: the added video goes, with its file.
-    // What stays keeps its file, so no other tool runs.
+    // Sync reads the address again: the video added by hand stays, although the address does not
+    // list it. What stays keeps its file, so no other tool runs.
     let run = worker(&app);
     assert_eq!(
         post(&app, "/api/v1/playlists/jazz/sync", json!({})).await,
         r#"200 "sync started""#
     );
-    settle(&app, dir, &format!("{jazz}\nlibrary: {a}.mp3")).await;
+    started_again(dir, seen).await;
+    settle(&app, dir, &format!("{two}\nlibrary: {a}.mp3 {b}.mp3")).await;
     assert_eq!(argv(dir, &mut seen), [listing(LIST)]);
     run.abort();
 
@@ -240,9 +251,15 @@ async fn the_fetching_routes_answer_and_start_exactly_this() {
     let run = worker(&app);
     assert_eq!(post(&app, &retry(c), json!({})).await, r#"200 {"ok":true}"#);
     let three = format!(
-        "jazz [{LIST}] ready (2 songs)\n  {a} Real title | {a}.mp3 | Some(12) | -\n  {c} Real title | {c}.mp3 | Some(12) | -"
+        "{}\n  {c} Real title | {c}.mp3 | Some(12) | -",
+        two.replace("2 songs", "3 songs")
     );
-    settle(&app, dir, &format!("{three}\nlibrary: {a}.mp3 {c}.mp3")).await;
+    settle(
+        &app,
+        dir,
+        &format!("{three}\nlibrary: {a}.mp3 {b}.mp3 {c}.mp3"),
+    )
+    .await;
     assert_eq!(argv(dir, &mut seen), download(c));
     run.abort();
 
@@ -258,8 +275,8 @@ async fn the_fetching_routes_answer_and_start_exactly_this() {
         r#"200 {"added":2,"existing":0,"invalid":0,"playlists_created":1,"skipped":0}"#
     );
     let all = format!(
-        "{}\n  {d} Real title | {d}.mp3 | Some(12) | -\nnew [{LIST}2] ready (1 songs)\n  {a} Real title | {a}.mp3 | Some(12) | -\nlibrary: {a}.mp3 {c}.mp3 {d}.mp3",
-        three.replace("2 songs", "3 songs")
+        "{}\n  {d} Real title | {d}.mp3 | Some(12) | -\nnew [{LIST}2] ready (1 songs)\n  {a} Real title | {a}.mp3 | Some(12) | -\nlibrary: {a}.mp3 {b}.mp3 {c}.mp3 {d}.mp3",
+        three.replace("3 songs", "4 songs")
     );
     settle(&app, dir, &all).await;
     // The listing and the download run side by side. The new playlist holds a video that is in

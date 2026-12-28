@@ -85,6 +85,8 @@ struct Facts {
     /// What it tells the owner then, if anything.
     server_problem: Option<Problem>,
     speaker_down: Option<Duration>,
+    /// The selected station or live TV failed for good and nothing took over.
+    silent_source: Option<Problem>,
     /// How long there has been no network, and what is known about it.
     offline: Option<(Duration, Offline)>,
     /// Why the Wi-Fi from `wifi.txt` is not the network in use.
@@ -111,6 +113,7 @@ fn assess(f: &Facts) -> Vec<Problem> {
     out.extend(f.report.causes.iter().cloned());
     out.extend(output_problem(f));
     out.extend(speaker_problem(f));
+    out.extend(f.silent_source.clone());
     out.extend(f.report.missed.iter().cloned());
     out.extend(network_problem(f));
     out.extend(disk_problem(f));
@@ -412,6 +415,7 @@ fn collect(
         server_down,
         server_problem: state.output.unreachable(),
         speaker_down,
+        silent_source: crate::playback::fallback::problem(state),
         offline,
         unused_wifi: offline::unused_wifi(),
         disk_free,
@@ -522,6 +526,7 @@ mod tests {
                 ..from_plugin(("snapserver", Level::Error))
             }),
             speaker_down: None,
+            silent_source: None,
             offline: None,
             unused_wifi: None,
             disk_free: Some(50 << 30),
@@ -600,6 +605,11 @@ mod tests {
                 &[("speaker", Warn)],
             ),
             ("speaker briefly gone", |f| f.speaker_down = secs(299), &[]),
+            (
+                "the station failed for good and nothing took over",
+                |f| f.silent_source = Some(from_plugin(("source", Warn))),
+                &[("source", Warn)],
+            ),
             (
                 "space low",
                 |f| f.disk_free = Some(1 << 30),

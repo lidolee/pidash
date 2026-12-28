@@ -281,6 +281,84 @@ async fn replace_sync_releases_files_no_longer_used() {
     assert!(media.join("library/aaaaaaaaaaa.mp3").exists());
 }
 
+/// Titles for the fake listing, one line per id.
+fn list_songs(media: &Path, ids: &[&str]) {
+    let lines: String = ids.iter().map(|id| format!("{id}\tTitle\t10\n")).collect();
+    std::fs::write(media.join("flat"), lines).unwrap();
+}
+
+fn ids_in(db: &Db, pl: &str) -> Vec<String> {
+    let tracks = db::try_tracks_for(db, pl).unwrap();
+    tracks.into_iter().map(|t| t.yt_id).collect()
+}
+
+/// Reading the source again removes what left the source, never a song added by hand; that one
+/// keeps its file and its place behind the song it followed.
+#[tokio::test]
+async fn sync_keeps_songs_added_by_hand() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path();
+    let db = db::open_in_memory();
+    db::try_insert_playlist(&db, "p", "P", URL).unwrap();
+    let ctx = ctx_for(&db, media, Arc::new(DownloadTracker::new()));
+    let p = PlaylistId::parse("p").unwrap();
+    sync(ctx.clone(), p.clone()).await;
+    list_songs(media, &["hhhhhhhhhhh"]);
+    let video = "https://www.youtube.com/watch?v=hhhhhhhhhhh";
+    add_url(ctx.clone(), p.clone(), video.into()).await;
+    let worker = tokio::spawn(download_worker(ctx.clone()));
+    wait_until(|| db::try_pending_downloads(&db).unwrap().is_empty()).await;
+    worker.abort();
+    let order = ["aaaaaaaaaaa", "hhhhhhhhhhh", "bbbbbbbbbbb"].map(String::from);
+    db::try_set_track_order(&db, "p", &order).unwrap();
+
+    list_songs(media, &["ccccccccccc", "aaaaaaaaaaa"]);
+    sync(ctx, p).await;
+    assert_eq!(
+        ids_in(&db, "p"),
+        ["ccccccccccc", "aaaaaaaaaaa", "hhhhhhhhhhh"]
+    );
+    assert!(media.join("library/hhhhhhhhhhh.mp3").exists());
+    assert!(!media.join("library/bbbbbbbbbbb.mp3").exists());
+}
+
+/// The limit is for adding: a song that slid behind it is still in the source and stays.
+#[tokio::test]
+async fn sync_keeps_a_song_that_slid_behind_the_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path();
+    let db = db::open_in_memory();
+    db::try_insert_playlist(&db, "p", "P", URL).unwrap();
+    db::try_kv_set(&db, "ambient_max_tracks", "2").unwrap();
+    let ctx = ctx_for(&db, media, Arc::new(DownloadTracker::new()));
+    let p = PlaylistId::parse("p").unwrap();
+    sync(ctx.clone(), p.clone()).await;
+    let (a, b) = ("aaaaaaaaaaa", "bbbbbbbbbbb");
+    list_songs(media, &["ccccccccccc", a, "ddddddddddd", b]);
+    sync(ctx, p).await;
+    assert_eq!(ids_in(&db, "p"), ["ccccccccccc", a, b]);
+}
+
+/// A listing that broke off removes nothing, but what it added belongs to the source: once that
+/// drops the song, the next complete listing removes it.
+#[tokio::test]
+async fn songs_of_an_incomplete_listing_belong_to_the_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let media = dir.path();
+    let db = db::open_in_memory();
+    db::try_insert_playlist(&db, "p", "P", URL).unwrap();
+    let ctx = ctx_for(&db, media, Arc::new(DownloadTracker::new()));
+    let p = PlaylistId::parse("p").unwrap();
+    std::fs::write(media.join("offline"), "").unwrap();
+    sync(ctx.clone(), p.clone()).await;
+    list_songs(media, &["aaaaaaaaaaa"]);
+    sync(ctx.clone(), p.clone()).await;
+    assert_eq!(ids_in(&db, "p"), ["aaaaaaaaaaa", "bbbbbbbbbbb"]);
+    std::fs::remove_file(media.join("offline")).unwrap();
+    sync(ctx, p).await;
+    assert_eq!(ids_in(&db, "p"), ["aaaaaaaaaaa"]);
+}
+
 /// If a track is deleted WHILE it is being downloaded, the file stored afterwards must not stay
 /// in the library as an orphan.
 #[tokio::test]
@@ -468,6 +546,13 @@ async fn sync_again_keeps_the_music_playing() {
     for source in ["p", audio::FAVORITES_SOURCE] {
         let db = db::open_in_memory();
         db::try_insert_playlist(&db, "p", "P", URL).unwrap();
+        let listed = ids.clone().map(|yt_id| db::PlaceholderTrack {
+            yt_id,
+            title: None,
+            duration: None,
+        });
+        let origin = db::Origin::Source { complete: true };
+        db::sync_playlist_tracks(&db, "p", origin, &listed).unwrap();
         for id in &ids {
             let file = format!("{id}.mp3");
             db::try_upsert_track(&db, "p", id, Some("T"), &file, 3, Some(9)).unwrap();

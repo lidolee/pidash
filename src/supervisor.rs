@@ -12,7 +12,7 @@ use tokio::task::JoinHandle;
 
 use crate::backoff::Backoff;
 use crate::{
-    audio, backup, clock_trust, db, files, health, now_playing, output, player, problems,
+    audio, backup, clock_trust, db, files, health, now_playing, output, playback, player, problems,
     radio_meta, repair, update, AppState,
 };
 
@@ -73,6 +73,11 @@ pub(crate) fn spawn_background_tasks(
     tokio::spawn(run_restarting("player-state", edge_backoff(), {
         let st = state.clone();
         move || player::run_player_state(st.clone())
+    }));
+    // A station or live TV that fails for good gives way to what played before.
+    tokio::spawn(run_restarting("source-fallback", edge_backoff(), {
+        let st = state.clone();
+        move || playback::fallback::run(st.clone())
     }));
     tokio::spawn(run_restarting("loudness", edge_backoff(), {
         let st = state.clone();

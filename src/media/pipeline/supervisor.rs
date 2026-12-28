@@ -11,7 +11,8 @@
 //!   automatic re-resolution (after `backoff_min`); after running for [`Timing::stable`] it is
 //!   available again.
 //! - Once the fast attempts are used up: the error state and one silent attempt per
-//!   [`Timing::slow_retry`] until it works, the source changes or someone clicks.
+//!   [`Timing::slow_retry`] (sooner while the owner says so, [`Pipeline::retry_within`]) until it
+//!   works, the source changes or someone clicks.
 //!
 //! [`Timing::stable`]: super::Timing::stable
 //! [`Timing::slow_retry`]: super::Timing::slow_retry
@@ -98,9 +99,7 @@ impl Pipeline {
                         // returns None and the status is cleared.
                         on_ended(&a.want.id);
                     }
-                } else if a.next_try.is_some_and(|t| Instant::now() >= t)
-                    && !a.start(&self, &want).await
-                {
+                } else if a.is_due(&self) && !a.start(&self, &want).await {
                     continue;
                 }
             }
@@ -153,13 +152,20 @@ impl Pipeline {
     }
 }
 
+/// When the next attempt follows.
+enum Next {
+    At(Instant),
+    /// Silently, the slow interval after this failure. The interval may change while waiting.
+    SlowAfter(Instant),
+}
+
 /// The selected source and how far its attempts are.
 struct Active {
     want: Want,
     since: Instant,
     running: Option<Running>,
     /// Next attempt while nothing is running; `None` = none (the video is over).
-    next_try: Option<Instant>,
+    next_try: Option<Next>,
     /// Automatic re-resolutions left since activation or click.
     auto_left: u32,
     /// Failed resolutions in a row (since activation, click or success).
@@ -175,10 +181,19 @@ impl Active {
             want,
             since: now,
             running: None,
-            next_try: Some(now),
+            next_try: Some(Next::At(now)),
             auto_left: AUTO_RESOLVES_PER_CLICK,
             resolve_fails: 0,
             position: 0.0,
+        }
+    }
+
+    /// Is it time for the next attempt?
+    fn is_due(&self, p: &Pipeline) -> bool {
+        match self.next_try {
+            None => false,
+            Some(Next::At(t)) => Instant::now() >= t,
+            Some(Next::SlowAfter(failed)) => failed.elapsed() >= self.slow_retry(p),
         }
     }
 
@@ -200,7 +215,7 @@ impl Active {
         if self.running.is_none() {
             tracing::info!(id = %self.want.id, "Live TV: click, new series of attempts");
             self.resolve_fails = 0;
-            self.next_try = Some(Instant::now());
+            self.next_try = Some(Next::At(Instant::now()));
             p.update_status(|s| {
                 s.last_error = None;
                 s.retry_at_ms = None;
@@ -383,7 +398,8 @@ impl Active {
 
     /// Plans the next attempt: after `wait`, or with `None` silently at the slow interval.
     fn try_again(&mut self, p: &Pipeline, error: String, wait: Option<Duration>) {
-        self.next_try = Some(Instant::now() + wait.unwrap_or(self.slow_retry(p)));
+        let now = Instant::now();
+        self.next_try = Some(wait.map_or(Next::SlowAfter(now), |w| Next::At(now + w)));
         p.update_status(|s| {
             s.restarts += 1;
             s.last_error = Some(error);
@@ -394,9 +410,9 @@ impl Active {
 
     fn slow_retry(&self, p: &Pipeline) -> Duration {
         if self.want.direct {
-            p.timing.slow_retry.min(DIRECT_SLOW_RETRY)
+            p.slow_retry().min(DIRECT_SLOW_RETRY)
         } else {
-            p.timing.slow_retry
+            p.slow_retry()
         }
     }
 }

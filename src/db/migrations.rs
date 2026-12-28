@@ -161,6 +161,13 @@ const MIGRATIONS: &[Migration] = &[
                 WHERE action='blink_ende' AND source IN ('intern','snapserver')",
         ],
     },
+    // Whether a track came from the address of its playlist (1): only those may a sync remove.
+    // What was there before is not known and counts as added by hand (0), as does what an older
+    // binary inserts.
+    Migration {
+        version: 12,
+        statements: &["ALTER TABLE tracks ADD COLUMN from_source INTEGER NOT NULL DEFAULT 0"],
+    },
 ];
 
 /// "duplicate column name": the column already exists (e.g. because an earlier version added
@@ -219,7 +226,10 @@ mod tests {
     use parking_lot::Mutex;
 
     use crate::db::tests::user_version;
-    use crate::db::{try_get_playlist, try_kv_get, try_list_events, try_tracks_for, Db};
+    use crate::db::{
+        sync_playlist_tracks, try_get_playlist, try_kv_get, try_list_events, try_tracks_for, Db,
+        Origin, PlaceholderTrack,
+    };
 
     #[test]
     fn migrate_sets_user_version() {
@@ -228,14 +238,14 @@ mod tests {
         let v: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 11);
+        assert_eq!(v, 12);
     }
 
     #[test]
     fn migration_v10_adds_the_livetv_table_to_an_existing_db() {
         let conn = legacy_conn(5);
         migrate(&conn).unwrap();
-        assert_eq!(user_version(&conn), 11);
+        assert_eq!(user_version(&conn), 12);
         let cols = columns(&conn, "livetv_channels");
         for c in ["id", "url", "title", "is_live", "position", "created_at"] {
             assert!(cols.contains(&c.to_string()), "livetv_channels.{c}");
@@ -249,7 +259,7 @@ mod tests {
         let v: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 11);
+        assert_eq!(v, 12);
     }
 
     /// Historical schemas, verbatim as old releases created them (deliberately not derived
@@ -325,7 +335,7 @@ mod tests {
         for from in 1..=5usize {
             let conn = legacy_conn(from);
             migrate(&conn).unwrap();
-            assert_eq!(user_version(&conn), 11, "from v{from}");
+            assert_eq!(user_version(&conn), 12, "from v{from}");
             for (table, col) in [
                 ("tracks", "position"),
                 ("tracks", "last_played"),
@@ -333,6 +343,7 @@ mod tests {
                 ("playlists", "shuffle"),
                 ("playlists", "loop_on"),
                 ("tracks", "favorite"),
+                ("tracks", "from_source"),
             ] {
                 assert!(
                     columns(&conn, table).contains(&col.to_string()),
@@ -350,7 +361,7 @@ mod tests {
             assert_eq!(idx, 3, "v{from}: indexes");
             // Idempotent: a second run changes nothing and does not fail.
             migrate(&conn).unwrap();
-            assert_eq!(user_version(&conn), 11);
+            assert_eq!(user_version(&conn), 12);
 
             // Existing data is readable through the API (defaults for new columns).
             let db: Db = Arc::new(Mutex::new(conn));
@@ -405,7 +416,7 @@ mod tests {
         };
 
         migrate(&conn).unwrap();
-        assert_eq!(user_version(&conn), 11);
+        assert_eq!(user_version(&conn), 12);
         let new = [
             "bt_volume quelle",
             "saved quelle",
@@ -424,13 +435,35 @@ mod tests {
         assert_eq!(actions(&conn).last().unwrap(), "quelle quelle");
     }
 
+    /// Nobody recorded where the songs of an older version came from: they count as added by hand,
+    /// and no sync removes them.
+    #[test]
+    fn migration_v12_keeps_the_songs_of_older_versions() {
+        let conn = legacy_conn(5);
+        for m in MIGRATIONS.iter().filter(|m| (6..=11).contains(&m.version)) {
+            apply_migration(&conn, m).unwrap();
+        }
+        migrate(&conn).unwrap();
+        let db: Db = Arc::new(Mutex::new(conn));
+        let new = PlaceholderTrack {
+            yt_id: "t2".into(),
+            title: None,
+            duration: None,
+        };
+        let source = Origin::Source { complete: true };
+        sync_playlist_tracks(&db, "p", source, &[new]).unwrap();
+        let tracks = try_tracks_for(&db, "p").unwrap();
+        let files: Vec<_> = tracks.iter().map(|t| (&*t.yt_id, &*t.file)).collect();
+        assert_eq!(files, [("t1", "t1.mp3"), ("t2", "")]);
+    }
+
     #[test]
     fn migration_tolerates_an_existing_column() {
         // Columns already there (v5 schema), but user_version is still 3.
         let conn = legacy_conn(5);
         conn.pragma_update(None, "user_version", 3).unwrap();
         migrate(&conn).unwrap();
-        assert_eq!(user_version(&conn), 11);
+        assert_eq!(user_version(&conn), 12);
     }
 
     #[test]

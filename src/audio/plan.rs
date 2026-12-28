@@ -84,24 +84,7 @@ fn try_resolve_plan(
             gains: HashMap::new(),
         });
     }
-    let mut files: Vec<PathBuf> = Vec::new();
-    if source == FAVORITES_SOURCE {
-        files = crate::db::try_favorite_tracks(db)?
-            .into_iter()
-            .filter_map(|(_, t)| crate::library::file_path(&media, &t.file))
-            .filter(|p| p.exists())
-            .collect();
-    } else if let Ok(pid) = crate::db::PlaylistId::parse(&source) {
-        files = crate::db::try_tracks_for(db, pid.as_str())?
-            .into_iter()
-            // Drop placeholders (not downloaded yet) and unsafe names.
-            .filter_map(|t| crate::library::file_path(&media, &t.file))
-            .filter(|p| p.exists())
-            .collect();
-    }
-    if files.is_empty() {
-        files = vec![local_file()];
-    }
+    let files = try_files_of(db, &media, &source)?;
     Ok(ResolvedPlan {
         source,
         files,
@@ -109,6 +92,45 @@ fn try_resolve_plan(
         stream: None,
         gains: try_gains(db)?,
     })
+}
+
+/// The files a plan for `source` holds: those of the favorites or of the playlist that exist, else
+/// the local `ambient.mp3`, whether it exists or not.
+fn try_files_of(
+    db: &crate::db::Db,
+    media: &std::path::Path,
+    source: &str,
+) -> crate::db::DbResult<Vec<PathBuf>> {
+    let tracks = if source == FAVORITES_SOURCE {
+        let favorites = crate::db::try_favorite_tracks(db)?;
+        favorites.into_iter().map(|(_, t)| t).collect()
+    } else if let Ok(pid) = crate::db::PlaylistId::parse(source) {
+        crate::db::try_tracks_for(db, pid.as_str())?
+    } else {
+        Vec::new()
+    };
+    let mut files: Vec<PathBuf> = tracks
+        .into_iter()
+        // Drop placeholders (not downloaded yet) and unsafe names.
+        .filter_map(|t| crate::library::file_path(media, &t.file))
+        .filter(|p| p.exists())
+        .collect();
+    if files.is_empty() {
+        files = vec![media.join("ambient.mp3")];
+    }
+    Ok(files)
+}
+
+/// Would `source`, which plays from files, have one to play right now? A playlist without a
+/// downloaded song and "local" stand or fall with the owner's own music file. `media`: see
+/// [`media_dir`].
+pub fn try_has_file(
+    db: &crate::db::Db,
+    media: &std::path::Path,
+    source: &str,
+) -> crate::db::DbResult<bool> {
+    let files = try_files_of(db, media, source)?;
+    Ok(files.iter().any(|f| f.exists()))
 }
 
 /// Is loudness leveling enabled (kv `normalize`, default on)?
@@ -189,6 +211,34 @@ mod tests {
         assert!((db(loudness_gain(-40.0)) - MAX_BOOST_DB).abs() < 0.01);
         assert_eq!(loudness_gain(f64::NEG_INFINITY), 1.0);
         assert_eq!(loudness_gain(f64::NAN), 1.0);
+    }
+
+    /// A playlist plays its downloaded songs; without one, and for "local", it is the owner's own
+    /// file, and only if that exists is there something to play.
+    #[test]
+    fn a_source_has_a_file_if_a_song_or_the_local_file_exists() {
+        let db = crate::db::open_in_memory();
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path();
+        let library = crate::library::library_dir(media);
+        std::fs::create_dir_all(&library).unwrap();
+        crate::db::try_insert_playlist(&db, "jazz", "Jazz", "").unwrap();
+        for id in ["there", "missing"] {
+            let file = format!("{id}.mp3");
+            crate::db::try_upsert_track(&db, "jazz", id, Some("T"), &file, 3, Some(9)).unwrap();
+        }
+        let files = |source: &str| try_files_of(&db, media, source).unwrap();
+        let has = |source: &str| try_has_file(&db, media, source).unwrap();
+        let local = media.join("ambient.mp3");
+        for source in ["jazz", "local", FAVORITES_SOURCE, "not a playlist"] {
+            assert_eq!(files(source), std::slice::from_ref(&local), "{source}");
+            assert!(!has(source), "{source}");
+        }
+        std::fs::write(library.join("there.mp3"), "mp3").unwrap();
+        assert_eq!(files("jazz"), [library.join("there.mp3")]);
+        assert!(has("jazz") && !has("local") && !has(FAVORITES_SOURCE));
+        std::fs::write(&local, "mp3").unwrap();
+        assert!(has("local") && has(FAVORITES_SOURCE));
     }
 
     #[test]

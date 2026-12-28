@@ -53,6 +53,8 @@ pub struct RadioSupervisor {
     progress_at: f64,
     first_chunk_at: Option<f64>,
     last_chunk_at: f64,
+    /// The wait before the next start is the longest there is, see [`RadioSupervisor::gave_up`].
+    slow: bool,
 }
 
 impl Default for RadioSupervisor {
@@ -71,6 +73,7 @@ impl RadioSupervisor {
             progress_at: 0.0,
             first_chunk_at: None,
             last_chunk_at: f64::INFINITY,
+            slow: false,
         }
     }
 
@@ -80,8 +83,17 @@ impl RadioSupervisor {
         (now - self.last_chunk_at).max(0.0)
     }
 
+    /// Has the station failed for good? The fast restarts are used up: the wait before the next one
+    /// has grown to [`RADIO_BACKOFF_MAX`], and from here on the station is only called once per
+    /// such wait. Over with the first sound that arrives.
+    pub fn gave_up(&self) -> bool {
+        self.slow
+    }
+
     fn schedule_retry(&mut self, now: f64) {
-        self.next_spawn_at = now + self.backoff.next_delay().as_secs_f64();
+        let wait = self.backoff.next_delay();
+        self.slow = wait >= RADIO_BACKOFF_MAX;
+        self.next_spawn_at = now + wait.as_secs_f64();
         self.first_chunk_at = None;
     }
 
@@ -120,6 +132,7 @@ impl RadioSupervisor {
     pub fn on_chunk(&mut self, now: f64) {
         self.progress_at = now;
         self.last_chunk_at = now;
+        self.slow = false;
         let first = *self.first_chunk_at.get_or_insert(now);
         if now - first >= RADIO_STABLE_SECS {
             self.backoff.reset();
@@ -238,6 +251,67 @@ mod tests {
         assert!(starts[2] - starts[1] >= 1.9);
         assert!(starts[3] - starts[2] >= 3.9);
         assert!(starts[4] - starts[3] >= 7.9);
+    }
+
+    /// Runs a station whose reader ends at once, in 100 ms ticks, and returns when it gave up.
+    fn dead_station_gives_up_at(sup: &mut RadioSupervisor, from: f64, secs: f64) -> Option<f64> {
+        let mut reader = false;
+        for tick in 0..=(secs * 10.0) as u32 {
+            let now = from + f64::from(tick) * 0.1;
+            let state = match reader {
+                true => ReaderState::Disconnected,
+                false => ReaderState::Absent,
+            };
+            match sup.tick(now, state) {
+                RadioAction::Spawn => {
+                    sup.on_spawned(now);
+                    reader = true;
+                }
+                RadioAction::Drop => reader = false,
+                RadioAction::Wait => {}
+            }
+            if sup.gave_up() {
+                return Some(now);
+            }
+        }
+        None
+    }
+
+    /// A dead address: the restarts wait 1, 2, 4, 8, 16 and 32 s. The seventh failure in a row is
+    /// the first that waits the full minute, and that is when the station counts as gone.
+    #[test]
+    fn a_dead_station_gives_up_once_only_the_slow_restarts_are_left() {
+        let mut sup = RadioSupervisor::new();
+        assert!(!sup.gave_up());
+        let at = dead_station_gives_up_at(&mut sup, 0.0, 300.0).expect("gives up");
+        assert!((63.0..64.5).contains(&at), "{at}");
+        // It stays so while the station is called once a minute ...
+        assert_eq!(sup.tick(at + 59.0, ReaderState::Absent), RadioAction::Wait);
+        assert_eq!(sup.tick(at + 60.0, ReaderState::Absent), RadioAction::Spawn);
+        sup.on_spawn_failed(at + 60.0);
+        assert!(sup.gave_up());
+        // ... and is over with the first sound.
+        sup.on_spawned(at + 120.0);
+        assert!(sup.gave_up(), "started, nothing heard yet");
+        sup.on_chunk(at + 121.0);
+        assert!(!sup.gave_up());
+    }
+
+    /// A dropout that ends in time is none: the station that played stably starts at 1 s again.
+    #[test]
+    fn a_station_that_comes_back_in_time_never_gave_up() {
+        let mut sup = RadioSupervisor::new();
+        assert_eq!(dead_station_gives_up_at(&mut sup, 0.0, 60.0), None);
+        sup.on_spawned(61.0);
+        for i in 0..=110 {
+            sup.on_chunk(61.0 + f64::from(i) * 0.1);
+        }
+        assert_eq!(dead_station_gives_up_at(&mut sup, 72.0, 60.0), None);
+        // Being paused or held during an announcement does not count against it.
+        let mut sup = RadioSupervisor::new();
+        sup.on_spawned(0.0);
+        sup.hold(3600.0);
+        assert!(!sup.gave_up());
     }
 
     #[test]

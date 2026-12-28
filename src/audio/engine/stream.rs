@@ -28,6 +28,7 @@ impl Engine {
         n.file = stream_file_label(&self.list.cur_source, fed).to_string();
         // A source with a feed reports its own problems.
         n.stalled = !fed && self.stream.radio_sup.silent_for(mono) > STALL_SHOWN_SECS;
+        n.gave_up = !fed && self.stream.radio_sup.gave_up();
         n.position_ms = 0; // live stream: no track position
     }
 

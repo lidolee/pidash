@@ -10,7 +10,7 @@
 //!
 //! **Sparing YouTube:** URLs are resolved only shortly before a call to prayer and on Fridays;
 //! they are valid for about 6 h and are reused. If it fails, only one attempt every
-//! [`SLOW_RETRY`] follows the fast ones.
+//! [`SLOW_RETRY`] follows the fast ones, and one every [`CALL_RETRY`] around a call to prayer.
 //!
 //! **The call to prayer never depends on this:** the engine does not know this module; only its
 //! state (`now_playing.event`) is read here. Without a picture, [`Mecca::dto`] reports nothing
@@ -51,9 +51,16 @@ const LEAD: i64 = 120;
 const LATE: i64 = 10;
 /// Interval of the silent attempts (hours without success on a Friday: four calls per hour).
 const SLOW_RETRY: Duration = Duration::from_secs(900);
+/// The same from [`LEAD`] before a call to prayer until its end. That is about six minutes, in
+/// which [`SLOW_RETRY`] would leave no further attempt. The fast ones wait 2, 4, 8 and 16 s;
+/// with one per minute after them a call costs about ten of the 40 calls per hour that Mecca and
+/// live TV share ([`crate::tools::ytgate::MAX_PER_HOUR`]).
+const CALL_RETRY: Duration = Duration::from_secs(60);
 
 pub(crate) struct Mecca {
     tv: Arc<Pipeline>,
+    /// [`CALL_RETRY`] (tests shorten it).
+    call_retry: Duration,
     now: Mutex<Now>,
 }
 
@@ -107,18 +114,14 @@ impl Mecca {
             ..Timing::default()
         };
         // The segments contain only the picture: the sound is discarded.
-        Self::over(Pipeline::new(
-            Arc::new(Feed::new()),
-            dir,
-            tools,
-            false,
-            timing,
-        ))
+        let tv = Pipeline::new(Arc::new(Feed::new()), dir, tools, false, timing);
+        Self::over(tv, CALL_RETRY)
     }
 
-    fn over(tv: Pipeline) -> Self {
+    fn over(tv: Pipeline, call_retry: Duration) -> Self {
         Self {
             tv: Arc::new(tv),
+            call_retry,
             now: Mutex::default(),
         }
     }
@@ -226,6 +229,8 @@ fn step(state: &Ctx, now: DateTime<Utc>, trusted: impl Fn() -> bool) {
     let on = s.show_mecca_live && validate_youtube_url(&s.mecca_url).is_ok();
     let friday = on && friday_from_fajr(&state.plugins, &s, now) && trusted();
     let near = on && call_near(&state.plugins, &s, now) && trusted();
+    let call = on && (near || calling(state));
+    mecca.tv.retry_within(call.then_some(mecca.call_retry));
     let mut n = mecca.now.lock();
     n.friday = friday;
     if near && !n.near {
@@ -234,7 +239,7 @@ fn step(state: &Ctx, now: DateTime<Utc>, trusted: impl Fn() -> bool) {
         mecca.tv.user_click(ID);
     }
     n.near = near;
-    let want = on && (calling(state) || (friday && !other_picture(state)) || near);
+    let want = call || (friday && !other_picture(state));
     let want = want.then(|| Want {
         id: ID.into(),
         url: s.mecca_url.trim().into(),

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::db::{self, Db, PlaceholderTrack, PlaylistId};
+use crate::db::{self, Db, Origin, PlaceholderTrack, PlaylistId};
 use crate::dl_progress::{Phase, TrackProgress};
 use crate::library;
 
@@ -17,9 +17,9 @@ const DEFAULT_MAX_TRACKS: usize = 100;
 /// URL) and [`add_url`] (`replace=false`: APPEND at the end).
 ///
 /// Steps: quickly enumerate the ids (flat-playlist), atomically enter them
-/// ([`db::sync_playlist_tracks`]: new ones as placeholders, the others keep their file), with
-/// `replace` release files no longer contained ([`library::release_all`]), rebuild the plan, then
-/// wake the [`download_worker`]. That is where tracks are downloaded one by one, with progress;
+/// ([`db::sync_playlist_tracks`]: new ones as placeholders, the others keep their file; songs the
+/// user added by hand stay), with `replace` release files no longer contained
+/// ([`library::release_all`]), rebuild the plan, then wake the [`download_worker`]. That is where tracks are downloaded one by one, with progress;
 /// each finished song is appended without interruption.
 async fn cache_pipeline(ctx: SyncCtx, id: PlaylistId, source_url: String, replace: bool) {
     if validate_youtube_url(&source_url).is_err() {
@@ -36,7 +36,7 @@ async fn run_pipeline(
     ctx: &SyncCtx,
     id: &PlaylistId,
     source_url: &str,
-    mut replace: bool,
+    replace: bool,
 ) -> Result<(), SyncError> {
     if db::try_get_playlist(&ctx.db, id.as_str())?.is_none() {
         return Ok(());
@@ -44,17 +44,13 @@ async fn run_pipeline(
     ctx.set_status(id, "syncing", Some("downloading …"));
     let max = max_tracks(&ctx.db)?;
 
-    let mut entries = {
+    let (mut entries, complete) = {
         // Listing shares the permit with the worker (one yt-dlp at a time).
         let Some(_permit) = acquire_permit(ctx.gate).await else {
             return Ok(());
         };
         match enumerate(&ctx.tools, source_url).await {
-            Ok((e, complete)) => {
-                // An incomplete list deletes nothing, it only adds.
-                replace &= complete;
-                e
-            }
+            Ok(listing) => listing,
             Err(msg) => {
                 tracing::warn!(playlist = %id, error = %msg, "sync: yt-dlp refused");
                 ctx.set_status(id, "error", Some(&msg));
@@ -62,7 +58,6 @@ async fn run_pipeline(
             }
         }
     };
-    entries.truncate(max);
     if entries.is_empty() {
         ctx.set_status(
             id,
@@ -72,19 +67,20 @@ async fn run_pipeline(
         return Ok(());
     }
 
-    let before = if replace {
-        db::try_playlist_yt_ids(&ctx.db, id.as_str())?
-    } else {
-        Vec::new()
+    let before = db::try_playlist_yt_ids(&ctx.db, id.as_str())?;
+    limit_new(&mut entries, max, &before);
+    let origin = match replace {
+        true => Origin::Source { complete },
+        false => Origin::ByHand,
     };
+    // An incomplete list deletes nothing, it only adds.
+    let replace = replace && complete;
     let placeholders: Vec<PlaceholderTrack> = entries.iter().map(FlatEntry::placeholder).collect();
-    let fresh_ids = db::sync_playlist_tracks(&ctx.db, id.as_str(), replace, &placeholders)?;
+    let fresh_ids = db::sync_playlist_tracks(&ctx.db, id.as_str(), origin, &placeholders)?;
     if replace {
-        let kept: HashSet<&str> = entries.iter().map(|e| e.id.as_str()).collect();
-        let gone: Vec<String> = before
-            .into_iter()
-            .filter(|y| !kept.contains(y.as_str()))
-            .collect();
+        let kept = db::try_playlist_yt_ids(&ctx.db, id.as_str())?;
+        let kept: HashSet<String> = kept.into_iter().collect();
+        let gone: Vec<String> = before.into_iter().filter(|y| !kept.contains(y)).collect();
         let removed = library::release_all(&ctx.db, ctx.media.clone(), gone).await?;
         if removed > 0 {
             tracing::info!(playlist = %id, removed, "library: removed files no longer in use");
@@ -119,6 +115,14 @@ pub(super) fn never_synced(db: &Db) -> db::DbResult<Vec<PlaylistId>> {
     Ok(waiting)
 }
 
+/// Cuts a listing to its first `max` songs, but keeps those the playlist already has: a song that
+/// slid behind the limit has not left the source.
+fn limit_new(entries: &mut Vec<FlatEntry>, max: usize, present: &[String]) {
+    let present: HashSet<&str> = present.iter().map(String::as_str).collect();
+    let mut index = 0..;
+    entries.retain(|e| index.next().is_some_and(|i| i < max) || present.contains(e.id.as_str()));
+}
+
 /// Limit of tracks per sync (kv `ambient_max_tracks`, otherwise 100).
 fn max_tracks(db: &Db) -> db::DbResult<usize> {
     Ok(db::try_kv_get(db, "ambient_max_tracks")?
@@ -126,7 +130,8 @@ fn max_tracks(db: &Db) -> db::DbResult<usize> {
         .unwrap_or(DEFAULT_MAX_TRACKS))
 }
 
-/// Brings a playlist in line with its (single) URL: listing here, downloading in the worker.
+/// Brings a playlist in line with its (single) URL: listing here, downloading in the worker. Songs
+/// the user added by hand stay.
 /// Manual playlists (empty URL, only additions from the extension) have no source to rebuild
 /// from; for them a sync resets failed downloads and wakes the worker, see [`retry_failed`].
 pub(super) async fn sync(ctx: SyncCtx, id: PlaylistId) {

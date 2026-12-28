@@ -227,6 +227,11 @@ impl MediaSource for Tv {
             None => self.wake(),
         }
     }
+
+    /// The fast attempts of the pipeline are used up ([`crate::media::pipeline::Status::halted`]).
+    fn gave_up(&self, id: &str) -> bool {
+        self.status().is_some_and(|s| s.id == id && s.halted)
+    }
 }
 
 /// Ends live TV if it is what plays: the previous source returns, paused.
