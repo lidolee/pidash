@@ -177,10 +177,13 @@ globalThis.pidashText = {
     "noChannels": "Die Liste erscheint, sobald Sunrise TV einmal auf einem Bildschirm offen war."
   },
   "youtube": {
-    "search": "Auf YouTube suchen",
+    "search": "Suchen oder YouTube-Link einfügen",
+    "paste": "Ein eingefügter Link zu einem Video läuft trotzdem: er braucht keine Suche.",
     "find": "Suchen",
-    "hint": "Suche ein Video. Es läuft auf jeder Wandanzeige, mit Bild und Ton.",
-    "watch": "Auf den Wandanzeigen abspielen",
+    "hint": "Suche ein Video. Es läuft mit Bild auf den Wandanzeigen und mit Ton über die Lautsprecher, und bleibt auf dem Gerät gespeichert. Der Link zu einer Playlist lädt alle ihre Videos.",
+    "watch": "Abspielen: Bild auf den Wandanzeigen, Ton über die Lautsprecher",
+    "added": {"one":"{n} Video hinzugefügt. Es wird auf das Gerät geladen und steht unter Live TV.","other":"{n} Videos hinzugefügt. Sie werden nacheinander auf das Gerät geladen und stehen unter Live TV."},
+    "addedNone": "Alle Videos dieser Playlist sind schon da.",
     "close": "Video beenden",
     "closed": "Es läuft nichts",
     "none": "Keine Wandanzeige ist offen",
@@ -204,6 +207,7 @@ globalThis.pidashText = {
   "stationsAll": "Alle Sender",
   "liveTvLive": "Live",
   "liveTvVideo": "Video",
+  "liveTvStored": "Video · auf dem Gerät",
   "liveTvStarting": "Startet …",
   "liveTvFailed": "Start fehlgeschlagen",
   "liveTvErrors": {
@@ -1461,6 +1465,7 @@ globalThis.pidashText = {
     "import_playlist_links": "Zu viele Links auf Playlists (höchstens {max}).",
     "import_text": "Das ist keine Textdatei (UTF-8).",
     "livetv_unknown": "Diesen Eintrag in Live TV gibt es nicht mehr.",
+    "yt_no_video": "Es läuft kein Video.",
     "livetv_exists": "Das ist schon hinzugefügt.",
     "ytdlp": "YouTube: {why}",
     "ytdlp_empty": "YouTube hat zu diesem Video nichts geliefert",

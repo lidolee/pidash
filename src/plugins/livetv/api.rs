@@ -35,6 +35,7 @@ pub(super) fn router() -> axum::Router<Ctx> {
     use axum::routing::{delete, get, post};
     axum::Router::new()
         .route("/api/v1/livetv", get(api_list).post(api_add))
+        .route("/api/v1/livetv/list", post(api_add_list))
         .route("/api/v1/livetv/stations", get(api_stations))
         .route("/api/v1/livetv/stop", post(api_stop))
         .route("/api/v1/livetv/trim", post(api_trim))
@@ -62,14 +63,17 @@ struct ChannelDto {
     poster: bool,
     /// Listed in the directory: the UI shows the favorite star instead of the menu.
     station: bool,
+    /// The video is on the disk: it plays without YouTube.
+    stored: bool,
     title: String,
     url: String,
 }
 
 impl ChannelDto {
-    fn new(c: db::LiveTvChannel, posters: &std::path::Path) -> Self {
+    fn new(c: db::LiveTvChannel, tv: &super::Tv) -> Self {
         Self {
-            poster: poster::poster_path(posters, &c.id).is_file(),
+            poster: poster::poster_path(tv.poster_dir(), &c.id).is_file(),
+            stored: tv.pipeline.has_stored(&c.id),
             title: title_of(&c),
             station: station(&c.id).is_some_and(|s| s.listed),
             id: c.id,
@@ -82,7 +86,7 @@ impl ChannelDto {
 async fn api_list(State(state): State<Ctx>) -> ApiResult {
     let list: Vec<ChannelDto> = db::try_livetv_list(&state.db)?
         .into_iter()
-        .map(|c| ChannelDto::new(c, state.tv.poster_dir()))
+        .map(|c| ChannelDto::new(c, &state.tv))
         .collect();
     // Listing or adding never resolves a stream in advance: every request counts toward
     // YouTube's bot detection.
@@ -116,7 +120,26 @@ struct AddReq {
     #[serde(default)]
     url: String,
     station: Option<String>,
+    /// The name of the video, when the caller knows it (a hit of the search, which never is a
+    /// live stream): then YouTube is not asked.
+    #[serde(default)]
+    title: String,
+    /// Play it at once, also when it was added before.
+    #[serde(default)]
+    play: bool,
 }
+
+/// A video whose name the caller knows: nothing to ask YouTube.
+fn named(url: &str, title: &str) -> Option<(String, String, String, bool)> {
+    let title = title.trim();
+    let id = crate::media::link::extract_yt_id(url).filter(|_| !title.is_empty())?;
+    let id = parse_id(&id).ok()?;
+    let watch = format!("https://www.youtube.com/watch?v={id}");
+    Some((id, watch, title.chars().take(TITLE_MAX).collect(), false))
+}
+
+/// Longest name taken from a caller.
+const TITLE_MAX: usize = 200;
 
 async fn api_add(State(state): State<Ctx>, JsonBody(b): JsonBody<AddReq>) -> ApiResult {
     let url = b.url.trim().to_string();
@@ -125,14 +148,26 @@ async fn api_add(State(state): State<Ctx>, JsonBody(b): JsonBody<AddReq>) -> Api
         (s.id.clone(), s.url.clone(), s.title.clone(), true)
     } else {
         crate::media::link::validate_youtube_url(&url).map_err(AppError::BadRequest)?;
-        let tools = state.tv.tools();
-        let m = pipeline::fetch_meta(&tools, &url)
-            .await
-            .map_err(|e| AppError::Unavailable(format!("yt-dlp: {e}")))?;
-        let watch = format!("https://www.youtube.com/watch?v={}", m.id);
-        (m.id, watch, m.title, m.is_live)
+        if let Some(known) = named(&url, &b.title) {
+            known
+        } else {
+            let tools = state.tv.tools();
+            let m = pipeline::fetch_meta(&tools, &url)
+                .await
+                .map_err(|e| AppError::Unavailable(format!("yt-dlp: {e}")))?;
+            let watch = format!("https://www.youtube.com/watch?v={}", m.id);
+            (m.id, watch, m.title, m.is_live)
+        }
     };
-    if !db::try_livetv_insert(&state.db, &id, &link, &title, is_live)? {
+    let added = db::try_livetv_insert(&state.db, &id, &link, &title, is_live)?;
+    if b.play {
+        playback::start_feed(&state, &source_for(&id))?;
+    }
+    if !added {
+        if b.play {
+            let c = require(&state, &id)?;
+            return Ok(Json(ChannelDto::new(c, &state.tv)).into_response());
+        }
         return Err(AppError::Conflict("This has already been added".into()));
     }
     db::log_event(
@@ -149,11 +184,45 @@ async fn api_add(State(state): State<Ctx>, JsonBody(b): JsonBody<AddReq>) -> Api
     // Only the thumbnail. Streams are not resolved in advance: only a click on Play may
     // start yt-dlp, to go easy on YouTube.
     state.tv.ensure_poster(&c.id);
-    Ok((
-        StatusCode::CREATED,
-        Json(ChannelDto::new(c, state.tv.poster_dir())),
-    )
-        .into_response())
+    state.tv.keep_soon();
+    Ok((StatusCode::CREATED, Json(ChannelDto::new(c, &state.tv))).into_response())
+}
+
+#[derive(serde::Deserialize)]
+struct ListReq {
+    url: String,
+}
+
+/// `POST /api/v1/livetv/list`: adds every video of a playlist. They are fetched to the disk one
+/// after the other ([`super::keep`]) and play from there.
+async fn api_add_list(State(state): State<Ctx>, JsonBody(b): JsonBody<ListReq>) -> ApiResult {
+    let url = b.url.trim();
+    crate::media::link::validate_youtube_url(url).map_err(AppError::BadRequest)?;
+    let list = pipeline::fetch_list(&state.tv.tools(), url)
+        .await
+        .map_err(|e| AppError::Unavailable(format!("yt-dlp: {e}")))?;
+    let (mut added, found) = (0, list.len());
+    for m in list {
+        let watch = format!("https://www.youtube.com/watch?v={}", m.id);
+        if db::try_livetv_insert(&state.db, &m.id, &watch, &m.title, m.is_live)? {
+            added += 1;
+        }
+    }
+    if added > 0 {
+        let note = format!("{added} videos");
+        db::log_event(
+            &state.db,
+            "manual",
+            "ambient",
+            "livetv_add",
+            Some(&note),
+            Some("ok"),
+            "intern",
+        );
+        state.notify_playlists_changed("livetv");
+        state.tv.keep_soon();
+    }
+    Ok(Json(serde_json::json!({ "added": added, "found": found })).into_response())
 }
 
 async fn api_delete(State(state): State<Ctx>, Path(raw): Path<String>) -> ApiResult {
@@ -175,6 +244,7 @@ async fn api_delete(State(state): State<Ctx>, Path(raw): Path<String>) -> ApiRes
         Some("ok"),
         "intern",
     );
+    state.tv.pipeline.forget(&id);
     state.notify_playlists_changed("livetv");
     Ok((StatusCode::OK, "ok").into_response())
 }
@@ -948,5 +1018,161 @@ mod tests {
             assert_eq!(st, StatusCode::BAD_REQUEST, "{ms}");
         }
         assert_eq!(view::trim_ms(&a.state.db), -120);
+    }
+
+    // ---------------- videos kept on the device ----------------
+
+    const SONG: &str = "M7lc1UVf-VE";
+
+    /// Like [`app`], with a video store. The fake yt-dlp names two videos and a live stream for
+    /// a playlist, answers a question for the streams of a video (a live stream while the file
+    /// `live` exists, a bot check while `down` exists), and notes every call; the fake ffmpeg
+    /// writes the file it is asked for.
+    fn keeping_app() -> App {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, dir) = (tmp.path().to_path_buf(), tmp.path().join("hls"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ytdlp = root.join("yt-dlp");
+        let r = root.display();
+        let script = format!(
+            r#"#!/bin/sh
+echo "$*" >> '{r}/calls'
+case "$*" in *--flat-playlist*) printf 'aaaaaaaaaaa\tnot_live\tOne\nbbbbbbbbbbb\tis_live\tNow\nccccccccccc\tNA\t[Private video]\n{SONG}\tNA\tSong\n'; exit 0;; esac
+[ -f '{r}/down' ] && {{ echo "ERROR: Sign in to confirm you're not a bot." >&2; exit 1; }}
+live=false; [ -f '{r}/live' ] && live=true
+printf '{{"id":"x","is_live":'"$live"',"requested_formats":[{{"format_id":"270","url":"https://v.test/v.m3u8","vcodec":"avc1.640028","acodec":"none","height":1080}},{{"format_id":"234","url":"https://a.test/a.m3u8","vcodec":"none","acodec":"mp4a.40.2"}}]}}\n'
+"#
+        );
+        crate::test_support::write_script(&ytdlp, &script);
+        let ffmpeg = "#!/bin/sh\nfor out; do :; done\nprintf video > \"$out\"\n";
+        crate::test_support::write_script(&root.join("ffmpeg"), ffmpeg);
+        let tools = crate::tools::Tools::for_test(ytdlp, root.clone());
+        let own = Arc::new(LiveTv::keeping(
+            dir.clone(),
+            tools,
+            false,
+            root.join("videos"),
+        ));
+        let app = TestApp::with_plugin(own);
+        App {
+            router: app.router,
+            state: app.state,
+            rx: app.audio_rx,
+            dir,
+            _tmp: tmp,
+        }
+    }
+
+    fn calls(a: &App) -> String {
+        std::fs::read_to_string(a._tmp.path().join("calls")).unwrap_or_default()
+    }
+
+    async fn stored(a: &App, id: &str) -> bool {
+        for _ in 0..200 {
+            if !of(&a.state).tv.storing() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        of(&a.state).tv.has_stored(id)
+    }
+
+    #[tokio::test]
+    async fn a_search_hit_is_added_and_played_without_asking_youtube() {
+        let a = keeping_app();
+        let hit = json!({ "url": format!("https://www.youtube.com/watch?v={SONG}"), "title": "Song", "play": true });
+        let (st, body) =
+            request(&a.router, Method::POST, "/api/v1/livetv", Some(hit.clone())).await;
+        assert_eq!(st, StatusCode::CREATED, "{body}");
+        assert_eq!(
+            (&body["title"], &body["is_live"], &body["stored"]),
+            (&json!("Song"), &json!(false), &json!(false))
+        );
+        assert_eq!(source(&a.state), format!("livetv:{SONG}"));
+        assert_eq!(calls(&a), "", "the name came with the request");
+
+        // Again: it plays, and is not an error. Without "play" it still is.
+        playback::stop_feed(&of(&a.state), None).unwrap();
+        let (st, _) = request(&a.router, Method::POST, "/api/v1/livetv", Some(hit)).await;
+        assert_eq!(
+            (st, source(&a.state)),
+            (StatusCode::OK, format!("livetv:{SONG}"))
+        );
+        let again =
+            json!({ "url": format!("https://www.youtube.com/watch?v={SONG}"), "title": "Song" });
+        let (st, _) = request(&a.router, Method::POST, "/api/v1/livetv", Some(again)).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn a_playlist_adds_its_videos_and_they_are_fetched_to_the_disk() {
+        let a = keeping_app();
+        let list = json!({ "url": "https://www.youtube.com/playlist?list=PL123" });
+        let (st, body) = request(
+            &a.router,
+            Method::POST,
+            "/api/v1/livetv/list",
+            Some(list.clone()),
+        )
+        .await;
+        assert_eq!(
+            (st, &body),
+            (StatusCode::OK, &json!({ "added": 3, "found": 3 })),
+            "the private one is left out"
+        );
+        let (_, body) = request(&a.router, Method::POST, "/api/v1/livetv/list", Some(list)).await;
+        assert_eq!(body, json!({ "added": 0, "found": 3 }));
+        let bad = json!({ "url": "https://example.org/playlist?list=PL123" });
+        let (st, _) = request(&a.router, Method::POST, "/api/v1/livetv/list", Some(bad)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+
+        // What the worker does for one video: ask once, copy, and then it is there.
+        let tv = of(&a.state).tv.clone();
+        let url = "https://www.youtube.com/watch?v=aaaaaaaaaaa";
+        std::fs::write(a._tmp.path().join("down"), "").unwrap();
+        let refused = tv.fetch_for_later("aaaaaaaaaaa", url).await;
+        assert!(refused.unwrap_err().contains("not a bot"));
+        assert!(!stored(&a, "aaaaaaaaaaa").await);
+        // The gate is closed now: YouTube is not asked until it opens again.
+        let asked = calls(&a).lines().count();
+        assert!(tv.fetch_for_later("aaaaaaaaaaa", url).await.is_err());
+        assert_eq!(calls(&a).lines().count(), asked);
+        std::fs::remove_file(a._tmp.path().join("down")).unwrap();
+        tv.tools().gate().report_success();
+        assert_eq!(
+            tv.fetch_for_later("aaaaaaaaaaa", url).await,
+            Ok(crate::media::pipeline::Later::Started)
+        );
+        assert!(stored(&a, "aaaaaaaaaaa").await);
+        assert_eq!(
+            tv.fetch_for_later("aaaaaaaaaaa", url).await,
+            Ok(crate::media::pipeline::Later::Nothing)
+        );
+
+        // A live stream is never kept.
+        std::fs::write(a._tmp.path().join("live"), "").unwrap();
+        let live = tv
+            .fetch_for_later(SONG, "https://www.youtube.com/watch?v=x")
+            .await;
+        assert_eq!(live, Ok(crate::media::pipeline::Later::Live));
+
+        // The list says what is on the disk, and removing a video removes its file.
+        let (_, body) = request(&a.router, Method::GET, "/api/v1/livetv", None).await;
+        let kept: Vec<bool> = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["stored"] == true)
+            .collect();
+        assert_eq!(kept, [true, false, false]);
+        let (st, _) = request(
+            &a.router,
+            Method::DELETE,
+            "/api/v1/livetv/aaaaaaaaaaa",
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(!tv.has_stored("aaaaaaaaaaa"));
     }
 }

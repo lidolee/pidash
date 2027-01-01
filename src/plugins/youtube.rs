@@ -31,6 +31,7 @@ use crate::db::PlaylistId;
 use crate::error::AppError;
 use crate::library::fetch::{Job, TrackFetcher};
 use crate::media::link::validate_youtube_url;
+use crate::media::MediaSource;
 use crate::tools::Tools;
 use crate::{audio, AppState};
 
@@ -43,6 +44,7 @@ mod progress;
 #[cfg(test)]
 mod route_tests;
 mod search;
+mod tab;
 #[cfg(test)]
 mod tests;
 mod watch;
@@ -52,6 +54,8 @@ pub(crate) struct Youtube {
     fetch: Arc<Fetch>,
     /// The video on the wall displays.
     watch: Arc<watch::Watch>,
+    /// The sound of a tab of the browser.
+    tab: Arc<tab::Tab>,
 }
 
 /// What searching and fetching need besides the core.
@@ -82,6 +86,7 @@ impl Youtube {
         Self {
             fetch: Arc::new(fetch),
             watch: Arc::default(),
+            tab: Arc::default(),
         }
     }
 
@@ -98,6 +103,7 @@ impl Youtube {
         Self {
             fetch: Arc::new(fetch),
             watch: Arc::default(),
+            tab: Arc::default(),
         }
     }
 }
@@ -161,7 +167,10 @@ impl Plugin for Youtube {
 
     fn routes(self: Arc<Self>, state: &Arc<AppState>) -> Router<Arc<AppState>> {
         let watch = watch::api::router().with_state(self.watch.with(state));
-        search::router(self.fetch.tools.clone()).merge(watch)
+        let tab = tab::api::router().with_state(self.tab.with(state, &self.watch));
+        search::router(self.fetch.tools.clone())
+            .merge(watch)
+            .merge(tab)
     }
 
     /// Before any request can create a playlist: those that waited while nothing fetched.
@@ -177,8 +186,10 @@ impl Plugin for Youtube {
     /// waited for it.
     fn tasks(self: Arc<Self>, state: &Arc<AppState>) -> Vec<Task> {
         let watch = self.watch.with(state);
+        let tab = self.tab.with(state, &self.watch);
         let state = state.clone();
         let watching = Task::new("youtube-watch", move || watch::run(watch.clone()));
+        let hearing = Task::new("youtube-tab", move || tab::run(tab.clone()));
         let fetching = Task::new("download-worker", move || {
             let ctx = self.fetch.ctx(&state);
             // Once per start, not again when the worker is restarted.
@@ -190,11 +201,18 @@ impl Plugin for Youtube {
                 download_worker(ctx).await;
             }
         });
-        vec![fetching, watching]
+        vec![fetching, watching, hearing]
     }
 
     fn stop(self: Arc<Self>, state: &Arc<AppState>) {
         watch::close(&self.watch.with(state));
+        if let Err(e) = tab::stop(&self.tab.with(state, &self.watch)) {
+            tracing::warn!(error = %e, "could not end the sound from the browser");
+        }
+    }
+
+    fn media_source(&self) -> Option<Arc<dyn MediaSource>> {
+        Some(self.tab.clone())
     }
 
     fn showing(&self, _: &AppState) -> bool {
@@ -227,4 +245,17 @@ impl Plugin for Youtube {
     fn fetcher(&self) -> Option<Arc<dyn TrackFetcher>> {
         Some(self.fetch.clone())
     }
+}
+
+/// The sound from the browser, as the tests reach it.
+#[cfg(test)]
+pub(in crate::plugins::youtube) fn tab_of(state: &Arc<AppState>) -> Arc<tab::Tab> {
+    state.plugins.find::<Youtube>().tab.clone()
+}
+
+/// The sound from the browser together with the core, as the tests reach it.
+#[cfg(test)]
+pub(in crate::plugins::youtube) fn tab_ctx(state: &Arc<AppState>) -> tab::Ctx {
+    let youtube = state.plugins.find::<Youtube>();
+    youtube.tab.with(state, &youtube.watch)
 }

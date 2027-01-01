@@ -317,6 +317,10 @@ mod tests {
     const API_MISUSE: &[&str] = &[
         "Invalid value for 7: 7",
         "Not a Sunrise TV position",
+        "Not a position in a video",
+        "Not a video",
+        "Not 16 bit stereo sound",
+        "The sound from this browser was stopped",
         "More Bluetooth speakers need PIDASH_OUTPUT=direct",
         "Not a Bluetooth address",
         "Not a room name",

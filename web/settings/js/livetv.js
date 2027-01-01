@@ -45,7 +45,7 @@ export function renderLiveTv(){
     return '<div class="trk ltv-row'+(s.playing?' on':'')+'" data-row="'+esc(v.id)+'">'+
       '<div class="trk__thumb">'+tvImg(v.id, v.poster)+'</div>'+
       '<div class="trk__body"><span class="trk__title">'+esc(v.title)+'</span>'+
-      '<span class="trk__meta">'+esc(s.text || (v.is_live ? T.liveTvLive : T.liveTvVideo))+'</span>'+loadBar(s)+
+      '<span class="trk__meta">'+esc(s.text || (v.is_live ? T.liveTvLive : v.stored ? T.liveTvStored : T.liveTvVideo))+'</span>'+loadBar(s)+
       '</div>'+
       (s.playing ? EQ_HTML : '')+
       playButton(v.id, v.title, s)+

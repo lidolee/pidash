@@ -40,32 +40,20 @@ pub fn pipeline_args(r: &Resolved, dir: &Path, start_secs: Option<f64>) -> Vec<S
             a.push("-ss".into());
             a.push(format!("{ss:.3}"));
         }
-        // Headers from yt-dlp (only for http(s); local inputs do not know these options).
-        if url.starts_with("https://") || url.starts_with("http://") {
-            let mut extra = String::new();
-            for (k, v) in headers {
-                if k.eq_ignore_ascii_case("user-agent") {
-                    a.push("-user_agent".into());
-                    a.push(v.clone());
-                } else {
-                    extra.push_str(&format!("{k}: {v}\r\n"));
-                }
-            }
-            if !extra.is_empty() {
-                a.push("-headers".into());
-                a.push(extra);
-            }
-        }
-        // Our own small playlist (stations with separate audio): a local file containing https
-        // addresses. Only the HTTP input knows `-rw_timeout`; if something hangs here, the
-        // supervisor's stall limit applies.
-        let opts: [&str; 2] = if r.direct && url.starts_with('/') {
-            ["-protocol_whitelist", "file,http,https,tcp,tls,crypto"]
+        if r.direct && url.starts_with('/') {
+            // Our own small playlist (stations with separate audio): a local file containing
+            // https addresses. Only the HTTP input knows `-rw_timeout`; if something hangs
+            // here, the supervisor's stall limit applies.
+            let list = [
+                "-protocol_whitelist",
+                "file,http,https,tcp,tls,crypto",
+                "-i",
+            ];
+            a.extend(list.iter().map(|s| s.to_string()));
+            a.push(url.clone());
         } else {
-            ["-rw_timeout", RW_TIMEOUT_US]
-        };
-        a.extend(opts.iter().chain(&["-i"]).map(|s| s.to_string()));
-        a.push(url.clone());
+            a.extend(input_args(url, headers));
+        }
     }
     a.extend(
         [
@@ -103,6 +91,32 @@ pub fn pipeline_args(r: &Resolved, dir: &Path, start_secs: Option<f64>) -> Vec<S
             .iter()
             .map(|s| s.to_string()),
     );
+    a
+}
+
+/// One input: the headers from yt-dlp and the timeout for an address on the web, neither for a
+/// file of the device (a stored video, [`super::store`]): a local input does not know these
+/// options.
+pub fn input_args(url: &str, headers: &[(String, String)]) -> Vec<String> {
+    let mut a = Vec::new();
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let mut extra = String::new();
+        for (k, v) in headers {
+            if k.eq_ignore_ascii_case("user-agent") {
+                a.push("-user_agent".into());
+                a.push(v.clone());
+            } else {
+                extra.push_str(&format!("{k}: {v}\r\n"));
+            }
+        }
+        if !extra.is_empty() {
+            a.push("-headers".into());
+            a.push(extra);
+        }
+        a.extend(["-rw_timeout".to_string(), RW_TIMEOUT_US.to_string()]);
+    }
+    a.push("-i".into());
+    a.push(url.to_owned());
     a
 }
 

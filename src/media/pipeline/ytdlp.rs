@@ -66,6 +66,57 @@ pub fn parse_meta(stdout: &str) -> Option<Meta> {
     })
 }
 
+/// Most videos taken from one playlist.
+const LIST_MAX: &str = "200";
+
+/// yt-dlp arguments that name the videos of a playlist (id, live?, title; one quick question,
+/// nothing is downloaded).
+pub fn list_args(url: &str) -> Vec<String> {
+    [
+        "--no-warnings",
+        "--flat-playlist",
+        "--playlist-end",
+        LIST_MAX,
+        "--socket-timeout",
+        "30",
+        "--print",
+        "%(id)s\t%(live_status)s\t%(title)s",
+        "--",
+        url,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Every valid line `id\tlive_status\ttitle`, in the order of the playlist. Entries without a
+/// name (deleted or private videos) are left out.
+pub fn parse_list(stdout: &str) -> Vec<Meta> {
+    let entry = |line: &str| {
+        let mut it = line.splitn(3, '\t');
+        let (id, live, title) = (it.next()?.trim(), it.next()?.trim(), it.next()?.trim());
+        crate::db::YtId::parse(id).ok()?;
+        let named =
+            !title.is_empty() && !matches!(title, "NA" | "[Deleted video]" | "[Private video]");
+        named.then(|| Meta {
+            id: id.to_string(),
+            title: title.to_string(),
+            is_live: matches!(live, "is_live" | "is_upcoming"),
+        })
+    };
+    stdout.lines().filter_map(entry).collect()
+}
+
+/// The videos of a playlist. Counts as a download for the gate: while YouTube refuses the device
+/// it is not asked.
+pub async fn fetch_list(tools: &Tools, url: &str) -> Result<Vec<Meta>, String> {
+    let opts = RunOpts::new(RESOLVE_TIMEOUT).max_output(4 << 20);
+    let out = run_gated(tools, Purpose::Download, list_args(url), opts)
+        .await
+        .map_err(|e| own_words(&e).to_string())?;
+    Ok(parse_list(&String::from_utf8_lossy(&out.stdout)))
+}
+
 /// Starts yt-dlp through the gate and reports the result to it (a bot check outside live TV
 /// closes the gate, a success opens it again). Refused = no process.
 async fn run_gated(
@@ -245,8 +296,18 @@ pub fn refresh_deadline(r: &Resolved, margin_secs: i64) -> Option<i64> {
 
 /// Stream URLs via yt-dlp (live TV cap; the YouTube block never applies here).
 pub(super) async fn resolve(tools: &Tools, url: &str) -> Result<Resolved, String> {
+    resolve_as(tools, Purpose::LiveTv, url).await
+}
+
+/// Stream URLs for `purpose`: a video fetched for later ([`super::store`]) is a download, which
+/// waits while YouTube refuses the device.
+pub(super) async fn resolve_as(
+    tools: &Tools,
+    purpose: Purpose,
+    url: &str,
+) -> Result<Resolved, String> {
     let opts = RunOpts::new(RESOLVE_TIMEOUT).max_output(16 << 20);
-    let out = run_gated(tools, Purpose::LiveTv, resolve_args(url), opts).await?;
+    let out = run_gated(tools, purpose, resolve_args(url), opts).await?;
     parse_resolved(&String::from_utf8_lossy(&out.stdout))
         .ok_or_else(|| "yt-dlp returned no suitable formats".to_string())
 }

@@ -849,10 +849,11 @@ mod tests {
         }
         assert!(matches!(p.fetching(), Err(AppError::Conflict(_))));
         p.wake_fetchers();
-        // Of the built-in plugins one fetches, Snapcast brings the output and live TV a feed.
+        // Of the built-in plugins one fetches, Snapcast brings the output, and live TV and
+        // YouTube (the sound of a tab of the browser) a feed each.
         let built_in = Plugins::new(all(), &db, &crate::test_support::tools());
         let prefixes: Vec<_> = built_in.feeds().iter().map(|(prefix, _)| *prefix).collect();
-        assert_eq!(prefixes, ["livetv:"]);
+        assert_eq!(prefixes, ["livetv:", "tab:"]);
         assert!(built_in.output().is_some());
         assert!(built_in.fetching().is_ok());
         let video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";

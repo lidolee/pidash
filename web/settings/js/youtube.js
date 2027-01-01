@@ -1,8 +1,11 @@
-/* youtube.js – the "YouTube" tab of the player: search for a video and play it on the wall displays,
-   pause, skip and stop it (src/plugins/youtube/watch.rs). The displays play the video themselves in
-   YouTube's own player; this is only the search and the remote control.
+/* youtube.js – the "YouTube" tab of the player: search for a video and play it.
+   A hit plays through PiDash itself (Live TV, src/plugins/livetv): sound on the speakers, picture on
+   the displays, and the video is kept on the device. A pasted address of a playlist adds all its
+   videos there. A pasted address of one video plays in YouTube's own player on the displays
+   (src/plugins/youtube/watch.rs), for which this tab is the remote control.
    Every search asks yt-dlp on the device and counts towards YouTube's bot detection: so only with
-   Enter or the button, never while typing. */
+   Enter or the button, never while typing. A pasted address of a video needs no search at all and
+   plays at once, also while YouTube refuses the searches of the device. */
 import { T } from "./i18n.js";
 import { $, esc } from "./dom.js";
 import { api } from "./api.js";
@@ -11,6 +14,7 @@ import { setListHtml } from "./limit.js";
 import { SVG_PLAY, SVG_PAUSE, STOP_SVG, EQ_HTML, LI, rowIcon } from "./icons.js";
 
 const WATCH = "/api/v1/youtube/watch";
+const TV = "/api/v1/livetv";
 const SKIP_S = 30;
 
 let view = null;                 // what the device says is open
@@ -63,7 +67,8 @@ function hitRow(h){
 function hits(){
   const note = text => '<div class="tracks__empty">'+esc(text)+'</div>';
   if (found.busy) return note(T.searching);
-  if (found.error) return '<div class="tracks__empty err">'+esc(T.searchFailed(found.error))+'</div>';
+  if (found.note) return note(found.note);
+  if (found.error) return '<div class="tracks__empty err">'+esc(T.searchFailed(found.error))+'</div>'+note(T.youtube.paste);
   if (!found.hits) return note(T.youtube.hint);
   return found.hits.length ? found.hits.map(hitRow).join("") : note(T.searchNone);
 }
@@ -84,8 +89,41 @@ export async function loadYoutube(){
   renderYoutube();
 }
 
+/** The video a pasted address names, or "". Only addresses: a word of eleven letters is a search. */
+function videoId(text){
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(text) ? text : "https://" + text); } catch { return ""; }
+  const host = u.hostname.replace(/^(www|m|music)\./, ""), parts = u.pathname.split("/");
+  const id = host === "youtu.be" ? parts[1]
+    : host !== "youtube.com" && host !== "youtube-nocookie.com" ? ""
+    : parts[1] === "watch" ? u.searchParams.get("v")
+    : ["shorts", "embed", "live", "v"].includes(parts[1]) ? parts[2] : "";
+  return /^[A-Za-z0-9_-]{11}$/.test(id || "") ? id : "";
+}
+
+/** The address of a playlist (and of no single video), or "". */
+function playlistUrl(text){
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(text) ? text : "https://" + text); } catch { return ""; }
+  const host = u.hostname.replace(/^(www|m|music)\./, "");
+  return host === "youtube.com" && u.searchParams.get("list") ? "https://www.youtube.com/playlist?list=" + encodeURIComponent(u.searchParams.get("list")) : "";
+}
+/** Adds every video of a playlist to Live TV; the device fetches them one after the other. */
+async function addList(url){
+  const mine = ++seq;
+  found = { q: "", busy: true, hits: null, error: "" }; renderYoutube();
+  const r = await api.mutate(T.what.youtube, "POST", TV + "/list", { url });
+  if (mine !== seq) return;
+  const n = r.ok && r.data ? r.data.added : 0;
+  found = { q: "", busy: false, hits: null, error: "", note: !r.ok ? "" : n ? T.youtube.added(n) : T.youtube.addedNone };
+  renderYoutube();
+}
+
 async function search(){
   const q = $("yt-search").value.trim();
+  const id = videoId(q), all = id ? "" : playlistUrl(q);
+  if (id){ $("yt-search").value = ""; return play(id); }
+  if (all){ $("yt-search").value = ""; return addList(all); }
   if (!q || (found.q === q && (found.busy || found.hits))) return;
   const mine = ++seq;
   found = { q, busy: true, hits: null, error: "" }; renderYoutube();
@@ -108,8 +146,10 @@ function command(cmd){
   return send("control", { action: "seek", pos });
 }
 function play(id){
-  const h = (found.hits || []).find(x => x.yt_id === id) || {};
-  return send("play", { id, title: h.title || "", duration: h.duration ?? null });
+  const h = (found.hits || []).find(x => x.yt_id === id);
+  // A hit has a name: PiDash plays it itself and keeps it. A bare address plays in YouTube's player.
+  if (h) return api.mutate(T.what.youtube, "POST", TV, { url: "https://www.youtube.com/watch?v=" + id, title: h.title, play: true });
+  return send("play", { id, title: "", duration: null });
 }
 
 export function initYoutube(){

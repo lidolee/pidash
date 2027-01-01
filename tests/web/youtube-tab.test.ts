@@ -59,10 +59,12 @@ Deno.test("YouTube tab: nothing is searched while typing, only when asked", asyn
   eq(asked.filter((u) => u.includes("search")).length, 1, "the same words are not asked twice");
 });
 
-Deno.test("YouTube tab: a hit plays on the displays, and the card is their remote control", async () => {
+Deno.test("YouTube tab: a hit plays through PiDash itself, and the card is the remote control of the displays", async () => {
   view = playing;
   await click("#yt-hits [data-ytw-play]");
-  eq(sent.splice(0), [[WATCH + "/play", { id: hit.yt_id, title: "Late jazz", duration: 60 }]]);
+  eq(sent.splice(0), [["/api/v1/livetv", { url: "https://www.youtube.com/watch?v=" + hit.yt_id, title: "Late jazz", play: true }]]);
+  // PiDash plays it itself (Live TV). The card below is the remote control of YouTube's own player.
+  await loadYoutube();
   eq([text("#yt-watch .trk__title"), text("#yt-watch .trk__meta")], ["Late jazz", "On 2 displays"]);
   eq($("#yt-hits .trk").classList.contains("on"), true, "the hit that plays is marked");
   // 20 s at the start, 5 s ago: now at 25 s.
@@ -92,4 +94,31 @@ Deno.test("YouTube tab: it says when no display is open or the video does not pl
   await click('#yt-watch [data-ytw="close"]');
   eq(sent.splice(0), [[WATCH + "/close", {}]]);
   eq([text("#yt-watch .trk__meta"), $("#yt-watch [data-ytw]")], ["Nothing is playing", null]);
+});
+
+Deno.test("YouTube tab: a pasted address of a video plays at once, without a search", async () => {
+  const ID = "aqz-KE-bpKQ";
+  const field = doc.getElementById("yt-search")!;
+  const submit = async (text: string) => {
+    field.value = text;
+    doc.getElementById("yt-search-form")!.fire("submit");
+    await settle();
+    return sent.splice(0);
+  };
+  const searches = () => asked.filter((u) => u.includes("search")).length;
+  const before = searches();
+  view = playing;
+  for (const a of [" https://www.youtube.com/watch?v=" + ID + "&t=5 ", "youtu.be/" + ID + "?si=x", "https://m.youtube.com/shorts/" + ID,
+    "https://www.youtube.com/embed/" + ID, "https://music.youtube.com/watch?v=" + ID, "https://www.youtube.com/live/" + ID]) {
+    eq(await submit(a), [[WATCH + "/play", { id: ID, title: "", duration: null }]], a);
+    eq(field.value, "", "the field is empty again");
+  }
+  // The address of a playlist adds all its videos; with a video in it, that video plays.
+  eq(await submit("https://www.youtube.com/playlist?list=PL1&si=x"), [["/api/v1/livetv/list", { url: "https://www.youtube.com/playlist?list=PL1" }]]);
+  eq(text("#yt-hits"), "All videos of this playlist are already there.");
+  eq(searches(), before, "nothing was searched");
+  // A word of eleven letters, a bare id, another site, a channel: these are searches.
+  const words = ["programming", ID, "https://example.com/watch?v=" + ID, "https://www.youtube.com/@channel", "youtu.be/short"];
+  for (const a of words) eq(await submit(a), [], a);
+  eq(searches(), before + words.length);
 });

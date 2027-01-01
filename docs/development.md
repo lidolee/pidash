@@ -103,7 +103,7 @@ CI (`.github/workflows/ci.yml`) runs them as marked above, plus shellcheck, acti
 
 | Folder | Purpose |
 |---|---|
-| `extensions/youtube/` | Sends the current YouTube video to a playlist |
+| `extensions/youtube/` | Sends the current YouTube video to a playlist, or plays the sound of its tab on the speakers |
 | `extensions/sunrise-tv/` | Shows Sunrise TV on the wall displays |
 
 PiDash delivers the Sunrise TV extension in packed form. After a change, raise `version` in its `manifest.json` and run

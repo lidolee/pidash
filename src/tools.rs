@@ -23,9 +23,21 @@ pub struct Tools {
     ytdlp: PathBuf,
     ffmpeg_dir: Option<PathBuf>,
     curl: PathBuf,
+    /// Node.js for yt-dlp, if the device has it ([`NODE`]).
+    node: Option<PathBuf>,
     /// Gate in front of every yt-dlp start: in production the process-wide [`YtGate::global`],
     /// in tests one per instance.
     gate: Arc<YtGate>,
+}
+
+/// Where the system's Node.js is. yt-dlp needs a JavaScript runtime for YouTube and looks only
+/// for deno by itself; without one it warns that formats may be missing (measured on the device
+/// with yt-dlp 2026.10.26: "JS runtimes: none", with this option "node-22.24.0").
+const NODE: &str = "/usr/bin/node";
+
+/// The value of yt-dlp's `--js-runtimes` for Node.js at `node`.
+fn js_runtime(node: &std::path::Path) -> String {
+    format!("node:{}", node.display())
 }
 
 /// Process-wide gate; tests get one per `Tools`, otherwise a test with a fake bot check would
@@ -45,6 +57,7 @@ impl Default for Tools {
             ytdlp: PathBuf::from("yt-dlp"),
             ffmpeg_dir: None,
             curl: PathBuf::from("curl"),
+            node: None,
             gate: process_gate(),
         }
     }
@@ -60,6 +73,7 @@ impl Tools {
             ytdlp: env.ytdlp().into(),
             ffmpeg_dir: env.ffmpeg_dir(),
             curl: PathBuf::from("curl"),
+            node: Some(PathBuf::from(NODE)).filter(|node| node.is_file()),
             gate: process_gate(),
         }
     }
@@ -70,6 +84,9 @@ impl Tools {
         let mut c = Command::new(&self.ytdlp);
         if let Some(dir) = &self.ffmpeg_dir {
             c.arg("--ffmpeg-location").arg(dir);
+        }
+        if let Some(node) = &self.node {
+            c.arg("--js-runtimes").arg(js_runtime(node));
         }
         c
     }
@@ -139,6 +156,7 @@ impl Tools {
             ytdlp,
             ffmpeg_dir: Some(ffmpeg_dir),
             curl,
+            node: None,
             gate: Arc::new(YtGate::new()),
         }
     }
@@ -182,6 +200,10 @@ mod tests {
             .position(|a| a == "--ffmpeg-location")
             .expect("--ffmpeg-location is missing");
         assert_eq!(args[pos + 1], "/usr/libexec/pidash");
+        // Node.js only where the device has it, and then by its path.
+        let has = args.iter().any(|a| a == "--js-runtimes");
+        assert_eq!(has, std::path::Path::new(NODE).is_file());
+        assert_eq!(js_runtime(std::path::Path::new(NODE)), "node:/usr/bin/node");
         assert_eq!(t.ffprobe(), PathBuf::from("/usr/libexec/pidash/ffprobe"));
     }
 

@@ -113,7 +113,7 @@ fn wall_displays_are_counted_while_they_ask() {
 }
 
 /// An app whose only plugin is YouTube; no announcement is near, whenever the test runs.
-fn app(dir: &std::path::Path) -> TestApp {
+pub(in crate::plugins::youtube) fn app(dir: &std::path::Path) -> TestApp {
     let ytdlp = dir.join("yt-dlp");
     write_script(&ytdlp, "#!/bin/sh\nexit 1\n");
     let tools = Tools::for_test(ytdlp, dir.to_path_buf());
@@ -179,7 +179,12 @@ async fn a_video_opens_on_the_displays_is_controlled_and_closes_at_its_end() {
     );
     assert_eq!(post(&app, "control", json!({"action": "pause"})).await, 204);
     let v = view(&app).await;
-    assert_eq!((&v["paused"], &v["pos"]), (&json!(true), &json!(30.0)));
+    // Between the two commands the video ran on for a moment.
+    let pos = v["pos"].as_f64().unwrap();
+    assert!(
+        v["paused"] == json!(true) && (30.0..31.0).contains(&pos),
+        "{v}"
+    );
 
     // A display could not play it: everyone learns why.
     let rev = v["rev"].as_u64().unwrap();

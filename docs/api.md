@@ -256,9 +256,10 @@ How downloads work: [media-library.md](media-library.md).
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/v1/livetv` | Saved channels `[{"id","title","url","is_live","station","poster"}]`; `poster`: a preview picture is stored |
+| `GET /api/v1/livetv` | Saved channels `[{"id","title","url","is_live","station","poster","stored"}]`; `poster`: a preview picture is stored; `stored`: the video is on the disk and plays without YouTube |
 | `GET /api/v1/livetv/stations` | Built-in list `[{"id","title","group"}]` |
-| `POST /api/v1/livetv` | `{"station"}` from the list or `{"url"}` of a YouTube video → 201; 409 if already added |
+| `POST /api/v1/livetv` | `{"station"}` from the list or `{"url"}` of a YouTube video → 201; 409 if already added. With `"title"` YouTube is not asked for the name (the video then counts as not live). With `"play": true` it plays at once, and a video that was already added answers 200 |
+| `POST /api/v1/livetv/list` | `{"url"}` of a YouTube playlist: adds its videos (at most 200) → `{"added","found"}`. They are fetched to the disk one after the other |
 | `DELETE /api/v1/livetv/{id}` | Removes it |
 | `POST /api/v1/livetv/{id}/play` | Shows it on the screens |
 | `POST /api/v1/livetv/stop` | Stops and selects the previous source, paused |
@@ -383,6 +384,22 @@ again afterwards. A video whose owner does not allow embedding cannot be played 
 | `POST /api/v1/youtube/watch/control` | `{"action":"pause"}`, `{"action":"resume"}` or `{"action":"seek","pos":seconds}` → 204; 409 while no video is open |
 | `POST /api/v1/youtube/watch/close` | Closes the player on all screens → 204 |
 | `POST /api/v1/youtube/watch/report` | `{"rev","ended"?,"error"?}`: a screen says that the video ended or could not be played |
+
+### The sound of a YouTube tab
+
+The browser extension in `extensions/youtube/` can send the sound of a YouTube tab as it plays there, in the browser and
+with the account of its owner. PiDash plays it like a radio station, on every speaker, and fetches nothing from YouTube
+for it. Nothing is stored. One tab at a time; the source is called `tab:<video id>`. The wall displays show the picture
+to it in YouTube's embedded player, silent (`"silent": true` in `GET /api/v1/youtube/watch`); a video that may not be
+embedded plays without its picture.
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/v1/youtube/tab` | `{"session","id","title"}`; `session` is `null` while no browser sends |
+| `POST /api/v1/youtube/tab` | `{"id","title"?}` → `{"session"}`: the speakers play what this browser sends from now on. The same again with another video keeps the sound running |
+| `POST /api/v1/youtube/tab/audio?session=` | Body: sound as signed 16 bit, little endian, 48 kHz, stereo, at most 1 MiB → 204. 409: the session is over, because it was stopped, another source was chosen or nothing arrived for 10 seconds |
+| `POST /api/v1/youtube/tab/position` | `{"session","pos","paused"?}`: where the video in the tab is, in seconds → 204. The wall displays show its picture there, silent and held back by the time the sound needs to the speakers; 409 as above |
+| `POST /api/v1/youtube/tab/stop` | Ends it → 204; what played before returns, paused |
 
 ### Sunrise TV
 

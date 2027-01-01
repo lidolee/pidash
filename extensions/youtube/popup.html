@@ -56,13 +56,23 @@
     color:var(--fg); background:var(--field); border:1px solid var(--field-line);
     border-radius:7px; cursor:pointer; }
 
-  #sendBtn{
-    width:100%; margin-top:26px; padding:13px; font-size:14px; font-weight:600;
-    color:var(--btn-fg); background:var(--btn); border:none; border-radius:8px;
+  [hidden]{ display:none !important; }
+  .main{
+    width:100%; padding:13px; font-size:14px; font-weight:600;
+    color:var(--btn-fg); background:var(--btn); border:1px solid var(--btn); border-radius:8px;
     cursor:pointer; transition:opacity .15s ease;
   }
-  #sendBtn:hover{ opacity:.88; }
-  #sendBtn:disabled{ opacity:.4; cursor:default; }
+  .main:hover{ opacity:.88; }
+  .main:disabled{ opacity:.4; cursor:default; }
+  #playBtn{ margin-top:16px; }
+  /* Second to "Play on the speakers now": same size, outlined. */
+  #sendBtn{ margin-top:26px; color:var(--fg); background:var(--field); border-color:var(--field-line); }
+  #sendBtn:focus-visible,#playBtn:focus-visible,#stopBtn:focus-visible{ outline:2px solid var(--fg); outline-offset:2px; }
+
+  #relay{ padding-bottom:18px; border-bottom:1px solid var(--line); }
+  #relay .row{ display:flex; align-items:center; gap:12px; }
+  #relay .vid{ flex:1; min-width:0; }
+  #stopBtn{ width:auto; padding:9px 16px; }
 
   #status{ margin-top:15px; font-size:13px; min-height:18px; }
   .ok{ color:var(--ok); } .err{ color:var(--accent); }
@@ -85,8 +95,17 @@
       <span class="eyebrow">Audio</span>
     </header>
 
+    <div id="relay" hidden>
+      <div class="lead" data-t="relayOn"></div>
+      <div class="row">
+        <div class="vid" id="relayTitle"></div>
+        <button class="main" id="stopBtn" type="button" data-t="relayStop"></button>
+      </div>
+    </div>
+
     <div class="lead" data-t="nowOnYouTube"></div>
     <div class="vid" id="vid">…</div>
+    <button class="main" id="playBtn" type="button" data-t="play" hidden></button>
 
     <label for="group" data-t="list"></label>
     <select id="group"></select>
@@ -99,11 +118,12 @@
       </div>
     </div>
 
-    <button id="sendBtn" type="button" data-t="send" disabled></button>
+    <button class="main" id="sendBtn" type="button" data-t="send" disabled></button>
     <div id="status" role="status" aria-live="polite"></div>
   </div>
   <script src="i18n.js"></script>
   <script src="host.js"></script>
+  <script src="video.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -106,6 +106,10 @@ Deno.test("local ambient: not offered without a music file", async () => {
   eq(shown(true), [true, true, "Local ambient"]);
 });
 
+Deno.test("source name: the sound of a browser tab is called YouTube, never by its id", () => {
+  eq([srcName("tab:aqz-KE-bpKQ"), srcName("radio:none")], ["YouTube", "Radio"]);
+});
+
 Deno.test("css: the hiding rule is the one this test assumes", async () => {
   const css = await Deno.readTextFile(new URL("../../web/settings/settings.css", import.meta.url));
   if (!css.includes(".is-limited .is-over:not(.trk--playing,.on){display:none}")) throw new Error("rule missing");

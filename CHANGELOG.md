@@ -3,6 +3,44 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.20.0
+
+### Added
+
+- **The sound of a YouTube tab on the speakers.** The browser extension (`extensions/youtube/`, version 1.2.0) has a new
+  button "Play on the speakers now". The video keeps playing in your browser, with your own account, and the extension
+  sends its sound to PiDash as it plays: it comes out of every speaker, like a radio station. PiDash fetches nothing from
+  YouTube for it, so a "bot check" of YouTube does not stop it, and nothing is stored on the device. The wall displays
+  show the picture to it, silent and in step with the speakers; a video whose owner does not allow embedding plays
+  without its picture.
+- What to know: the computer and the tab must stay open while it plays, and the tab itself is silent meanwhile. One tab
+  at a time. It ends when you stop it, choose another source in PiDash or close the tab.
+- **Videos from YouTube are kept on the device.** A saved video of Live TV that is not a live stream is fetched to the
+  disk, and from then on it plays from there: at once, without asking YouTube, also while YouTube refuses the device
+  ("bot check") or the internet is down. PiDash fetches the saved videos one after the other in the background; when
+  YouTube refuses, it waits and tries again by itself. A video that is played before it was fetched is copied while it
+  plays. The list says which videos are on the device.
+- **A hit of the search on the "YouTube" tab plays through PiDash itself**: picture on the wall displays, sound on the
+  speakers, and the video is added to Live TV and kept. The link to a playlist, pasted into the search field, adds all
+  its videos (at most 200). A pasted link to one video still plays in YouTube's own player on the displays.
+- A video nobody played for half a year is removed from the disk (it stays in the list and is fetched again when it is
+  played). Removing a video from the list removes its file. The files are in the folder `videos` of the media folder.
+- `POST /api/v1/livetv` takes `title` (then YouTube is not asked for the name) and `play`; new `POST /api/v1/livetv/list`
+  for a playlist; the list has `stored`.
+
+### Changed
+
+- yt-dlp 2026.12.12 (was 2026.10.26), and PiDash hands it the Node.js of the system as its JavaScript runtime. Without
+  one yt-dlp warned that formats from YouTube may be missing.
+
+## 0.19.1
+
+### Added
+
+- **A pasted YouTube link plays at once.** Paste the address of a video into the field of the tab "YouTube" and it plays
+  on the wall displays without any search. This also works while YouTube refuses the searches of the device for some
+  hours ("bot check"); the tab says so next to that error.
+
 ## 0.19.0
 
 ### Added

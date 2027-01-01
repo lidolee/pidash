@@ -29,6 +29,7 @@ GET /api/v1/sunrise: owner, API key, screen
 GET /api/v1/sunrise/channels: owner, API key
 GET /api/v1/sunrise/programme: owner, API key
 GET /api/v1/youtube/search: owner, API key
+GET /api/v1/youtube/tab: owner, API key
 GET /api/v1/youtube/watch: owner, API key, screen
 GET /api/weather: owner, API key, screen
 GET /livetv/hls/{file}: owner, API key, screen
@@ -49,6 +50,7 @@ POST /api/v1/devices/sunrise: owner
 POST /api/v1/displays/search: owner, API key
 POST /api/v1/displays/{id}: owner, API key
 POST /api/v1/livetv: owner, API key
+POST /api/v1/livetv/list: owner, API key
 POST /api/v1/livetv/stop: owner, API key
 POST /api/v1/livetv/trim: owner, API key
 POST /api/v1/livetv/{id}/play: owner, API key
@@ -64,6 +66,10 @@ POST /api/v1/sunrise/failed: owner, API key, screen
 POST /api/v1/sunrise/open: owner, API key
 POST /api/v1/sunrise/play: owner, API key
 POST /api/v1/sunrise/state: owner, API key, screen
+POST /api/v1/youtube/tab: owner, API key
+POST /api/v1/youtube/tab/audio: owner, API key
+POST /api/v1/youtube/tab/position: owner, API key
+POST /api/v1/youtube/tab/stop: owner, API key
 POST /api/v1/youtube/watch/close: owner, API key
 POST /api/v1/youtube/watch/control: owner, API key
 POST /api/v1/youtube/watch/play: owner, API key

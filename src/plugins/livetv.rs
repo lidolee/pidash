@@ -9,6 +9,7 @@
 
 mod api;
 mod epg;
+mod keep;
 mod poster;
 mod station;
 mod view;
@@ -29,6 +30,7 @@ use super::{Backup, Plugin, Task};
 use crate::db::{self, DbResult};
 use crate::error::AppError;
 use crate::media::feed::Feed;
+use crate::media::pipeline::store::Store;
 use crate::media::pipeline::{hls_file, Alongside, Pipeline, Timing, Want, PLAYLIST};
 use crate::media::MediaSource;
 use crate::now_playing::{self, Part};
@@ -37,6 +39,8 @@ use crate::{playback, AppState};
 
 /// Prefix of the ambient source: `livetv:<YouTube video id>`.
 const SOURCE_PREFIX: &str = "livetv:";
+/// Where normal videos are kept, in the media folder.
+const VIDEOS_DIR: &str = "videos";
 
 /// Public path under which the playlist is served.
 const HLS_ROUTE: &str = "/livetv/hls";
@@ -75,6 +79,8 @@ pub(crate) struct Tv {
     pipeline: Arc<Pipeline>,
     feed: Arc<Feed>,
     extras: Arc<Extras>,
+    /// Wakes [`keep::run`].
+    keep_wake: tokio::sync::Notify,
 }
 
 impl std::ops::Deref for Tv {
@@ -95,12 +101,25 @@ impl LiveTv {
         }
         let dir = crate::env_config::global().livetv_dir();
         // Without the audio engine (dev build) the sound is discarded; the video still plays.
-        Self::new(dir, Tools::from_env(), cfg!(feature = "audio"))
+        let videos = crate::audio::media_dir().join(VIDEOS_DIR);
+        Self::keeping(dir, Tools::from_env(), cfg!(feature = "audio"), videos)
+    }
+
+    /// Like [`LiveTv::new`], and normal videos are kept in `videos` and play from there.
+    pub(crate) fn keeping(
+        dir: PathBuf,
+        tools: Tools,
+        pcm_to_engine: bool,
+        videos: PathBuf,
+    ) -> Self {
+        let store = Arc::new(Store::new(videos));
+        let tv = Arc::new(Tv::new(dir, tools, pcm_to_engine, Some(store)));
+        Self { tv }
     }
 
     /// `pcm_to_engine`: the sound goes to the engine instead of being discarded.
     pub(crate) fn new(dir: PathBuf, tools: Tools, pcm_to_engine: bool) -> Self {
-        let tv = Arc::new(Tv::new(dir, tools, pcm_to_engine));
+        let tv = Arc::new(Tv::new(dir, tools, pcm_to_engine, None));
         Self { tv }
     }
 
@@ -122,12 +141,14 @@ impl Plugin for LiveTv {
     }
 
     fn tasks(self: Arc<Self>, state: &Arc<AppState>) -> Vec<Task> {
-        let (state, watching) = (self.with(state), self.with(state));
+        let (keeping, watching) = (self.with(state), self.with(state));
+        let state = self.with(state);
         vec![
             // Keeps the yt-dlp/ffmpeg pipeline running exactly while the active source is a
             // live TV source.
             Task::new("livetv", move || {
                 let (wanting, ending) = (state.clone(), state.clone());
+                state.tv.pipeline.sweep_store();
                 state.tv.pipeline.clone().run(
                     move || want(&wanting),
                     // A normal video has ended: same as POST /livetv/stop.
@@ -139,6 +160,7 @@ impl Plugin for LiveTv {
                 )
             }),
             Task::new("livetv-now", move || watch::run(watching.clone())),
+            Task::new("livetv-keep", move || keep::run(keeping.clone())),
         ]
     }
 
@@ -288,7 +310,7 @@ fn poster_dir_for(hls: &Path) -> PathBuf {
 }
 
 impl Tv {
-    fn new(dir: PathBuf, tools: Tools, pcm_to_engine: bool) -> Self {
+    fn new(dir: PathBuf, tools: Tools, pcm_to_engine: bool, store: Option<Arc<Store>>) -> Self {
         let feed = Arc::new(Feed::new());
         let extras = Arc::new(Extras {
             tools: tools.clone(),
@@ -297,8 +319,13 @@ impl Tv {
             epg: Mutex::default(),
         });
         let tv = Pipeline::new(feed.clone(), dir, tools, pcm_to_engine, Timing::default());
+        let tv = match store {
+            Some(store) => tv.keeping(store),
+            None => tv,
+        };
         Self {
             pipeline: Arc::new(tv.with(Arc::new(Beside(extras.clone())))),
+            keep_wake: tokio::sync::Notify::new(),
             feed,
             extras,
         }
@@ -307,6 +334,11 @@ impl Tv {
     /// Directory of the preview images.
     fn poster_dir(&self) -> &Path {
         &self.extras.poster_dir
+    }
+
+    /// A video was added: the worker that fetches videos to the disk looks at once.
+    fn keep_soon(&self) {
+        self.keep_wake.notify_one();
     }
 
     /// Fetches the YouTube preview image in the background if there is none (or only an old

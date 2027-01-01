@@ -31,6 +31,7 @@ mod direct;
 mod ffmpeg;
 mod hls;
 mod running;
+pub mod store;
 mod supervisor;
 mod sync;
 #[cfg(test)]
@@ -51,7 +52,7 @@ use self::ytdlp::{resolve, Resolved};
 use super::feed::Feed;
 
 pub use self::hls::{hls_file, normalize_playlist, HlsFile};
-pub use self::ytdlp::fetch_meta;
+pub use self::ytdlp::{fetch_list, fetch_meta};
 
 /// Name of the playlist in the HLS directory.
 pub const PLAYLIST: &str = "live.m3u8";
@@ -151,6 +152,17 @@ pub struct Status {
     pub cached: bool,
 }
 
+/// What [`Pipeline::fetch_for_later`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Later {
+    /// The copy is running.
+    Started,
+    /// Nothing to do now: no store, another copy is running, or the video is there already.
+    Nothing,
+    /// It is a live stream: never kept.
+    Live,
+}
+
 /// One pipeline: configuration + state; [`Pipeline::run`] is the supervisor.
 pub struct Pipeline {
     tools: RwLock<Tools>,
@@ -170,6 +182,8 @@ pub struct Pipeline {
     alongside: Arc<dyn Alongside>,
     /// Wakes the supervisor immediately (play/stop) instead of on the next tick.
     wake: tokio::sync::Notify,
+    /// Where normal videos are kept, if they are ([`store`]).
+    store: Option<Arc<store::Store>>,
 }
 
 impl Pipeline {
@@ -192,6 +206,72 @@ impl Pipeline {
             dir,
             alongside: Arc::new(()),
             wake: tokio::sync::Notify::new(),
+            store: None,
+        }
+    }
+
+    /// Keeps normal videos in `store` and plays them from there.
+    pub fn keeping(mut self, store: Arc<store::Store>) -> Self {
+        self.store = Some(store);
+        self
+    }
+
+    /// Is the video `id` on the disk (it plays without YouTube)?
+    pub fn has_stored(&self, id: &str) -> bool {
+        self.store.as_ref().is_some_and(|s| s.has(id))
+    }
+
+    /// The owner removed the video `id`: its file goes as well.
+    pub fn forget(&self, id: &str) {
+        if let Some(store) = &self.store {
+            store.forget(id);
+        }
+        self.cache.lock().invalidate(id);
+    }
+
+    /// Fetches the video `id` for later, without playing it: asks YouTube for its streams (as a
+    /// download: not while YouTube refuses the device) and starts the copy. One at a time.
+    pub async fn fetch_for_later(&self, id: &str, url: &str) -> Result<Later, String> {
+        let Some(store) = self.store.as_ref().filter(|s| !s.busy() && !s.has(id)) else {
+            return Ok(Later::Nothing);
+        };
+        let now = chrono::Utc::now().timestamp();
+        let known = self.cache.lock().get(id, now);
+        let r = match known {
+            Some(r) => r,
+            None => {
+                let purpose = crate::tools::Purpose::Download;
+                let r = ytdlp::resolve_as(&self.tools(), purpose, url).await?;
+                self.remember(id, r.clone());
+                r
+            }
+        };
+        if r.is_live {
+            return Ok(Later::Live);
+        }
+        let started = store.keep(self.tools().ffmpeg(), id, &r);
+        Ok(if started {
+            Later::Started
+        } else {
+            Later::Nothing
+        })
+    }
+
+    /// Is a video being copied to the disk right now?
+    pub fn storing(&self) -> bool {
+        self.store.as_ref().is_some_and(|s| s.busy())
+    }
+
+    /// Removes the kept videos that nobody played for half a year.
+    pub fn sweep_store(&self) {
+        if let Some(store) = &self.store {
+            let gone = store.sweep(std::time::SystemTime::now(), store::KEEP);
+            if gone > 0 {
+                tracing::info!(
+                    gone,
+                    "video store: removed what nobody played for half a year"
+                );
+            }
         }
     }
 
@@ -271,12 +351,20 @@ impl Pipeline {
             let curl = self.tools.read().curl().to_path_buf();
             return Ok((direct::resolve(&curl, url, &self.dir).await?, false));
         }
+        // A video kept on the device needs neither YouTube nor the network.
+        if let Some(r) = self.store.as_ref().and_then(|s| s.stored(id)) {
+            return Ok((r, true));
+        }
         let now = chrono::Utc::now().timestamp();
         if let Some(r) = self.cache.lock().get(id, now) {
             return Ok((r, true));
         }
         let r = resolve(&self.tools(), url).await?;
         self.remember(id, r.clone());
+        if let Some(store) = &self.store {
+            self.sweep_store();
+            store.keep(self.tools().ffmpeg(), id, &r);
+        }
         Ok((r, false))
     }
 

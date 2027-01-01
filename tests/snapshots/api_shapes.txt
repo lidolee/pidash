@@ -258,6 +258,7 @@ GET /api/v1/livetv -> 200
     is_live: bool
     poster: bool
     station: bool
+    stored: bool
     title: string
     url: string
 
