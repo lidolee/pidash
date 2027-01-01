@@ -4,6 +4,7 @@
      'playlists'  – playlists, radio stars or Live TV have changed
      'download'   – progress of a video (see downloads.js)
      'sunrise'    – Sunrise TV opened or closed
+     'youtube'    – a video from YouTube opened or closed on the screens
      'appearance' – color and fonts, also right after connecting
    The server also sends volume and nowplaying right after connecting, so no polling is needed;
    only without a connection it polls every 5 s.
@@ -70,6 +71,7 @@ function connect(){
   listen("playlists", reload);
   listen("download", json(lists.download));
   listen("sunrise", loadSunrise);
+  listen("youtube", () => lists.youtube());
   listen("appearance", json(d => { useFont(d.app); useAccent(d.accent); dispatchEvent(new CustomEvent("pidash:appearance", { detail: d })); }));
   listen("ping", () => {});
   // After an abort the browser reconnects by itself; if it gives up (CLOSED), we do.

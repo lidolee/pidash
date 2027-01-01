@@ -362,6 +362,15 @@ impl Plugins {
         self.each("stop", |p| p.stop(state));
     }
 
+    /// Ends what every plugin but `but` shows on the screens: only one picture at a time.
+    pub(crate) fn stop_showing(&self, state: &Arc<AppState>, but: &str) {
+        self.each("stop", |p| {
+            if p.id() != but && p.showing(state) {
+                p.stop(state);
+            }
+        });
+    }
+
     pub(crate) fn forget_owner(&self, state: &Arc<AppState>) -> std::io::Result<()> {
         forget_owner(&self.all, Forget::Running(state))
     }

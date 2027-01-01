@@ -43,7 +43,9 @@ setInterval(()=>syncClock(3),30000);// … and keep correcting drift
 syncVideo();
 setInterval(syncVideo,2000);
 /* /?sunrise=1: this wall frames Sunrise TV. Sound and Live TV belong to the wall behind it. */
-if(new URLSearchParams(location.search).has("sunrise")){
+const framing=new URLSearchParams(location.search).has("sunrise");
+let youtubeLoaded=false;
+if(framing){
   if(!off.includes("sunrise")) import("./sunrise.js").then(m=>m.startSunrise(),window.pidashRecover);
 }
 else{ if(!off.includes("snapcast")) startSnapAudio(); initLiveTv(); }
@@ -63,6 +65,8 @@ loadMedia();
 startMediaPush({
   ...Object.fromEntries(parts.filter(p=>p.event).map(p=>[p.event,p.load.fresh])),
   sunrise(id){ document.documentElement.dataset.sunrise=id||""; },   // read by extensions/sunrise-tv/wall.js
+  // A video from YouTube: this display plays it itself. Not the frame around Sunrise TV.
+  youtube(id){ if(!off.includes("youtube")&&!framing&&(id||youtubeLoaded)){ youtubeLoaded=true; import("./youtube.js").then(m=>m.setYoutube(id),window.pidashRecover); } },
   // The default "rleud" is in dashboard.css and has no stylesheet of its own.
   appearance(d){ if(d.screens!=="rleud"||document.querySelector("link[data-font]")) import("../look.js").then(m=>m.useFont(d.screens==="rleud"?null:d.screens),()=>{}); },
   back(){ loadSrcNames.fresh(); parts.forEach(p=>p.load.fresh()); loadWarnings.fresh(); syncClock.fresh(3); }

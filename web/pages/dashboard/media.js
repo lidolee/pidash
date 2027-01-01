@@ -63,7 +63,7 @@ function applyLiveTv(np){
   // Deliberately without np.paused: after Stop the engine still reports "paused" until it has
   // processed the play command, but the picture should appear at once.
   const starting=!!(l&&!l.hls_url&&!failed);
-  if(!ltvPlayer) return;
+  if(!ltvPlayer){ frame(false); return; }
   const mecca=meccaOn&&applyMecca(np&&np.mecca);
   // Right after the click (push within ~100 ms) and between attempts: poster with loading
   // indicator.
@@ -75,7 +75,11 @@ function applyLiveTv(np){
       cached:!!l.cached
     });
   }else if(ltvPlayer.video){ ltvPlayer.hide(); setLtvDbg(""); }
-  const tv=mecca||!!ltvPlayer.video;
+  frame(mecca);
+}
+/* The picture takes the place of the prayer times while Live TV, Mecca or a video from YouTube shows. */
+function frame(mecca){
+  const tv=!!mecca||!!(ltvPlayer&&ltvPlayer.video)||!!youtube;
   $("prayers").classList.toggle("ltv",tv);
   $("app").classList.toggle("tv",tv);   // wider picture, see dashboard.css
 }
@@ -108,6 +112,9 @@ let np=null, npPushes=0, volPushes=0;
 /* Frame around Sunrise TV (sunrise.js): its channel and program. The volume stays that of the speaker. */
 let sunrise=null;
 export function showSunrise(s){ sunrise=s; render(); }
+/* A video from YouTube (youtube.js): its title. `null` = closed. */
+let youtube=null;
+export function showYoutube(s){ youtube=s; applyLiveTv(np||{}); render(); }
 /* Another language was chosen: load the texts and rewrite everything without reloading the page
    (that would lose the sound). */
 let wanted="", refresh=()=>{};
@@ -182,7 +189,7 @@ export function watchContact(){
   setOutage(($("p-table")?T.wall.noContact:T.wall.plain.noContact)(localClock(lastContact)));
   if(before) return;
   setText($("vol-val"),"–");
-  if(sunrise) return;
+  if(sunrise||youtube) return;
   np=null;
   applyLiveTv({});
   show(T.wall.music,"–",true);
@@ -203,6 +210,7 @@ function render(){
     return;
   }
   if(sunrise){ show(sunrise.label,sunrise.name,sunrise.idle); return; }
+  if(youtube){ show(youtube.label,youtube.name,youtube.idle); return; }
   const paused=np.paused?T.wall.paused+" \u00b7 ":"";
   // Live TV: "Live TV" in small type on top, "channel · program" (without the time) in large
   // type next to the equalizer. For YouTube the video title stays hidden.

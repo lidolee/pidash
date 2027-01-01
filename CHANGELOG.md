@@ -3,6 +3,20 @@
 What changes for the people who use PiDash, newest version first. The packages carry the same entries in short
 (`%changelog` in `packaging/rpm/pidash.spec`).
 
+## 0.19.0
+
+### Added
+
+- **A video from YouTube on every screen, in YouTube's own player.** The new tab "YouTube" of the player searches for a
+  video and plays it on all wall displays, with picture and sound. Each display loads the video itself from YouTube;
+  PiDash downloads nothing for it, and it needs no account, no cookies and no browser extension. Pause, 30 seconds back
+  or forward and stop work from the app, and the displays stay together. The player closes one minute before a call to
+  prayer and continues afterwards, as Sunrise TV does.
+- What to know: the sound of such a video comes from the display that shows it, not from the speakers of PiDash. A
+  display that may not start sound by itself plays silently until somebody taps it; the device's own screen may. A video
+  whose owner does not allow embedding cannot be played this way, and the tab says so.
+- Sunrise TV and a video from YouTube no longer show at the same time: opening one closes the other.
+
 ## 0.18.1
 
 ### Added

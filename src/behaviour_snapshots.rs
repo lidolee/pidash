@@ -1284,6 +1284,10 @@ mod shapes {
             "/api/v1/youtube/search",
             "starts yt-dlp (external process, network)",
         ),
+        (
+            "/api/v1/youtube/watch",
+            "the YouTube plugin is off without yt-dlp on the device; its answer is pinned in plugins/youtube/watch/tests.rs",
+        ),
     ];
 
     /// Reserved port nobody listens on: bound without `listen`, so the kernel refuses
