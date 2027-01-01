@@ -279,6 +279,7 @@ How downloads work: [media-library.md](media-library.md).
 | `download` | `{"yt_id","phase","percent","bytes","total_bytes","eta_secs","error"}` |
 | `appearance` | Fonts and color, also right after connecting |
 | `sunrise` | ID of the opening, or `null` when closed |
+| `youtube` | ID of the opening of a video on the screens, or `null` when closed |
 | `ping` | After 15 seconds of silence. If it does not arrive either, the connection is dead |
 
 With `?wall=1` a wall display also gets `climate` (climate of its room, or `null`), `appointments` and `weather` (load
@@ -368,6 +369,20 @@ switched off in PiDash, all of these answer 404.
 | `GET /api/v1/automations/desk/status` | `{"alive","last_poll_age_s","next_in_s","pause_s","reason","skip_pending","state"}` |
 | `POST /api/v1/automations/desk/skip` | Skips the next move |
 | `POST /api/v1/automations/desk/pause` | `{"hours":1\|2\|4}`, 0 ends the pause |
+
+### YouTube on the screens
+
+Each screen plays the video itself, picture and sound, in YouTube's own embedded player. PiDash fetches nothing for it and
+needs no account: it only keeps the screens in step, closes the player one minute before a call to prayer and opens it
+again afterwards. A video whose owner does not allow embedding cannot be played this way.
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/v1/youtube/watch` | `{"open","screens","now","rev","id","title","paused","pos","at","duration","error"}`: `pos` seconds, valid at the time `at`; `error` is the code of YouTube's player if a screen could not play the video. A screen names itself with `?screen=` and is counted while it asks |
+| `POST /api/v1/youtube/watch/play` | `{"id","title"?,"duration"?}`: plays the video from its start on all screens → 204; 409 around a call to prayer |
+| `POST /api/v1/youtube/watch/control` | `{"action":"pause"}`, `{"action":"resume"}` or `{"action":"seek","pos":seconds}` → 204; 409 while no video is open |
+| `POST /api/v1/youtube/watch/close` | Closes the player on all screens → 204 |
+| `POST /api/v1/youtube/watch/report` | `{"rev","ended"?,"error"?}`: a screen says that the video ended or could not be played |
 
 ### Sunrise TV
 

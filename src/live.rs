@@ -15,6 +15,8 @@
 //!   and the wall reloads it at once (`data` has no meaning).
 //! - `event: sunrise`: `data` = id of the opening or `null` (closed); on change, with `?wall=1`
 //!   also right after connecting (see `plugins/sunrise.rs`).
+//! - `event: youtube`: `data` = id of the opening of a video on the screens or `null` (closed); on
+//!   change, with `?wall=1` also right after connecting (see `plugins/youtube/watch.rs`).
 //! - `event: appearance`: `data` = fonts of the app and the displays; right after connecting
 //!   and on every change (see [`crate::appearance`]).
 //! - `event: ping`: after 15 s without another event. A comment (the usual keep-alive) would

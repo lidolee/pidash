@@ -20,17 +20,19 @@ pub(super) const SCREEN_READS: &[&str] = &[
     "/api/v1/radio",
     "/api/v1/sunrise",
     "/api/v1/volume",
+    "/api/v1/youtube/watch",
     "/api/weather",
 ];
 
 /// What the browser extension (extensions/sunrise-tv) reports on the wall displays: state of the picture,
-/// channel list, window closed, its version.
+/// channel list, window closed, its version. And what a wall display says about a video from YouTube.
 pub(super) const SCREEN_WRITES: &[&str] = &[
     "/api/v1/sunrise/channels",
     "/api/v1/sunrise/close",
     "/api/v1/sunrise/extension",
     "/api/v1/sunrise/failed",
     "/api/v1/sunrise/state",
+    "/api/v1/youtube/watch/report",
     FRAME,
 ];
 

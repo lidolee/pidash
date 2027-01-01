@@ -549,8 +549,12 @@ fn the_core_builds_no_picture_address_of_youtube() {
 
 /// Scripts of the pages that may name a host of YouTube, and why. Every other one shows only what
 /// the device itself holds.
-const SCRIPTS_NAMING_YOUTUBE: [(&str, &str); 5] = [
+const SCRIPTS_NAMING_YOUTUBE: [(&str, &str); 6] = [
     ("livetv.js", "Live TV on the wall: the poster of a video"),
+    (
+        "pages/dashboard/youtube.js",
+        "the YouTube plugin on the wall: YouTube's own player, loaded only while a video is open",
+    ),
     (
         "settings/js/livetv.js",
         "Live TV: the example address in its form",

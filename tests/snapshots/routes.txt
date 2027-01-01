@@ -82,6 +82,7 @@ GET /api/v1/system
 GET /api/v1/update
 GET /api/v1/volume
 GET /api/v1/youtube/search
+GET /api/v1/youtube/watch
 GET /api/weather
 GET /automations
 GET /bg/{file}
@@ -213,6 +214,10 @@ POST /api/v1/volume
 POST /api/v1/volume/down
 POST /api/v1/volume/mute
 POST /api/v1/volume/up
+POST /api/v1/youtube/watch/close
+POST /api/v1/youtube/watch/control
+POST /api/v1/youtube/watch/play
+POST /api/v1/youtube/watch/report
 PUT /api/v1/climate/walls/{address}
 PUT /api/v1/displays
 PUT /api/v1/profile/connections/{id}

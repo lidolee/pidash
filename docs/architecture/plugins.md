@@ -32,7 +32,7 @@ between two marks, and the server leaves them out when the plugin is off.
 |---|---|
 | Clock, place and time zone | **Prayer times**: calculation, call to prayer, Friday program |
 | Audio engine with one local output, radio, music library | **Snapcast**: the same sound in several rooms and in browsers |
-| Announcements: pause, play a sound, resume | **YouTube**: search, adding, downloading |
+| Announcements: pause, play a sound, resume | **YouTube**: search, adding, downloading, a video on the screens |
 | Media sources and tools (yt-dlp, ffmpeg) with their rate limit | **Live TV** |
 | Lamp service client, shared by the lamp plugins | **Mecca**: live picture with the call to prayer |
 | Sign-in, backup, updates, problems | **Sunrise TV** |
@@ -71,6 +71,11 @@ The remaining couplings are resolved the same way:
   playlist that came with its address and has no song yet is synced once at that start. Radio, the
   library, playlists, favorites and the queue do not notice. The progress of a download
   (`dl_progress.rs`, `/api/v1/downloads`) stays in the core, because the track list shows it.
+- **A video on the screens** (`src/plugins/youtube/watch.rs`) is the second part of the YouTube plugin and
+  uses none of the above: every wall display plays the video itself in YouTube's embedded player
+  (`web/pages/dashboard/youtube.js`), and the plugin keeps one shared state of video, pause and position,
+  as Sunrise TV does. It starts no yt-dlp and fetches nothing. Only one picture shows at a time:
+  opening it ends what another plugin shows (`Plugins::stop_showing`), and Sunrise TV does the same.
 - **IKEA and Philips Hue** share the lamp service process and its client in the core (`src/lights.rs`), and
   with them the lamp list, its addresses and its place on the pages: a room can hold lamps of both. Each
   plugin brings its hub (`lamp_hub`) and the address that pairs and removes it; IKEA also owns motion,

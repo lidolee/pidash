@@ -45,10 +45,13 @@ mod route_tests;
 mod search;
 #[cfg(test)]
 mod tests;
+mod watch;
 mod worker;
 
 pub(crate) struct Youtube {
     fetch: Arc<Fetch>,
+    /// The video on the wall displays.
+    watch: Arc<watch::Watch>,
 }
 
 /// What searching and fetching need besides the core.
@@ -78,6 +81,7 @@ impl Youtube {
         };
         Self {
             fetch: Arc::new(fetch),
+            watch: Arc::default(),
         }
     }
 
@@ -93,6 +97,7 @@ impl Youtube {
         };
         Self {
             fetch: Arc::new(fetch),
+            watch: Arc::default(),
         }
     }
 }
@@ -154,8 +159,9 @@ impl Plugin for Youtube {
         "youtube"
     }
 
-    fn routes(self: Arc<Self>, _state: &Arc<AppState>) -> Router<Arc<AppState>> {
-        search::router(self.fetch.tools.clone())
+    fn routes(self: Arc<Self>, state: &Arc<AppState>) -> Router<Arc<AppState>> {
+        let watch = watch::api::router().with_state(self.watch.with(state));
+        search::router(self.fetch.tools.clone()).merge(watch)
     }
 
     /// Before any request can create a playlist: those that waited while nothing fetched.
@@ -170,8 +176,10 @@ impl Plugin for Youtube {
     /// after a restart and reports progress over SSE. Before that it syncs the playlists that
     /// waited for it.
     fn tasks(self: Arc<Self>, state: &Arc<AppState>) -> Vec<Task> {
+        let watch = self.watch.with(state);
         let state = state.clone();
-        vec![Task::new("download-worker", move || {
+        let watching = Task::new("youtube-watch", move || watch::run(watch.clone()));
+        let fetching = Task::new("download-worker", move || {
             let ctx = self.fetch.ctx(&state);
             // Once per start, not again when the worker is restarted.
             let waiting = std::mem::take(&mut *self.fetch.waiting.lock());
@@ -181,7 +189,20 @@ impl Plugin for Youtube {
                 }
                 download_worker(ctx).await;
             }
-        })]
+        });
+        vec![fetching, watching]
+    }
+
+    fn stop(self: Arc<Self>, state: &Arc<AppState>) {
+        watch::close(&self.watch.with(state));
+    }
+
+    fn showing(&self, _: &AppState) -> bool {
+        self.watch.opened().is_some()
+    }
+
+    fn greeting(&self, _: &AppState) -> Option<(&'static str, String)> {
+        Some(self.watch.event())
     }
 
     fn unavailable(&self, tools: &Tools) -> bool {

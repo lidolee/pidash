@@ -59,6 +59,19 @@
    }
   ]
  },
+ "/api/v1/youtube/watch": {
+  "open": null,
+  "screens": 0,
+  "now": 1797870000000,
+  "rev": 0,
+  "id": null,
+  "title": "",
+  "paused": false,
+  "pos": 0,
+  "at": 0,
+  "duration": null,
+  "error": null
+ },
  "/api/v1/sunrise": {
   "open": 1,
   "screens": 2,

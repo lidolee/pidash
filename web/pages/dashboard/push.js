@@ -21,7 +21,7 @@ let es=null, live=false, mark=0, lost=false, on={};
 export const pushAlive=()=>live;
 
 /** `handlers`: { nowplaying(data), volume(data), playlists(), climate(data), appointments(),
- *  weather(), sunrise(id|null), appearance({screens}), back() }; back() runs after every
+ *  weather(), sunrise(id|null), youtube(id|null), appearance({screens}), back() }; back() runs after every
  *  interruption. */
 export function startPush(handlers){ on=handlers; connect(); }
 
@@ -57,6 +57,7 @@ function connect(){
   listen("appointments",on.appointments);
   listen("weather",on.weather);
   listen("sunrise",on.sunrise);
+  listen("youtube",on.youtube);
   listen("appearance",on.appearance);
   s.onerror=()=>{ if(s===es) down(); };
 }

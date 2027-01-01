@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.18.1
+Version:        0.19.0
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -853,6 +853,10 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Fri Jan 01 2027 PiDash maintainers <noreply@github.com> - 0.19.0-1
+- A video from YouTube plays on every screen in YouTube's own player, without an account and without yt-dlp.
+- The player has a tab "YouTube" with its own search and a remote control.
+
 * Tue Dec 29 2026 PiDash maintainers <noreply@github.com> - 0.18.1-1
 - A station or Live TV that cannot be played is reported; after ten minutes PiDash returns to the previous source.
 - Reading a YouTube playlist again keeps the songs added by hand.

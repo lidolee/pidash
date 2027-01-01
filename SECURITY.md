@@ -153,7 +153,7 @@ PiDash sends no usage data. It contacts the following services, most of them onl
 | Service | For |
 |---|---|
 | Open-Meteo | Weather and search for places; receives the coordinates |
-| YouTube | Music, search, Live TV, live picture from Mecca |
+| YouTube | Music, search, Live TV, live picture from Mecca. A video played on the screens is loaded by each screen itself, in YouTube's own player |
 | Google, Microsoft or the server of an iCal link | Connected calendars |
 | Radio stations and TV channels | The station you play |
 | Relay page | "Use my location" in the setup and connecting a Google account, see below |

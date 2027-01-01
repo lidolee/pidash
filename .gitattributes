@@ -1,3 +1,4 @@
 /todo export-ignore
+/.gitleaksignore export-ignore
 # For Windows, Mac and Linux editors: with a byte order mark and CRLF, kept as it is.
 packaging/image/wifi.txt -text

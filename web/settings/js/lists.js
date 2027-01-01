@@ -17,6 +17,8 @@ export const lists = {
   download: call("download"),
   /** New state of Sunrise TV (sunrise-state.js). */
   sunrise: call("sunrise"),
+  /** A video from YouTube opened or closed on the screens. */
+  youtube: call("youtube"),
   /** A device was added or removed (devices-state.js). */
   devices: call("devices"),
 };

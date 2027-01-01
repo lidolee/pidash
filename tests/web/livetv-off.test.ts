@@ -69,12 +69,12 @@ Deno.test("listen page: without live TV the tab for pictures needs a Sunrise TV 
   page.init();
   page.show();
   await settle();
-  eq(tabs(), ["playlists", "radio", "recent"]);
+  eq(tabs(), ["playlists", "radio", "youtube", "recent"]);
   eq(doc.getElementById("tv")!.hidden, true);
   doc.documentElement.dataset.has = "any sunrise";
   page.show();
   await settle();
-  eq(tabs(), ["playlists", "radio", "tv", "recent"]);
+  eq(tabs(), ["playlists", "radio", "tv", "youtube", "recent"]);
   delete doc.documentElement.dataset.has;
   eq(gone(), []);
 });

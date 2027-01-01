@@ -452,6 +452,7 @@ pub(crate) fn open(state: &Ctx) -> Result<(), AppError> {
             "The call to prayer is about to start. Please try again afterwards.".into(),
         ));
     }
+    state.plugins.stop_showing(&state.core, "sunrise");
     if !crate::playback::stop_feed(state, None)? {
         state.audio.ambient_pause(true);
     }

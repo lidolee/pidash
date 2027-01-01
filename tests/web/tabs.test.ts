@@ -141,7 +141,7 @@ Deno.test("player page: playlists first, and the old address of Live TV opens it
   const page = await import(JS + "pages/listen.js");
   page.init();
   page.show();
-  eq(all("#listen-tabs [data-tab]").map((t) => t.textContent), ["Playlists", "Radio", "Live TV", "Recently played"]);
+  eq(all("#listen-tabs [data-tab]").map((t) => t.textContent), ["Playlists", "Radio", "Live TV", "YouTube", "Recently played"]);
   const open = () => ["lists", "radio-box", "tv", "recent-box"].filter((id) => !$(id).hidden);
   eq(open(), ["lists"]);
   loc.hash = "#tv";

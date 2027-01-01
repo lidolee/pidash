@@ -52,7 +52,7 @@ const PAGES = {
   // And settings/js/new-version.js (0.17.2): the app reloads by itself after an update.
   ...Object.fromEntries([
     ["/home", 240, 70],
-    ["/listen", 230, 69],
+    ["/listen", 230, 71], // 0.19.0: the tab "YouTube" (settings/js/youtube.js) and what plays on the screens
     ["/devices", 200, 60],
     ["/settings", 190, 62],
     ["/settings/prayer", 205, 61],
