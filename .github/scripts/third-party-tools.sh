@@ -18,13 +18,13 @@ ffmpeg_rev=N-129398-gbfce5ca571
 case "$arch" in
   aarch64)
     ytdlp_asset=yt-dlp_linux_aarch64
-    ytdlp_sha=e87e9533e89fe5889abaa21f5114dfe7756d6aa6219b83551add04d48b18e483
+    ytdlp_sha=13bfe554bc33a4c476a57f95484ddc3003a67d57381002ce2193005b84cbb81a
     ffmpeg_asset="ffmpeg-${ffmpeg_rev}-linuxarm64-gpl.tar.xz"
     ffmpeg_sha=e0d7d180d3dc3217f8ad353eac6026625ddc9aec1ecc7e85ee7d941c0adcaa64
     ;;
   x86_64)
     ytdlp_asset=yt-dlp_linux
-    ytdlp_sha=767ba9dce7052aa196f8b12652f433d76de128ba168966fa84b6394d5e6c6795
+    ytdlp_sha=57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a
     ffmpeg_asset="ffmpeg-${ffmpeg_rev}-linux64-gpl.tar.xz"
     ffmpeg_sha=8240b858d18ef9a725072d457fe9042e1aa7a9d87256759fb5f845c14b9d5acb
     ;;

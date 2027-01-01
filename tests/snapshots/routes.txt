@@ -82,6 +82,7 @@ GET /api/v1/system
 GET /api/v1/update
 GET /api/v1/volume
 GET /api/v1/youtube/search
+GET /api/v1/youtube/tab
 GET /api/v1/youtube/watch
 GET /api/weather
 GET /automations
@@ -167,6 +168,7 @@ POST /api/v1/library/import
 POST /api/v1/light-devices/{id}
 POST /api/v1/lights/{group}/{action}
 POST /api/v1/livetv
+POST /api/v1/livetv/list
 POST /api/v1/livetv/stop
 POST /api/v1/livetv/trim
 POST /api/v1/livetv/{id}/play
@@ -214,6 +216,10 @@ POST /api/v1/volume
 POST /api/v1/volume/down
 POST /api/v1/volume/mute
 POST /api/v1/volume/up
+POST /api/v1/youtube/tab
+POST /api/v1/youtube/tab/audio
+POST /api/v1/youtube/tab/position
+POST /api/v1/youtube/tab/stop
 POST /api/v1/youtube/watch/close
 POST /api/v1/youtube/watch/control
 POST /api/v1/youtube/watch/play

@@ -86,7 +86,7 @@ fn app(dir: &Path) -> TestApp {
 /// The download worker, as the service starts it: the first of the two tasks of the plugin.
 fn worker(app: &TestApp) -> tokio::task::JoinHandle<()> {
     let mut tasks = app.state.plugins.tasks(&app.state);
-    assert_eq!(tasks.len(), 2);
+    assert_eq!(tasks.len(), 3);
     let task = tasks.remove(0);
     assert_eq!(task.name, "download-worker");
     tokio::spawn((task.start)())

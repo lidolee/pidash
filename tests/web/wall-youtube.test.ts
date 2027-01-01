@@ -139,6 +139,15 @@ wallTest("YouTube: the display plays the video itself, follows the device and re
     eq([did(), text()], [["rate 1"], ""]);
   });
 
+  await t.step("the picture to a sound from the speakers stays silent, whoever taps", async () => {
+    await state(-1000, { rev: 6, silent: true });
+    eq(did(), ["mute", "rate 1"]);
+    gestures.click();
+    eq(did(), [], "a tap does not bring the sound back");
+    await state(-1000, { rev: 7, silent: false });
+    eq(did(), ["unmute", "rate 1"], "a video with its own sound again");
+  });
+
   await t.step("closed: the player, the box and the row are gone", async () => {
     await state(0, { open: null, id: null });
     eq([box().removed, yt.destroyed, Object.keys(gestures)], [true, 1, []]);

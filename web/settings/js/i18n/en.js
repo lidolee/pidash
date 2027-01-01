@@ -177,10 +177,13 @@ globalThis.pidashText = {
     "noChannels": "The list appears once Sunrise TV has been open on a screen."
   },
   "youtube": {
-    "search": "Search YouTube",
+    "search": "Search, or paste a YouTube link",
+    "paste": "A pasted link to a video still plays: it needs no search.",
     "find": "Search",
-    "hint": "Search for a video. It plays on every wall display, with picture and sound.",
-    "watch": "Play on the wall displays",
+    "hint": "Search for a video. It plays with its picture on the wall displays and its sound on the speakers, and is kept on the device. The link to a playlist fetches all its videos.",
+    "watch": "Play: picture on the wall displays, sound on the speakers",
+    "added": {"one":"{n} video added. It is fetched to the device and is listed under Live TV.","other":"{n} videos added. They are fetched to the device one after the other and are listed under Live TV."},
+    "addedNone": "All videos of this playlist are already there.",
     "close": "Stop the video",
     "closed": "Nothing is playing",
     "none": "No wall display is open",
@@ -204,6 +207,7 @@ globalThis.pidashText = {
   "stationsAll": "All channels",
   "liveTvLive": "Live",
   "liveTvVideo": "Video",
+  "liveTvStored": "Video · on the device",
   "liveTvStarting": "Starting …",
   "liveTvFailed": "Start failed",
   "liveTvErrors": {
@@ -1461,6 +1465,7 @@ globalThis.pidashText = {
     "import_playlist_links": "too many playlist links (max {max})",
     "import_text": "this is not a text file (UTF-8)",
     "livetv_unknown": "unknown Live TV source",
+    "yt_no_video": "No video is playing",
     "livetv_exists": "This has already been added",
     "ytdlp": "yt-dlp: {why}",
     "ytdlp_empty": "yt-dlp returned no video metadata",

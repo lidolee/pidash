@@ -3,7 +3,10 @@
 
    This display plays picture and sound itself, straight from YouTube. PiDash only says which
    video, whether it is paused and where it is (src/plugins/youtube/watch.rs); every display
-   follows that, so they stay together. Nothing of YouTube is loaded while no video is open. */
+   follows that, so they stay together. Nothing of YouTube is loaded while no video is open.
+
+   A video can also be the picture to a sound that PiDash plays on its speakers (`silent`, the
+   sound of a tab of the browser, src/plugins/youtube/tab.rs): then this display stays silent. */
 import { $, setText } from "./dom.js";
 import { T } from "../../settings/js/i18n.js";
 import { getJson, singleFlight } from "../net.js";
@@ -27,6 +30,7 @@ let seen=null;          // the last state from the device
 let offset=0;           // device clock minus this clock, ms
 let loaded=null;        // id of the video in the player
 let wantSince=0, muted=false, failed=null, reported=-1;
+let hushed=false;       // silent because the device says so, not because this display had to
 
 const apiReady=()=>new Promise((done,fail)=>{
   if(window.YT&&window.YT.Player){ done(); return; }
@@ -42,7 +46,7 @@ function report(more){
   if(!seen) return;
   fetch(WATCH+"/report",{ method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ rev:seen.rev, ...more }) }).catch(()=>{});
 }
-function unmute(){ if(muted&&player&&ready){ muted=false; player.unMute(); } }
+function unmute(){ if(muted&&player&&ready&&!(seen&&seen.silent)){ muted=false; player.unMute(); } }
 
 function open(){
   if(box) return;
@@ -75,7 +79,7 @@ function close(){
   for(const ev of ["click","keydown","touchstart","pointerdown"]) window.removeEventListener(ev,unmute);
   if(player&&player.destroy) player.destroy();
   box.remove();
-  box=text=player=seen=loaded=failed=null; ready=muted=false; wantSince=0; reported=-1;
+  box=text=player=seen=loaded=failed=null; ready=muted=hushed=false; wantSince=0; reported=-1;
   showYoutube(null);
 }
 
@@ -88,6 +92,8 @@ function follow(){
   const d=seen;
   if(!d||!player||!ready||!d.id||failed!==null||d.error) return;
   const t=target(d);
+  // The sound comes from the speakers. A silent player may also start by itself everywhere.
+  if(!!d.silent!==hushed){ hushed=!!d.silent; muted=hushed; if(hushed) player.mute(); else player.unMute(); }
   if(loaded!==d.id){ loaded=d.id; wantSince=0; player.cueVideoById({ videoId:d.id, startSeconds:t.pos }); return; }
   const state=player.getPlayerState(), plays=!d.paused&&t.started;
   if(!plays){ wantSince=0; if(state===PLAYING) player.pauseVideo(); }

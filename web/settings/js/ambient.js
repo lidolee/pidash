@@ -16,6 +16,7 @@ export function srcName(id){
     const s = (state.radioStations || []).find(x => x.id === id);
     return s ? s.name : T.radio;
   }
+  if (id.indexOf("tab:") === 0) return "YouTube";   // the sound of a tab of the browser (src/plugins/youtube/tab.rs)
   if (id.indexOf("livetv:") === 0){
     const v = (state.liveTv || []).find(x => "livetv:" + x.id === id);
     return v ? v.title : (state.np.livetv && state.np.livetv.title) || T.liveTv;
@@ -29,7 +30,7 @@ export async function nameSource(){
   const id = state.amb.source || "";
   if (/^\/(home|listen)/.test(currentPage())) return;
   const load = id.startsWith("radio:") ? !state.radioStations && fetchRadio
-    : id && id !== "local" && id !== FAV_ID && !id.startsWith("livetv:") && !state.playlists.length && fetchPlaylists;
+    : id && id !== "local" && id !== FAV_ID && !/^(livetv|tab):/.test(id) && !state.playlists.length && fetchPlaylists;
   if (load) await load().catch(() => {});   // without a name the line stays empty
   paintSourceName();
 }

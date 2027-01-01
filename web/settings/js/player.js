@@ -98,7 +98,7 @@ export function applyNowPlaying(data){
   if (np.event && np.user_paused != null) np.paused = np.user_paused;
   if (np.source === "") np.paused = true;   // nothing is playing, e.g. no music file
   // Sometimes the backend only knows the name of the MP3 file.
-  let npId = (np.yt_id || "").trim();
+  let npId = (np.yt_id || "").trim() || tabVideo();
   if (!npId){ const base = (np.file || np.title || "").replace(/\.[a-z0-9]+$/i,""); if (/^[A-Za-z0-9_-]{11}$/.test(base)) npId = base; }
   // Radio: the current song; the station is already shown above it.
   paintTitle(npId ? displayTitle(npId, np.title) : np.stream_title || (np.title === LOCAL_TITLE ? T.localAmbient : np.title));
@@ -139,8 +139,8 @@ function paintFrame(){
     $("np-still").innerHTML = '<span class="pg">'+(tv ? LI.tv : LI.music)+'</span>' + img;
   }
   $("np-seekwrap").style.visibility = !tv && seekState.dur > 0 ? "" : "hidden";
-  for (const id of ["np-prev", "np-next"]) $(id).disabled = tv || isRadio() || !!state.np.livetv;
-  $("np-sleep-end").hidden = isRadio() || !!state.np.livetv;   // no end to wait for
+  for (const id of ["np-prev", "np-next"]) $(id).disabled = tv || isRadio() || !!state.np.livetv || !!tabVideo();
+  $("np-sleep-end").hidden = isRadio() || !!state.np.livetv || !!tabVideo();   // no end to wait for
   renderSeek();
   paintPicture();
 }
@@ -161,6 +161,8 @@ function onSunrise(){ paintTitle(title); paintFrame(); syncToggles(); paintPlayS
 
 /* ---- Time: advances locally, dragging = seeking ---- */
 /** np.source is current at the event; state.amb follows only with loadAmbient. */
+/** The video whose sound a browser is sending (src/plugins/youtube/tab.rs), or "". */
+const tabVideo = () => { const s = String(state.np.source || ""); return s.startsWith("tab:") ? s.slice(4) : ""; };
 const isRadio = () => String(state.np.source || state.amb.source).startsWith("radio:");
 function seekNow(){
   if (seekState.paused) return seekState.pos;

@@ -15,6 +15,8 @@ scenario=$1; FAIL=0; U=/var/lib/pidash-update
 check() { if [ "$2" = "$3" ]; then echo "ok   - $1"; else echo "FAIL - $1 (expected '$2', got '$3')"; FAIL=1; fi; }
 get() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$U/$1.json" "$2" 2>/dev/null; }
 version() { rpm -q --qf '%{VERSION}' "$1" 2>/dev/null | grep -v 'not installed'; }
+# The yt-dlp release inside the installed pidash-ytdlp ("" without the package).
+ytdlp_build() { rpm -q --provides pidash-ytdlp 2>/dev/null | sed -n 's/^pidash-ytdlp(build) = //p'; }
 publish() { ln -sfn "/w/out/site/$1" /run/site; }
 github() { # on|off
     if [ "$1" = off ]; then systemctl stop github; return; fi
@@ -339,6 +341,7 @@ old-*)
     if rpm -ql pidash | grep -qxF /usr/share/pidash/wireplumber/50-pidash-headless.conf; then headless "0.12.0"
     else check "0.12.0: a home without the WirePlumber setting" "yes no" "$([ -d /home/pidash ] && echo yes) $([ -e $HEADLESS ] && echo yes || echo no)"; fi
     old_ytdlp=$(version pidash-ytdlp)
+    old_build=$(ytdlp_build)
     # As the image does it. If the older version does not know wifi.txt yet, the update enables that.
     wifi_after=disabled
     if systemctl enable -q pidash-boot-access.service 2>/dev/null; then
@@ -367,8 +370,12 @@ old-*)
     if [ "$scenario" = old-with-youtube ]; then
         if [ -z "$old_ytdlp" ]; then
             check "yt-dlp came along with the broken version and stayed" "0.12.9 /usr/libexec/pidash/bin/yt-dlp" "$(version pidash-ytdlp) $(running_env PIDASH_YTDLP)"
-        else
+        elif [ "$old_build" = "$(ytdlp_build)" ]; then
             check "yt-dlp of the older version is unchanged and was not downloaded again" "$old_ytdlp /usr/libexec/pidash/bin/yt-dlp" "$(version pidash-ytdlp) $(running_env PIDASH_YTDLP)"
+        else
+            # This version brings a newer yt-dlp than the older one had: then it must come along.
+            newest=$(printf '%s\n' "$old_build" "$(ytdlp_build)" | sort -V | tail -n 1)
+            check "a newer yt-dlp came along with the update" "$(ytdlp_build) /usr/libexec/pidash/bin/yt-dlp" "$newest $(running_env PIDASH_YTDLP)"
         fi
         dnf -q -y remove pidash-youtube >/dev/null 2>&1
         check "pidash-youtube removed" "" "$(version pidash-youtube)"

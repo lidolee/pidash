@@ -61,7 +61,7 @@ m pidash audio\
 %global lights_start %{_localstatedir}/lib/rpm-state/pidash-lights/start
 
 Name:           pidash
-Version:        0.19.0
+Version:        0.20.0
 Release:        1%{?dist}
 Summary:        Home dashboard with multi-room audio and prayer times
 
@@ -72,7 +72,7 @@ Source0:        %{name}-%{version}.tar.gz
 # the official standalone release (which includes its own Python).
 # .github/scripts/third-party-tools.sh downloads and verifies the asset for the architecture; it
 # also contains the checksums of Source1-3.
-%global ytdlp_version 2026.10.26
+%global ytdlp_version 2026.12.12
 Source1:        yt-dlp
 # ffmpeg decodes the radio streams, and yt-dlp converts the audio track with it (`-x
 # --audio-format mp3`). EL10 itself has no ffmpeg. EPEL 10 has ffmpeg-free, but PiDash must also
@@ -237,6 +237,9 @@ License:        GPL-3.0-or-later AND GPL-3.0-only
 Provides:       pidash-ytdlp(build) = %{ytdlp_version}
 # Without a version: it stays when PiDash goes back to an older one.
 Requires:       pidash
+# yt-dlp needs a JavaScript runtime for YouTube; PiDash hands it /usr/bin/node when it is there
+# (src/tools.rs). Without one yt-dlp still runs, with fewer formats.
+Recommends:     nodejs
 %description ytdlp
 yt-dlp (standalone release %{ytdlp_version}, includes its own Python) for music
 from YouTube, Live TV and the picture from Mecca, and ffprobe (official
@@ -853,6 +856,14 @@ fi
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-pidash-next
 
 %changelog
+* Fri Jan 01 2027 PiDash maintainers <noreply@github.com> - 0.20.0-1
+- The browser extension can play the sound of a YouTube tab on the speakers, live and without a download.
+- A normal video from YouTube is kept on the disk when it first plays and plays from there afterwards.
+- yt-dlp 2026.12.12, with the Node.js of the system as its JavaScript runtime.
+
+* Fri Jan 01 2027 PiDash maintainers <noreply@github.com> - 0.19.1-1
+- The tab "YouTube" plays a pasted link to a video at once, also while YouTube refuses the searches of the device.
+
 * Fri Jan 01 2027 PiDash maintainers <noreply@github.com> - 0.19.0-1
 - A video from YouTube plays on every screen in YouTube's own player, without an account and without yt-dlp.
 - The player has a tab "YouTube" with its own search and a remote control.

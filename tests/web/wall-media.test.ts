@@ -86,6 +86,11 @@ wallTest("names of playlists and stations: \"Music\" until they are known, then 
   eq(dom.get("np-src-name").textContent, "Bern FM \u00b7 Band - Track");
 });
 
+wallTest("the sound of a browser tab: YouTube on top, the title next to the equalizer", () => {
+  push({ title: "A song", source: "tab:aqz-KE-bpKQ" });
+  eq([dom.get("np-title").textContent, dom.get("np-src-name").textContent], ["YouTube", "A song"]);
+});
+
 wallTest("language: another one is loaded once and rewrites the texts of the page, without a reload", async () => {
   const lines = [new FakeElement()], named = new FakeElement() as FakeElement & { title?: string };
   const said: Record<string, string> = {};

@@ -26,8 +26,6 @@ use crate::error::AppError;
 use crate::{announce, AppState};
 
 pub(super) mod api;
-#[cfg(test)]
-mod tests;
 
 /// The player closes this many seconds before an announcement.
 const MARGIN: i64 = 60;
@@ -44,6 +42,8 @@ const RESUME_MAX: Duration = Duration::from_secs(3600);
 const START_MS: i64 = 3_000;
 /// A video whose length is known closes this long after its end, even if no display says so.
 const END_GRACE: f64 = 10.0;
+/// The picture to a sound is put right once it is further away from the sound than this.
+const KEEP_S: f64 = 0.7;
 const MAX_SCREENS: usize = 16;
 const MAX_ID: usize = 64;
 const MAX_TITLE: usize = 300;
@@ -65,6 +65,9 @@ pub(super) struct Shared {
     duration: Option<f64>,
     /// The error code of YouTube's player if a display could not play the video.
     error: Option<u16>,
+    /// The displays show the picture only: the sound comes from the speakers of PiDash
+    /// (`tab.rs`).
+    silent: bool,
 }
 
 impl Shared {
@@ -100,6 +103,8 @@ struct Inner {
     shared: Shared,
     screens: HashMap<String, Instant>,
     resume: Option<Resume>,
+    /// The video that a display could not show as the picture to a sound: not tried again.
+    refused: Option<String>,
 }
 
 #[derive(Default)]
@@ -112,6 +117,12 @@ pub(super) struct Watch {
 pub(super) struct Ctx {
     core: Arc<AppState>,
     watch: Arc<Watch>,
+}
+
+impl Ctx {
+    pub(super) fn watch(&self) -> &Watch {
+        &self.watch
+    }
 }
 
 impl std::ops::Deref for Ctx {
@@ -258,13 +269,19 @@ impl Watch {
         if let Some(code) = r.error {
             g.shared.error = Some(code);
         }
+        if g.shared.silent {
+            // The sound goes on without the picture, and it says itself when it is over.
+            g.refused = g.shared.id.clone().filter(|_| r.error.is_some());
+            return r.error.is_some();
+        }
         r.ended
     }
 
     /// What is playing now, to resume after the announcement. Paused stays closed.
     fn interrupted(&self, now: i64) -> Option<Resume> {
         let s = self.inner.lock().shared.clone();
-        if s.id.is_none() || s.paused || s.error.is_some() {
+        // The picture to a sound returns with its sound (`tab.rs`).
+        if s.id.is_none() || s.paused || s.error.is_some() || s.silent {
             return None;
         }
         Some(Resume {
@@ -275,6 +292,35 @@ impl Watch {
             since: Instant::now(),
             quiet: None,
         })
+    }
+
+    /// The video whose picture accompanies a sound of PiDash, if that is what is open.
+    pub(super) fn accompanies(&self) -> Option<String> {
+        let g = self.inner.lock();
+        g.shared
+            .id
+            .clone()
+            .filter(|_| g.open.is_some() && g.shared.silent)
+    }
+
+    /// Keeps the picture at `pos` if it has moved away from it or the pause changed.
+    pub(super) fn keep(&self, id: &str, pos: f64, paused: bool, now: i64) {
+        let mut g = self.inner.lock();
+        let s = g.shared.clone();
+        if g.open.is_none() || !s.silent || s.id.as_deref() != Some(id) {
+            return;
+        }
+        let pos = pos.clamp(0.0, MAX_SECONDS);
+        if s.paused == paused && (s.pos_at(now) - pos).abs() <= KEEP_S {
+            return;
+        }
+        g.shared = Shared {
+            rev: s.rev + 1,
+            pos,
+            paused,
+            at: now,
+            ..s
+        };
     }
 
     fn settled(&self) -> bool {
@@ -311,6 +357,34 @@ fn open(state: &Ctx) -> Result<(), AppError> {
         publish(state);
     }
     Ok(())
+}
+
+/// Shows the picture of `id` on all wall displays, silent, to the sound that PiDash plays
+/// itself: nothing is paused. `false`: not now (an announcement) or not this video (a display
+/// could not show it).
+pub(super) fn accompany(state: &Ctx, id: &str, title: &str, pos: f64, paused: bool) -> bool {
+    if announcing(state) || state.watch.inner.lock().refused.as_deref() == Some(id) {
+        return false;
+    }
+    state.plugins.stop_showing(&state.core, "youtube");
+    {
+        let mut g = state.watch.inner.lock();
+        g.resume = None;
+        g.refused = None;
+    }
+    if state.watch.set(Some(now_ms())) {
+        publish(state);
+    }
+    state.watch.command(Shared {
+        id: Some(id.into()),
+        title: title.chars().take(MAX_TITLE).collect(),
+        pos: pos.clamp(0.0, MAX_SECONDS),
+        paused,
+        at: now_ms() + START_MS,
+        silent: true,
+        ..Shared::default()
+    });
+    true
 }
 
 pub(super) fn close(state: &Ctx) {
@@ -394,10 +468,13 @@ fn step(state: &Ctx) {
         let later = state.watch.interrupted(now);
         close(state);
         state.watch.inner.lock().resume = later;
-    } else if other && state.watch.settled() {
+    } else if other && state.watch.settled() && state.watch.accompanies().is_none() {
         tracing::info!("YouTube: closed, PiDash is playing again itself");
         close(state);
     } else if state.watch.inner.lock().shared.over(now) {
         close(state);
     }
 }
+
+#[cfg(test)]
+pub(super) mod tests;

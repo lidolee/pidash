@@ -1285,6 +1285,10 @@ mod shapes {
             "starts yt-dlp (external process, network)",
         ),
         (
+            "/api/v1/youtube/tab",
+            "the YouTube plugin is off without yt-dlp on the device; its answer is pinned in plugins/youtube/tab/tests.rs",
+        ),
+        (
             "/api/v1/youtube/watch",
             "the YouTube plugin is off without yt-dlp on the device; its answer is pinned in plugins/youtube/watch/tests.rs",
         ),

@@ -95,7 +95,8 @@ async fn off_means_no_routes_no_part_no_task_and_no_process() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
     }
     // The engine gets no feed, and the stored source is no stream: nothing waits for sound.
-    assert!(plugins.feeds().is_empty());
+    let prefixes: Vec<_> = plugins.feeds().iter().map(|(prefix, _)| *prefix).collect();
+    assert!(!prefixes.contains(&super::SOURCE_PREFIX), "{prefixes:?}");
     assert!(plugins.media_source(&source).is_none() && plugins.media_gone(&source));
     assert!(!plugins.media_gone("radio:srf1") && !plugins.media_gone("livetv:../x"));
     assert_eq!(app.state.plan.read().stream, None);

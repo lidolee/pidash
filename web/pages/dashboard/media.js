@@ -22,6 +22,7 @@ export const loadSrcNames=singleFlight(async ()=>{
 function srcLabel(id){
   if(!id||id==="local") return T.localAmbient;
   if(id==="favorites") return T.favorites;
+  if(id.indexOf("tab:")===0) return "YouTube";   // the sound of a tab of the browser (src/plugins/youtube/tab.rs)
   return srcNames[id]||(id.indexOf("radio:")===0?"Radio":T.wall.music);
 }
 /* Label and name for the prayer audio that is playing (labels from src/plugins/prayer/schedule.rs

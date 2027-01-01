@@ -1411,7 +1411,8 @@
    "url": "https://www.youtube.com/@example1",
    "station": false,
    "is_live": true,
-   "poster": true
+   "poster": true,
+   "stored": false
   },
   {
    "id": "tv-demo2",
@@ -1419,7 +1420,8 @@
    "url": "https://www.youtube.com/@example2",
    "station": false,
    "is_live": true,
-   "poster": true
+   "poster": true,
+   "stored": false
   },
   {
    "id": "tv-demo3",
@@ -1427,7 +1429,8 @@
    "url": "https://www.youtube.com/@example3",
    "station": false,
    "is_live": true,
-   "poster": true
+   "poster": true,
+   "stored": false
   }
  ],
  "/api/v1/downloads": [

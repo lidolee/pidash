@@ -1,5 +1,6 @@
 // Popup: sends the single current YouTube video to a list (a PiDash collection) on the home
-// network. Only local HTTP calls to the Pi.
+// network, or plays the tab's sound on the speakers right away (the background worker does that,
+// the popup only asks it). Only local HTTP calls to the Pi.
 "use strict";
 
 const DEFAULT_HOST = "pidash.local";
@@ -16,6 +17,7 @@ function stopPolling() {
 window.addEventListener("pagehide", stopPolling);
 
 let currentUrl = "";
+let currentTab = null;
 let videoUrl = ""; // clean canonical single-video URL, or "" if none
 let sending = false;
 
@@ -35,48 +37,7 @@ async function keyHeaders() {
 const writeHeaders = async () => ({ "Content-Type": "application/json", ...await keyHeaders() });
 const api = (host, path) => `http://${host}${path}`;
 
-function isYouTube(u) {
-  try {
-    const url = new URL(u);
-    const h = url.hostname.toLowerCase();
-    return h === "youtu.be" || h === "youtube.com" || h.endsWith(".youtube.com");
-  } catch {
-    return false;
-  }
-}
-
-// Extract the 11-char YouTube video id from the current tab URL. Handles
-// youtube.com/watch?v=ID, youtu.be/ID, youtube.com/shorts/ID and
-// music.youtube.com/watch?v=ID. Returns "" when no video id is present
-// (e.g. a playlist page with no v= param).
-function extractVideoId(u) {
-  let url;
-  try {
-    url = new URL(u);
-  } catch {
-    return "";
-  }
-  const host = url.hostname.toLowerCase();
-  const isValid = (id) => /^[A-Za-z0-9_-]{11}$/.test(id);
-
-  // youtu.be/ID
-  if (host === "youtu.be") {
-    const id = url.pathname.split("/").filter(Boolean)[0] || "";
-    return isValid(id) ? id : "";
-  }
-
-  // youtube.com / music.youtube.com / *.youtube.com
-  const v = url.searchParams.get("v");
-  if (v && isValid(v)) return v;
-
-  // /shorts/ID, /embed/ID, /live/ID
-  const parts = url.pathname.split("/").filter(Boolean);
-  if (parts.length >= 2 && ["shorts", "embed", "live"].includes(parts[0])) {
-    return isValid(parts[1]) ? parts[1] : "";
-  }
-
-  return "";
-}
+const { isYouTube, videoId: extractVideoId } = PidashVideo; // video.js
 
 // Build the clean canonical single-video URL, stripping list/index/pp/t and
 // every other param.
@@ -114,15 +75,82 @@ function status(msg, isErr) {
   s.className = isErr ? "err" : "ok";
 }
 
+// --- Play on the speakers now -------------------------------------------------------------
+// The relay belongs to the background worker and outlives this popup, so the popup shows what
+// the worker says: a relay running in any tab, or the button to start one for this tab.
+const toBackground = (msg) => chrome.runtime.sendMessage({ target: "background", ...msg });
+
+function showRelay(relay) {
+  $("relay").hidden = !relay;
+  $("relayTitle").textContent = relay ? relay.title || "YouTube" : "";
+  $("playBtn").hidden = Boolean(relay) || !videoUrl;
+}
+
+async function loadRelay() {
+  let relay = null;
+  try {
+    relay = (await toBackground({ type: "status" })).relay;
+  } catch {
+    /* the worker does not answer: nothing runs */
+  }
+  showRelay(relay);
+}
+
+async function relayError(answer) {
+  if (answer.code === "capture") return t("relayNoCapture");
+  if (answer.status === 401) return (await keyHeaders()).Authorization ? t("keyRefused") : t("keyMissing");
+  if (!answer.status) return t("unreachable");
+  // An older PiDash does not know the address at all.
+  if (answer.status === 404 || answer.status === 405) return t("relayTooOld");
+  return t("failed", answer.message || `HTTP ${answer.status}`);
+}
+
+$("playBtn").addEventListener("click", async () => {
+  $("playBtn").disabled = true;
+  status(t("relayStarting"), false);
+  try {
+    const answer = await toBackground({ type: "start", tabId: currentTab.id, url: currentUrl, title: currentTab.title || "" });
+    if (answer.ok) {
+      showRelay(answer.relay);
+      status(t("relayStarted"), false);
+    } else {
+      status(await relayError(answer), true);
+    }
+  } catch (e) {
+    status(t("failed", describeError(e)), true);
+  }
+  $("playBtn").disabled = false;
+});
+
+$("stopBtn").addEventListener("click", async () => {
+  $("stopBtn").disabled = true;
+  try {
+    await toBackground({ type: "stop" });
+    status(t("relayStopped"), false);
+  } catch (e) {
+    status(t("failed", describeError(e)), true);
+  }
+  $("stopBtn").disabled = false;
+  await loadRelay();
+});
+
+// The relay can end while the popup is open (the tab was closed, PiDash plays something else).
+chrome.storage.session.onChanged.addListener((changes) => {
+  if ("relay" in changes) showRelay(changes.relay.newValue || null);
+});
+
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  currentTab = tab || null;
   currentUrl = (tab && tab.url) || "";
+  if (isYouTube(currentUrl)) videoUrl = canonicalVideoUrl(currentUrl);
+  // Also from a tab that is not YouTube: a relay running elsewhere can be stopped from anywhere.
+  await loadRelay();
   if (!isYouTube(currentUrl)) {
     $("vid").textContent = t("noYouTube");
     $("sendBtn").disabled = true;
     return;
   }
-  videoUrl = canonicalVideoUrl(currentUrl);
   $("vid").textContent = (tab && tab.title) || currentUrl;
   if (!videoUrl) {
     status(t("noVideo"), true);

@@ -71,6 +71,11 @@ The remaining couplings are resolved the same way:
   playlist that came with its address and has no song yet is synced once at that start. Radio, the
   library, playlists, favorites and the queue do not notice. The progress of a download
   (`dl_progress.rs`, `/api/v1/downloads`) stays in the core, because the track list shows it.
+- **The sound of a tab** (`src/plugins/youtube/tab.rs`) is the third part of the YouTube plugin and its
+  source for the engine (`tab:<video id>`): the browser extension sends the sound of a YouTube tab as it
+  plays in the browser, and the plugin hands it to the engine in chunks, as live TV does with its
+  pipeline. No tool is started and nothing is stored. A session ends when it is stopped, when another
+  source is chosen or when the browser is silent for ten seconds.
 - **A video on the screens** (`src/plugins/youtube/watch.rs`) is the second part of the YouTube plugin and
   uses none of the above: every wall display plays the video itself in YouTube's embedded player
   (`web/pages/dashboard/youtube.js`), and the plugin keeps one shared state of video, pause and position,
@@ -187,6 +192,13 @@ pub(crate) trait Plugin: std::any::Any + Send + Sync + 'static {
 The engine is started with the feeds and with the way to open its device; it reads neither from a plugin itself.
 
 ### A source with a feed
+
+A normal video from YouTube is kept on the device (`src/media/pipeline/store.rs`): a second ffmpeg copies
+the resolved streams into `videos/<id>.mp4` of the media folder, and from then on the pipeline starts from
+that file without yt-dlp. The copy starts when the video first plays, or earlier by the worker of Live TV
+(`src/plugins/livetv/keep.rs`), which fetches the saved videos one after the other and counts as a download
+for the gate: while YouTube refuses the device it waits. Live streams are never kept, and a file nobody
+played for half a year is removed.
 
 **Live TV** (`src/plugins/livetv/`) owns the saved videos, the stations, the program guide, the preview
 pictures, its routes and one pipeline. Its sources are called `livetv:<id>`. The plan and the engine
